@@ -38,7 +38,15 @@ const POOL_PANEL_PATH := POOL_PANEL_LAYER + "/PoolPanel"
 @onready var _player := get_parent() as PlayerActor
 
 
-## The whole local stack, in the order it must be attached in.
+## The whole local stack, in the order it must be attached in (later draws over earlier):
+## the pool panel first, so every modal draws above it and it never covers one (H1); death
+## and run event before build, as before; the battle bar before the build screen, so the
+## build screen draws over the docked bar and its in-fight line, "You cannot place points
+## during a fight.", stays readable (#1165); the bar is thereby also under level-up, which is
+## harmless because the bar hides while a level-up is pending; then the turn strip, break
+## status, downed, bottom, account, armed, conversation, teach, touch controls and taunt, and
+## last the game over (100) and origin (90) layers, which state a priority. A build screen over
+## the bar means the bar's mouse buttons are not clickable while build is open.
 func attach_all() -> void:
 	_attach_pool_panel()
 	_attach_attention_line()
@@ -49,9 +57,9 @@ func attach_all() -> void:
 	_attach_warp_menu()
 	_attach_death_overlay()
 	_attach_run_event_screen()
+	_attach_battle_action_menu()
 	_attach_build_screen()
 	_attach_level_up_screen()
-	_attach_battle_action_menu()
 	_attach_turn_strip()
 	_attach_break_status()
 	_attach_downed_panel()
