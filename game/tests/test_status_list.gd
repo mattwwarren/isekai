@@ -792,7 +792,15 @@ func test_the_placement_ladder() -> void:
 	_strip().activate(StatusStrip.TARGET_MORE)
 	assert_bool(_list().is_open()).is_true()
 	assert_str(String(_slot_kind())).is_equal("gap")
-	_strip().activate(StatusStrip.TARGET_MORE)
+	# A list already open closes when its placement goes away.
+	_controls.size = Vector2(PHONE.x, PHONE.y + 30.0)
+	_quiet()
+	(
+		assert_bool(_list().is_open())
+		. override_failure_message("the slot went; the list stays")
+		. is_false()
+	)
+	assert_bool(_strip()._list_open).is_false()
 
 
 ## The kind of slot the panel computes for its own fitted viewport and controls.

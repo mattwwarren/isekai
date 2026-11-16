@@ -226,8 +226,6 @@ func _apply_room() -> void:
 ## Where the strip must end, in viewport pixels, so it stays above the touch controls on the
 ## panel's side (R2′): its start plus the clear run below it. `INF` with no touch controls.
 func _strip_bound(block: float, inset: Vector4, scale_now: float, touch: TouchControls) -> float:
-	if touch == null:
-		return INF
 	var origin := _origin(scale_now, inset)
 	var right := origin.x + UITokens.PANEL_POOLS.x * scale_now
 	var start := origin.y + (lower_top(block) + SkillRow.design_height()) * scale_now
