@@ -137,7 +137,10 @@ func test_the_feed_sends_only_on_change_and_once_per_change() -> void:
 		)
 		. is_true()
 	)
-	server_actor.verb_controller.resolve(VerbParams.STRIKE, {"target": opponent})
+	# Set the streak directly: resolving a strike here would fire the chain's `to`
+	# verb and close the window before the chain-drop step below.
+	server_actor.verb_momentum_component._last_verb = "strike"
+	server_actor.verb_momentum_component._run = 1
 	await _net.advance_frames(self, SETTLE_FRAMES)
 	_sent.clear()
 
