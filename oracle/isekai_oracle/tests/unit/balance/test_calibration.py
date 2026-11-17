@@ -16,8 +16,14 @@ SEED = 20260906
 TRIALS = 1000
 TOLERANCE = 0.03
 
-EXPECTED_WIN_RATES = (0.753, 0.59, 0.347, 0.178)
-"""Re-measured for RFC 0015 A1 (#975): every verb now charges a body pool of 150
+EXPECTED_WIN_RATES = (0.822, 0.603, 0.372, 0.167)
+"""Re-measured for #1171 (D-EXHAUST, as reworded by #1177): a landed enemy attack no
+longer adds exhaustion, so the player's exhaustion climbs on failed red rolls alone (it
+was 0.753, 0.59, 0.347, 0.178 before). Only tier 0 had left the tolerance; all four are
+re-pinned from the one measurement so the tuple stays a single snapshot. Not yet
+re-adjudicated by the operator on #12. ``stats.ENEMY_BASE_POWER`` is not retuned.
+
+Re-measured for RFC 0015 A1 (#975): every verb now charges a body pool of 150
 instead of the 100-mana pool, and a red reads the body's deficit over 150, so
 dodge_strike reaches the red later and at gentler odds (it was 0.263, 0.151, 0.06,
 0.023 after D-EXHAUST/RFC 0006 A2, #254). ``stats.ENEMY_BASE_POWER`` is deliberately

@@ -60,11 +60,23 @@ NAMED_MOVES: frozenset[tuple[str, int]] = frozenset(
         ("sweep/A-3/capture", 2),
         ("sweep/B-2/rerun-1024", 1),
         ("sweep/B-2/rerun-1024", 2),
-        # balance_accepted -> balance_harmful: delta 0.003 -> -0.043 at tier 1.
-        ("invention/by_motif/dodge_burst", 1),
+        # #1171 (D-EXHAUST): a landed enemy attack no longer adds exhaustion, so the
+        # baseline fight runs longer and these strike buffs swing it further.
+        # balance_accepted -> balance_dominant, measured deltas in brackets.
+        ("skill/02_with_lineage", 2),  # 0.213
+        ("invention/eed7c30ebd3e3b25", 1),  # 0.220
+        ("invention/eed7c30ebd3e3b25", 2),  # 0.257
+        ("sweep/B-3/capture", 1),  # 0.217
+        ("sweep/B-3/capture", 2),  # 0.260
+        # Dropped for #1171: ("invention/by_motif/dodge_burst", 1) was balance_accepted ->
+        # balance_harmful under RFC 0015 A1 (delta -0.043); with the hits-taken channel
+        # gone it is balance_accepted again (delta 0.083), its frozen code.
     }
 )
-"""``(id, tier)`` rows whose verdict code the two-pool sim changed (RFC 0015 A1), each named in the PR.
+"""``(id, tier)`` rows whose verdict code differs from the frozen golden, each named in the PR.
+
+The two-pool sim (RFC 0015 A1) moved the first group; removing the hits-taken
+exhaustion channel (#1171) moved the second and returned one RFC 0015 A1 move.
 
 Measured from the finished implementation against the frozen golden. ``ENEMY_BASE_POWER``
 and the band are not retuned here; RFC 0015's E1 tuning ticket owns that.
