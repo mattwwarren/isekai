@@ -278,6 +278,18 @@ static func _origin(scale_now: float, inset: Vector4) -> Vector2:
 	)
 
 
+## The right edge of the panel's box at `viewport_size`, in viewport pixels, with `inset` the
+## touch safe area the box clears. The build screen shifts right of it (#1165).
+static func right_edge_for(viewport_size: Vector2, inset := Vector4.ZERO) -> float:
+	var scale_now := _scale_for(viewport_size)
+	return _origin(scale_now, inset).x + UITokens.PANEL_POOLS.x * scale_now
+
+
+## `right_edge_for` with the live touch safe-area inset, as `_place` puts the box.
+func right_edge(viewport_size: Vector2) -> float:
+	return right_edge_for(viewport_size, _touch_safe_inset())
+
+
 ## The scaled box at SPACE_4 from the top-left, clear of the touch safe area.
 func _place() -> void:
 	scale = Vector2.ONE * _ui_scale

@@ -287,3 +287,139 @@ func _local_layout(screen: BuildScreen) -> Dictionary:
 		layout[control.name] = Rect2(control.position, control.size)
 	assert_object(panel).is_not_null()
 	return layout
+
+
+# --- The panel beside the pool panel (#1165, R2) -----------------------------------
+
+
+func _pool() -> PoolPanel:
+	return _player.get_node(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
+
+
+## The build screen opened at `viewport` with the pool panel fitted to it first, the way a
+## real window fits both (a headless viewport is 64x64, which would fit the pool panel tiny).
+func _beside_pool(viewport: Vector2) -> BuildScreen:
+	_pool()._fit_to(viewport)
+	var screen := await _fitted(viewport)
+	await StatusSupport.settle(self)
+	return screen
+
+
+func test_panel_left_shifts_right_only_where_it_fits() -> void:
+	var cases := [
+		[Vector2(1152.0, 648.0), 780.0, 256.0, 256.0],
+		[Vector2(1152.0, 648.0), 780.0, 100.0, 186.0],
+		[Vector2(844.0, 390.0), 780.0, 256.0, 32.0],
+		[Vector2(64.0, 64.0), 780.0, 69.3, -358.0],
+		[Vector2(2640.0, 1080.0), 780.0, 496.0, 930.0],
+		[Vector2(1036.0, 648.0), 780.0, 256.0, 256.0],
+		[Vector2(1035.0, 648.0), 780.0, 256.0, 127.5],
+		[Vector2(1152.0, 648.0), 780.0, 0.0, 186.0],
+	]
+	for row: Array in cases:
+		(
+			assert_float(BuildScreen.panel_left_for(row[0], row[1], row[2]))
+			. override_failure_message("%s, width %s, clear %s" % [row[0], row[1], row[2]])
+			. is_equal_approx(row[3], 0.001)
+		)
+
+
+func test_at_1152x648_the_panel_sits_right_of_the_pool_panel() -> void:
+	var screen := await _beside_pool(Vector2(1152.0, 648.0))
+	var panel := _panel_of(screen)
+	var pool_rect := _pool().panel_rect()
+
+	assert_float(panel.position.x).is_equal_approx(256.0, 0.5)
+	assert_float(panel.position.x).is_greater_equal(pool_rect.end.x + UITokens.SPACE_4 - 0.5)
+	assert_vector(panel.size).is_equal(Vector2(780.0, 470.0))
+	assert_bool(panel.get_global_rect().intersects(pool_rect)).is_false()
+	assert_bool(_enclosed(panel.get_global_rect(), Vector2(1152.0, 648.0))).is_true()
+	var numbers := StatusSupport.number_label_rects(_pool())
+	assert_int(numbers.size()).is_equal(PoolReadout.POOLS.size())
+	for rect: Rect2 in numbers:
+		assert_float(rect.size.x).is_greater(0.0)
+		(
+			assert_bool(rect.intersects(panel.get_global_rect()))
+			. override_failure_message(
+				"a pool number %s is under the build panel %s" % [rect, panel.get_global_rect()]
+			)
+			. is_false()
+		)
+
+
+func test_at_844x390_and_a_pinned_tiny_viewport_the_panel_stays_centred() -> void:
+	var screen := await _beside_pool(Vector2(844.0, 390.0))
+	assert_float(_panel_of(screen).position.x).is_equal_approx(32.0, 0.001)
+	assert_vector(_panel_of(screen).size).is_equal(DEFAULT_PANEL)
+
+	screen._fit_to(Vector2(64.0, 64.0))
+	await get_tree().process_frame
+	assert_float(_panel_of(screen).position.x).is_equal_approx(-358.0, 0.001)
+	assert_vector(_panel_of(screen).size).is_equal(DEFAULT_PANEL)
+
+
+func test_with_no_pool_panel_the_panel_stays_centred() -> void:
+	var layer := _player.get_node(PlayerLocalSurfaces.POOL_PANEL_LAYER)
+	layer.free()
+	var screen := await _fitted(Vector2(1152.0, 648.0))
+
+	assert_float(_panel_of(screen).position.x).is_equal_approx(186.0, 0.001)
+
+
+func test_at_2640x1080_the_panel_stays_centred_and_clear_of_the_pool_panel() -> void:
+	var screen := await _beside_pool(Vector2(2640.0, 1080.0))
+	var panel := _panel_of(screen)
+
+	assert_float(panel.position.x).is_equal_approx(930.0, 0.5)
+	assert_bool(panel.get_global_rect().intersects(_pool().panel_rect())).is_false()
+
+
+func test_the_panel_is_either_right_of_the_pool_panel_or_centred_at_every_viewport() -> void:
+	for viewport: Vector2 in [
+		Vector2(1152.0, 648.0),
+		StatusSupport.TALL,
+		Vector2(2640.0, 1080.0),
+		Vector2(844.0, 390.0),
+		Vector2(1000.0, 600.0),
+	]:
+		var screen := await _beside_pool(viewport)
+		var left := _panel_of(screen).position.x
+		var centred := (viewport.x - 780.0) * 0.5
+		var clear := _pool().panel_rect().end.x + UITokens.SPACE_4
+		(
+			assert_bool(left >= clear - 0.5 or is_equal_approx(left, centred))
+			. override_failure_message(
+				"%s: left %s, clear %s, centred %s" % [viewport, left, clear, centred]
+			)
+			. is_true()
+		)
+
+
+## The touch layer attaches after the build screen, so its safe-area inset can change what
+## the pool panel's right edge is by the time the screen is shown again.
+func test_toggle_and_open_recompute_the_shift_from_the_live_touch_inset() -> void:
+	var viewport := Vector2(1152.0, 648.0)
+	var rig := StatusSupport.touch_rig(_player, _pool(), viewport)
+	var screen := await _fitted(viewport)
+	assert_float(_panel_of(screen).position.x).is_equal_approx(256.0, 0.5)
+
+	screen.toggle()
+	assert_bool(screen.visible).is_false()
+	rig._safe_insets = Vector4(40.0, 0.0, 0.0, 0.0)
+	screen.toggle()
+	assert_bool(screen.visible).is_true()
+	assert_float(_panel_of(screen).position.x).is_equal_approx(296.0, 0.5)
+
+	screen.toggle()
+	rig._safe_insets = Vector4(60.0, 0.0, 0.0, 0.0)
+	screen.open()
+	assert_float(_panel_of(screen).position.x).is_equal_approx(316.0, 0.5)
+
+
+func test_a_bare_screen_with_no_player_stays_centred() -> void:
+	var bare: BuildScreen = auto_free(BuildScreen.new())
+	add_child(bare)
+	bare._fit_to(Vector2(1152.0, 648.0))
+
+	assert_object(bare.player).is_null()
+	assert_float(_panel_of(bare).position.x).is_equal_approx(186.0, 0.001)
