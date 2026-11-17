@@ -180,15 +180,6 @@ static func strip_room(
 	)
 
 
-## The docked battle bar's top, in viewport pixels: the bar does not scale and sits at the
-## bottom edge of the viewport, as `ModalFrame` docks it.
-static func bar_top(viewport_size: Vector2) -> float:
-	return maxf(
-		BattleActionMenu.PANEL_MARGIN_PX,
-		viewport_size.y - BattleActionMenu.PANEL_SIZE.y - BattleActionMenu.PANEL_MARGIN_PX
-	)
-
-
 ## Hands the strip and the list their room. Run every refresh; both no-op on an equal input.
 func _apply_room() -> void:
 	if _strip == null or _list == null or _fit_size.y <= 0.0:
@@ -199,7 +190,7 @@ func _apply_room() -> void:
 	if player != null and player.screens != null:
 		var menu := player.screens.battle_action_menu()
 		if menu != null and menu.visible:
-			bar = bar_top(_fit_size)
+			bar = menu.bar_top()
 	var touch := _touch_controls()
 	var scale_now := _scale_for(_fit_size)
 	_strip.set_room(

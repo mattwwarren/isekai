@@ -44,14 +44,13 @@ const BUTTON_HEIGHT_CONSTS := {
 	"res://ui/bottom_screen.gd": ["ROW_HEIGHT"],
 	"res://ui/join_screen.gd": ["KEYPAD_KEY_HEIGHT_PX"],
 	"res://ui/armed_screen.gd": ["BUTTON_HEIGHT_PX"],
-	"res://ui/battle_action_menu.gd": ["BUTTON_HEIGHT_PX", "HOLD_ROW_HEIGHT_PX"],
+	"res://ui/battle_action_menu.gd": ["BUTTON_HEIGHT_PX"],
 }
 ## Layout pitch, not a button height: a text-line, row or region pitch. These
 ## stay numeric and their values are never examined.
 const PITCH_CONSTS := {
 	"res://ui/level_up_screen.gd": ["CHOICE_LINE_HEIGHT"],
 	"res://ui/armed_screen.gd": ["ROW_HEIGHT_PX"],
-	"res://ui/battle_action_menu.gd": ["INFUSED_ROW_HEIGHT_PX"],
 }
 ## D2: the button and entry nodes (by variable name) whose `size` or
 ## `custom_minimum_size` height must not be a bare number.
@@ -65,7 +64,9 @@ const SIZED_NODES := {
 	"res://ui/conversation_screen.gd": ["_input", "_send"],
 	"res://ui/join_screen.gd": ["play", "_entry", "join_button", "key"],
 	"res://ui/armed_screen.gd": ["button"],
-	"res://ui/battle_action_menu.gd": ["_main_row", "_social_row", "hold_flow", "button"],
+	# The bar's rows are sized by `_place` from packer rects (#1169), not by a named assignment,
+	# so only its button is listed.
+	"res://ui/battle_action_menu.gd": ["button"],
 }
 
 var _extends_modal_frame := RegEx.create_from_string("^extends\\s+ModalFrame\\b")
@@ -180,12 +181,14 @@ func test_an_unclassified_height_is_flagged_and_pitch_is_not() -> void:
 	)
 	assert_array(unclassified_heights(level_up, "const CHOICE_LINE_HEIGHT := 22.0")).is_empty()
 	var bar := "res://ui/battle_action_menu.gd"
-	var infused := (
-		"const INFUSED_ROW_HEIGHT_PX := (\n"
-		+ "\tBattleInfusionButtons.LINES * BattleInfusionButtons.BUTTON_HEIGHT_PX + 2.0 * 4.0\n"
-		+ ")"
+	# #1169: the bar's own heights come from the packer, so a literal one is unclassified.
+	assert_array(unclassified_heights(bar, "const BAR_HEIGHT := 10.0")).is_equal(
+		["%s:1 BAR_HEIGHT" % bar]
 	)
-	assert_array(unclassified_heights(bar, infused)).is_empty()
+	(
+		assert_array(unclassified_heights(bar, "const BUTTON_HEIGHT_PX := UITokens.BUTTON_HEIGHT"))
+		. is_empty()
+	)
 
 
 func test_a_literal_node_height_is_flagged_and_a_named_one_is_not() -> void:

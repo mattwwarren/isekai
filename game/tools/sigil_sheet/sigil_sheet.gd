@@ -87,12 +87,23 @@ func _label(text: String, at: Vector2) -> void:
 func _build_bar() -> void:
 	var strip := ColorRect.new()
 	strip.color = UITokens.GROUND_PANEL
-	strip.size = Vector2(BattleActionMenu.PANEL_SIZE.x, BattleActionMenu.PANEL_SIZE.y)
+	# A ground for the motif buttons, viewport-wide and two lines tall, copying the bar's margin
+	# and button size (#1169): the real bar sizes itself from its content now, so it has no size.
+	strip.size = Vector2(
+		size.x - 2.0 * BattleActionMenu.PANEL_MARGIN_PX,
+		(
+			2.0 * BattleActionMenu.BUTTON_HEIGHT_PX
+			+ UITokens.SPACE_1
+			+ 2.0 * BattleActionMenu.PANEL_MARGIN_PX
+		)
+	)
 	strip.position = Vector2(
 		(size.x - strip.size.x) * 0.5, size.y - strip.size.y - BattleActionMenu.PANEL_MARGIN_PX
 	)
 	add_child(strip)
 	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", UITokens.SPACE_2)
+	flow.add_theme_constant_override("v_separation", UITokens.SPACE_1)
 	flow.position = Vector2(BattleActionMenu.PANEL_MARGIN_PX, BattleActionMenu.PANEL_MARGIN_PX)
 	flow.size = (
 		strip.size

@@ -151,7 +151,8 @@ func test_the_label_rewrite_keeps_the_mark_and_the_word() -> void:
 
 
 func test_the_main_row_and_the_talk_open_social_row_still_fit_their_line() -> void:
-	var line := BattleActionMenu.PANEL_SIZE.x - 36.0
+	_menu._fit_to(StatusSupport.DESKTOP)
+	var line := _menu._panel.size.x - 2.0 * UITokens.SPACE_3
 	for verb: String in BattleActionMenu.MAIN_ACTIONS:
 		var button := _menu._buttons[verb] as Button
 		var expected := maxf(
@@ -160,7 +161,7 @@ func test_the_main_row_and_the_talk_open_social_row_still_fit_their_line() -> vo
 		)
 		assert_float(button.get_combined_minimum_size().x).is_equal_approx(expected, 0.01)
 	(_menu._buttons[BattleActionMenu.ANSWER_ACTION] as Button).visible = true
-	assert_float(_menu._main_row.get_combined_minimum_size().x).is_less_equal(line)
+	assert_float(StatusSupport.row_natural_width(_menu._main_row)).is_less_equal(line)
 	_menu._toggle_social()
 	_menu.refresh()
 	var widest := _menu._buttons["intimidate"] as Button
@@ -168,7 +169,7 @@ func test_the_main_row_and_the_talk_open_social_row_still_fit_their_line() -> vo
 	assert_float(widest.get_combined_minimum_size().x).is_equal_approx(
 		_plain_min_x(widest.text) + VerbMarkButton.RESERVE_PX + VerbCostChip.RESERVE_PX, 0.01
 	)
-	assert_float(_menu._social_row.get_combined_minimum_size().x).is_less_equal(line)
+	assert_float(StatusSupport.row_natural_width(_menu._social_row)).is_less_equal(line)
 
 
 func test_each_infused_button_shows_its_verbs_mark_and_its_word() -> void:
@@ -267,9 +268,7 @@ func test_infused_rows_still_fit_with_the_mark() -> void:
 		assert_float(button.get_combined_minimum_size().x).is_less_equal(
 			BattleInfusionButtons.BUTTON_WIDTH_PX
 		)
-	var per_line := BattleInfusionButtons.PER_LINE
-	var line_width := per_line * BattleInfusionButtons.BUTTON_WIDTH_PX + (per_line - 1) * 8.0
-	assert_float(line_width).is_less_equal(BattleInfusionButtons.LINE_WIDTH_PX)
+	StatusSupport.assert_infused_line(self, _menu)
 
 
 func _touch_actions() -> Array:

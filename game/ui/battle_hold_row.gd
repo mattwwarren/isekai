@@ -9,6 +9,9 @@ extends RefCounted
 ## The toggle works on every peer, guests included, since it is only an aim key. The preview
 ## line is shown only where `FirePreview.available` holds (R1): a remote guest sees the toggle
 ## and no preview line.
+##
+## The preview is not in the row (#1169): the bar's packer places it as a trail slot beside the
+## row, so its changing text can never move the toggle. The panel adds `preview()` to itself.
 
 const BUTTON_WIDTH_PX := 110.0
 const BUTTON_HEIGHT_PX := 38.0
@@ -19,8 +22,8 @@ var _button: Button
 var _preview: Label
 
 
-## Builds the toggle and the preview into `row`. `on_toggled` runs after the flag flips, so
-## the panel can refresh.
+## Builds the toggle into `row` and the preview label beside it, unparented: `preview()`
+## hands the label to the panel. `on_toggled` runs after the flag flips, so the panel can refresh.
 func _init(row: HBoxContainer, selector: InfusionSelector, on_toggled: Callable) -> void:
 	_selector = selector
 	_button = Button.new()
@@ -33,9 +36,14 @@ func _init(row: HBoxContainer, selector: InfusionSelector, on_toggled: Callable)
 	row.add_child(_button)
 	_preview = Label.new()
 	_preview.name = "FirePreview"
-	_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_preview.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(_preview)
+	_preview.clip_text = true
+	_preview.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+
+## The preview label. The panel parents it; it is not in the toggle's row.
+func preview() -> Label:
+	return _preview
 
 
 ## Syncs the toggle to the selector, the enable state to the turn, and the preview line.

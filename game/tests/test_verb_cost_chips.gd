@@ -391,8 +391,9 @@ func test_attach_is_refused_without_a_word_a_tree_a_verb_or_when_already_attache
 
 
 func test_the_main_row_and_the_social_row_fit_their_line_with_chips() -> void:
-	var line := BattleActionMenu.PANEL_SIZE.x - 36.0
 	_show()
+	_menu._fit_to(StatusSupport.DESKTOP)
+	var line := _menu._panel.size.x - 2.0 * UITokens.SPACE_3
 	for verb: String in BattleActionMenu.MAIN_ACTIONS:
 		var button := _menu._buttons[verb] as Button
 		var expected := maxf(
@@ -401,10 +402,10 @@ func test_the_main_row_and_the_social_row_fit_their_line_with_chips() -> void:
 		)
 		assert_float(button.get_combined_minimum_size().x).is_equal_approx(expected, 0.01)
 	(_menu._buttons[BattleActionMenu.ANSWER_ACTION] as Button).visible = true
-	assert_float(_menu._main_row.get_combined_minimum_size().x).is_less_equal(line)
+	assert_float(StatusSupport.row_natural_width(_menu._main_row)).is_less_equal(line)
 	_menu._toggle_social()
 	_show()
-	assert_float(_menu._social_row.get_combined_minimum_size().x).is_less_equal(line)
+	assert_float(StatusSupport.row_natural_width(_menu._social_row)).is_less_equal(line)
 
 
 func test_infused_rows_fit_four_to_the_line_with_chips_and_the_hint() -> void:
@@ -426,19 +427,7 @@ func test_infused_rows_fit_four_to_the_line_with_chips_and_the_hint() -> void:
 		assert_float(button.get_combined_minimum_size().x).is_less_equal(
 			BattleInfusionButtons.BUTTON_WIDTH_PX
 		)
-	# The infused region keeps its own line however wide the panel is.
-	var flow := _menu._panel.find_child("InfusedActions", true, false) as Control
-	assert_float(flow.size.x).is_equal(BattleInfusionButtons.LINE_WIDTH_PX)
-	var per_line := BattleInfusionButtons.PER_LINE
-	var gap := 8.0
-	(
-		assert_float(per_line * BattleInfusionButtons.BUTTON_WIDTH_PX + (per_line - 1) * gap)
-		. is_less_equal(BattleInfusionButtons.LINE_WIDTH_PX)
-	)
-	(
-		assert_float((per_line + 1) * BattleInfusionButtons.BUTTON_WIDTH_PX + per_line * gap)
-		. is_greater(BattleInfusionButtons.LINE_WIDTH_PX)
-	)
+	StatusSupport.assert_infused_line(self, _menu)
 
 
 # --- Touch --------------------------------------------------------------------

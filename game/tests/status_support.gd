@@ -5,7 +5,8 @@ extends RefCounted
 ## `test_status_strip.gd`, `test_status_touch.gd` and `test_status_list.gd`, and
 ## `test_pool_panel.gd`'s settle. Not a suite: it sits on the non-suite exclusion
 ## list in `scripts/game-tests.sh`. Static, taking the calling suite wherever it
-## asserts or frees, as `LedgerSupport` and `NetLoopback` do.
+## asserts or frees, as `LedgerSupport` and `NetLoopback` do. It also holds the battle bar's
+## width helpers (`row_natural_width`, `assert_infused_line`) for the bar's suites (#1169).
 
 const DESKTOP := Vector2(1152.0, 648.0)
 const WIDE := Vector2(2640.0, 1080.0)
@@ -74,6 +75,45 @@ static func enter_fight(
 	suite.assert_object(menu).is_not_null()
 	menu._process(0.0)
 	return menu
+
+
+## Grants `player`'s actor one damage type's shape effect, for an infused button. No assertion.
+static func grant_damage_type(actor: Actor, damage_type: String) -> bool:
+	return TestSupport.grant_to(
+		actor,
+		[TestSupport.make_shape_effect({"damage_type": damage_type})],
+		"skill:%s" % damage_type
+	)
+
+
+## The width a row needs on one line: its visible children's minimum widths with the bar's
+## button gap between them. A flow has no meaningful minimum of its own, so this replaces
+## `row.get_combined_minimum_size().x` where a row wraps. No assertion.
+static func row_natural_width(row: Container) -> float:
+	var widths: Array = []
+	for child: Node in row.get_children():
+		var control := child as Control
+		if control != null and control.visible:
+			widths.append(control.get_combined_minimum_size().x)
+	return BattleBarLayout.natural_width(widths, UITokens.SPACE_2)
+
+
+## The infused buttons fit a 1024 px bar at four to the line and not five (824 fits 960, 1032
+## does not). Fits `menu` at 1024x768 and settles it first. Each infused button is no wider than
+## its own width token; the infused flow fits the panel's content width.
+static func assert_infused_line(suite: GdUnitTestSuite, menu: BattleActionMenu) -> void:
+	menu._fit_to(Vector2(1024.0, 768.0))
+	menu._process(0.0)
+	var avail := menu._panel.size.x - 2.0 * UITokens.SPACE_3
+	var per_line := BattleInfusionButtons.PER_LINE
+	var button_w := BattleInfusionButtons.BUTTON_WIDTH_PX
+	for key: String in menu._buttons:
+		if not key.contains("+"):
+			continue
+		var button := menu._buttons[key] as Button
+		suite.assert_float(button.get_combined_minimum_size().x).is_less_equal(button_w)
+	suite.assert_float(per_line * button_w + (per_line - 1) * UITokens.SPACE_2).is_less_equal(avail)
+	suite.assert_float((per_line + 1) * button_w + per_line * UITokens.SPACE_2).is_greater(avail)
 
 
 ## A `TouchControlsLayer`/`TouchControls` pair on `player`, sized to `viewport`, with the
