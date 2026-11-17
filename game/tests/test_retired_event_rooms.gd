@@ -158,12 +158,17 @@ func test_a_stored_shop_event_gets_no_trigger_and_no_card() -> void:
 		)
 	)
 	_clear_hostiles_in(room)
+	await _settle_physics()
+	var embers_before := _arena.run_state.embers
+	var upgrade_points_before := _arena.run_state.upgrade_points
 	assert_bool(_arena._event_room_has_hostile(room)).is_false()
 	assert_array(_triggers()).is_empty()
 	await _walk_into(room)
 	assert_bool(_arena._pending_run_events.is_empty()).is_true()
 	assert_bool(_arena.run_state.claimed_events.is_empty()).is_true()
 	assert_bool(_event_screen().is_open()).is_false()
+	assert_int(_arena.run_state.embers).is_equal(embers_before)
+	assert_int(_arena.run_state.upgrade_points).is_equal(upgrade_points_before)
 
 
 func test_a_stored_firepit_event_gets_no_trigger_and_no_grant() -> void:
@@ -184,10 +189,12 @@ func test_a_stored_firepit_event_gets_no_trigger_and_no_grant() -> void:
 	# before the snapshot, so only an event's own grant could move embers after it.
 	await _settle_physics()
 	var embers_before := _arena.run_state.embers
+	var upgrade_points_before := _arena.run_state.upgrade_points
 	assert_array(_triggers()).is_empty()
 	await _walk_into(room)
 	assert_bool(_event_screen().is_open()).is_false()
 	assert_int(_arena.run_state.embers).is_equal(embers_before)
+	assert_int(_arena.run_state.upgrade_points).is_equal(upgrade_points_before)
 
 
 func test_a_stored_social_event_gets_no_trigger_and_no_card() -> void:
@@ -204,9 +211,14 @@ func test_a_stored_social_event_gets_no_trigger_and_no_card() -> void:
 		)
 	)
 	_clear_hostiles_in(room)
+	await _settle_physics()
+	var embers_before := _arena.run_state.embers
+	var upgrade_points_before := _arena.run_state.upgrade_points
 	assert_array(_triggers()).is_empty()
 	await _walk_into(room)
 	assert_bool(_event_screen().is_open()).is_false()
+	assert_int(_arena.run_state.embers).is_equal(embers_before)
+	assert_int(_arena.run_state.upgrade_points).is_equal(upgrade_points_before)
 
 
 func test_the_shipped_fixture_shop_floor_gets_no_trigger() -> void:
@@ -237,3 +249,45 @@ func test_positive_control_a_presented_miniboss_opens_its_card() -> void:
 	await _walk_into(room)
 	assert_bool(_event_screen().is_open()).is_true()
 	assert_bool(_arena._pending_run_events.is_empty()).is_false()
+
+
+## The bot's two event loops must skip a stored retired event as the game does.
+## Before the `presented_events` change, `_active_event` returned the stored shop
+## (it has priced choices), so this test is red on the old loops.
+func test_the_bot_loops_skip_a_stored_shop() -> void:
+	var room := "room:1"
+	var bot: FullRunBot = auto_free(FullRunBot.new())
+	bot._arena = _arena
+	_arena.build_floor(
+		_stored_floor_with(
+			{
+				"id": "event:world-1:0:0",
+				"room": room,
+				"kind": "shop",
+				"title": "The Quiet Counter",
+				"text": "x"
+			}
+		)
+	)
+	assert_dict(bot._unclaimed_event_in_room(room)).is_empty()
+	assert_dict(bot._active_event()).is_empty()
+
+
+func test_the_bot_loops_find_a_presented_miniboss() -> void:
+	var room := "room:1"
+	var bot: FullRunBot = auto_free(FullRunBot.new())
+	bot._arena = _arena
+	_arena.build_floor(
+		_stored_floor_with(
+			{
+				"id": "event:world-1:0:1",
+				"room": room,
+				"kind": "miniboss",
+				"title": "A Name in the Dark",
+				"text": "x"
+			}
+		)
+	)
+	assert_str(String(bot._unclaimed_event_in_room(room).get("id", ""))).is_equal(
+		"event:world-1:0:1"
+	)
