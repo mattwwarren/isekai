@@ -200,11 +200,13 @@ static func circle_misses_rect(centre: Vector2, radius: float, rect: Rect2) -> b
 ## touches a circle's edge (within `TANGENT_PX`) does not meet it: nothing is drawn over.
 static func discs_touching(controls: TouchControls, rect: Rect2) -> Array[String]:
 	var hits: Array[String] = []
-	if not circle_misses_rect(controls.stick_center(), controls.pad_radius() - TANGENT_PX, rect):
+	if not circle_misses_rect(
+		controls.stick_center(), TouchLayout.pad_radius(controls) - TANGENT_PX, rect
+	):
 		hits.append("pad")
 	for action: String in controls.visible_button_actions():
 		var centre := controls.button_center(action)
-		if not circle_misses_rect(centre, controls.button_radius() - TANGENT_PX, rect):
+		if not circle_misses_rect(centre, TouchLayout.button_radius(controls) - TANGENT_PX, rect):
 			hits.append(action)
 	return hits
 

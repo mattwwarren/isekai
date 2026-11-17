@@ -278,7 +278,7 @@ func _path_of(p: Vector2) -> String:
 		return "dpad"
 	if (
 		p.distance_to(_controls.stick_center())
-		<= _controls.stick_radius() + TouchControls.BUTTON_HIT_MARGIN_PX
+		<= TouchLayout.stick_radius(_controls) + TouchControls.BUTTON_HIT_MARGIN_PX
 	):
 		return "stick"
 	return "button"
@@ -422,7 +422,7 @@ func test_rig_b_the_stick_centre_and_the_ring_around_it_keep_their_input_on_a_ph
 	var off_row := 0
 	var index := 50
 	# The dead zone and the stick-yield radius at the cluster's scale (11.3 and 45.4 px here).
-	var scale := _controls.cluster_scale()
+	var scale := TouchLayout.scale_of(_controls)
 	var radii: Array[float] = [
 		TouchControls.STICK_DEAD_ZONE_PX * scale, TouchStatusTap.STICK_CLEAR_PX * scale - 1.0
 	]
@@ -657,7 +657,7 @@ func _check_social_clear(viewport: Vector2) -> void:
 	assert_bool(_strip().list().is_open()).is_true()
 	for action: String in TouchControls.SOCIAL_ACTIONS:
 		var centre := _controls.social_button_center(action)
-		var reach := _controls.button_radius() + TouchControls.BUTTON_HIT_MARGIN_PX
+		var reach := TouchLayout.button_radius(_controls) + TouchControls.BUTTON_HIT_MARGIN_PX
 		var nearest := Vector2(
 			clampf(centre.x, bounds.position.x, bounds.end.x),
 			clampf(centre.y, bounds.position.y, bounds.end.y)

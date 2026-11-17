@@ -46,6 +46,33 @@ static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin := 0.0) 
 	return clampf(minf(fit_x, fit_y), MIN_SCALE, 1.0)
 
 
+## The scale for `controls`' live size and insets, so a test that sets either sees it at once.
+static func scale_of(controls: TouchControls) -> float:
+	return scale_for(controls.size, controls.safe_insets(), controls.safe_bottom_margin())
+
+
+## The drawn circles' radii and the D-pad's offset at `controls`' scale. Kept here, not on
+## `TouchControls`, which is at gdlint's public-method ceiling.
+static func button_radius(controls: TouchControls) -> float:
+	return TouchControls.BUTTON_RADIUS_PX * scale_of(controls)
+
+
+static func dpad_button_radius(controls: TouchControls) -> float:
+	return TouchControls.TURN_MOVE_BUTTON_RADIUS_PX * scale_of(controls)
+
+
+static func dpad_offset(controls: TouchControls) -> float:
+	return TouchControls.TURN_MOVE_BUTTON_OFFSET_PX * scale_of(controls)
+
+
+static func stick_radius(controls: TouchControls) -> float:
+	return TouchControls.STICK_RADIUS_PX * scale_of(controls)
+
+
+static func pad_radius(controls: TouchControls) -> float:
+	return TouchCluster.PAD_DRAWN_RADIUS_PX * scale_of(controls)
+
+
 ## The x the pad must start at or right of: the pool panel's right edge plus the gap.
 static func clear_x_for(viewport: Vector2, insets: Vector4) -> float:
 	return PoolPanel.right_edge_for(viewport, insets) + CLEAR_GAP_PX

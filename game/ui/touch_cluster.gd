@@ -10,10 +10,8 @@ extends RefCounted
 ## nothing. A disc is tested as its circle, never its bounding box, so a button that clips
 ## the panel's column by a few pixels bounds only the rows its circle really covers.
 
-## The radius `TouchControls._draw_turn_move_pad` draws the pad at, at full size (the discs
-## scale it, #1166). Mirrored, not hoisted:
-## `touch_controls.gd` is at its line cap and RFC 0018's brief keeps it from growing.
-## `test_touch_cluster.gd` sweeps that file for the same expression.
+## The radius the pad is drawn at, at full size. `TouchLayout.pad_radius` scales it (#1166), and
+## `TouchControls` draws and the discs read the pad through that, so this is the one copy.
 const PAD_DRAWN_RADIUS_PX := (
 	TouchControls.TURN_MOVE_BUTTON_OFFSET_PX + TouchControls.TURN_MOVE_BUTTON_RADIUS_PX + 12.0
 )
@@ -25,8 +23,8 @@ static func discs(controls: TouchControls) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if controls == null or not controls.is_inside_tree() or not controls.visible:
 		return out
-	out.append({"center": controls.turn_move_center(), "radius": controls.pad_radius()})
-	var radius := controls.button_radius()
+	out.append({"center": controls.turn_move_center(), "radius": TouchLayout.pad_radius(controls)})
+	var radius := TouchLayout.button_radius(controls)
 	for action: String in controls.visible_button_actions():
 		out.append({"center": controls.button_center(action), "radius": radius})
 	return out

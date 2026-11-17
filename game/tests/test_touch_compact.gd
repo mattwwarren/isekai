@@ -80,14 +80,18 @@ func _fight() -> void:
 
 func _all_circles() -> Array[Dictionary]:
 	var out: Array[Dictionary] = [
-		{"name": "pad", "center": _controls.stick_center(), "radius": _controls.pad_radius()}
+		{
+			"name": "pad",
+			"center": _controls.stick_center(),
+			"radius": TouchLayout.pad_radius(_controls)
+		}
 	]
 	for action: String in _controls.visible_button_actions():
 		out.append(
 			{
 				"name": action,
 				"center": _controls.button_center(action),
-				"radius": _controls.button_radius()
+				"radius": TouchLayout.button_radius(_controls)
 			}
 		)
 	return out
@@ -109,7 +113,7 @@ func _assert_clear(label: String, viewport: Vector2) -> void:
 	for index: int in strip.entry_keys().size():
 		rects["strip %d" % index] = strip.entry_rect(index)
 	assert_float(panel.panel_rect().end.x).is_less_equal(240.5)
-	var scale := _controls.cluster_scale()
+	var scale := TouchLayout.scale_of(_controls)
 	for key: String in rects:
 		var rect: Rect2 = rects[key]
 		(
@@ -212,7 +216,7 @@ func test_the_static_column_agrees_with_the_nodes_where_the_height_binds() -> vo
 	await _rig(short)
 	var first: String = _controls.visible_button_actions()[0]
 	var fit_y := (360.0 - GUARD) / 448.0
-	assert_float(_controls.cluster_scale()).is_equal_approx(fit_y, 0.0005)
+	assert_float(TouchLayout.scale_of(_controls)).is_equal_approx(fit_y, 0.0005)
 	assert_float(_controls.button_center(first).x).is_equal_approx(844.0 - 552.0 * fit_y, 0.01)
 	assert_float(TouchControls._grid_column_x(short, Vector4.ZERO, 0, GUARD)).is_equal_approx(
 		_controls.button_center(first).x, 0.01
@@ -232,15 +236,15 @@ func test_the_static_column_agrees_with_the_nodes_where_the_height_binds() -> vo
 
 func test_the_phone_cluster_at_844x390_literals() -> void:
 	await _rig(PHONE, true)
-	assert_float(_controls.cluster_scale()).is_equal_approx(S844, 0.0005)
+	assert_float(TouchLayout.scale_of(_controls)).is_equal_approx(S844, 0.0005)
 	assert_vector(_controls.stick_center()).is_equal_approx(
 		Vector2(349.23, 180.0), Vector2(0.05, 0.05)
 	)
-	assert_float(_controls.pad_radius()).is_equal_approx(93.23, 0.05)
-	assert_float(_controls.stick_radius()).is_equal_approx(90.71, 0.05)
-	assert_float(_controls.button_radius()).is_equal_approx(37.80, 0.05)
-	assert_float(_controls.dpad_button_radius()).is_equal_approx(34.02, 0.05)
-	assert_float(_controls.dpad_offset()).is_equal_approx(51.65, 0.05)
+	assert_float(TouchLayout.pad_radius(_controls)).is_equal_approx(93.23, 0.05)
+	assert_float(TouchLayout.stick_radius(_controls)).is_equal_approx(90.71, 0.05)
+	assert_float(TouchLayout.button_radius(_controls)).is_equal_approx(37.80, 0.05)
+	assert_float(TouchLayout.dpad_button_radius(_controls)).is_equal_approx(34.02, 0.05)
+	assert_float(TouchLayout.dpad_offset(_controls)).is_equal_approx(51.65, 0.05)
 	var actions := _controls.visible_button_actions()
 	assert_int(actions.size()).is_equal(12)
 	var columns := [496.27, 586.98, 677.70, 768.41]
@@ -274,35 +278,35 @@ func test_the_guardless_rig_at_844x390_literals() -> void:
 
 func test_the_cluster_at_1152x648_is_node_for_node_as_it_was() -> void:
 	await _rig(DESKTOP, false)
-	assert_float(_controls.cluster_scale()).is_equal(1.0)
+	assert_float(TouchLayout.scale_of(_controls)).is_equal(1.0)
 	assert_vector(_controls.stick_center()).is_equal(Vector2(200.0, 448.0))
 	assert_vector(_controls.button_center("strike")).is_equal(Vector2(600.0, 548.0))
 	assert_vector(_controls.button_center("observe")).is_equal(Vector2(744.0, 548.0))
-	assert_float(_controls.button_radius()).is_equal(60.0)
-	assert_float(_controls.dpad_button_radius()).is_equal(54.0)
-	assert_float(_controls.stick_radius()).is_equal(144.0)
-	assert_float(_controls.pad_radius()).is_equal(148.0)
-	assert_float(_controls.dpad_offset()).is_equal(82.0)
+	assert_float(TouchLayout.button_radius(_controls)).is_equal(60.0)
+	assert_float(TouchLayout.dpad_button_radius(_controls)).is_equal(54.0)
+	assert_float(TouchLayout.stick_radius(_controls)).is_equal(144.0)
+	assert_float(TouchLayout.pad_radius(_controls)).is_equal(148.0)
+	assert_float(TouchLayout.dpad_offset(_controls)).is_equal(82.0)
 
 
 func test_the_phone_cluster_at_1152x648_is_node_for_node_as_it_was() -> void:
 	await _rig(DESKTOP, true)
-	assert_float(_controls.cluster_scale()).is_equal(1.0)
+	assert_float(TouchLayout.scale_of(_controls)).is_equal(1.0)
 	assert_vector(_controls.stick_center()).is_equal(Vector2(200.0, 364.0))
 
 
 func test_the_cluster_at_2640x1080_is_node_for_node_as_it_was() -> void:
 	await _rig(WIDE, false)
-	assert_float(_controls.cluster_scale()).is_equal(1.0)
+	assert_float(TouchLayout.scale_of(_controls)).is_equal(1.0)
 	assert_vector(_controls.stick_center()).is_equal(Vector2(200.0, 880.0))
-	assert_float(_controls.stick_center().y - _controls.pad_radius()).is_equal(732.0)
+	assert_float(_controls.stick_center().y - TouchLayout.pad_radius(_controls)).is_equal(732.0)
 
 
 func test_the_phone_cluster_at_2640x1080_is_node_for_node_as_it_was() -> void:
 	await _rig(WIDE, true)
-	assert_float(_controls.cluster_scale()).is_equal(1.0)
+	assert_float(TouchLayout.scale_of(_controls)).is_equal(1.0)
 	assert_vector(_controls.stick_center()).is_equal(Vector2(200.0, 796.0))
-	assert_float(_controls.stick_center().y - _controls.pad_radius()).is_equal(648.0)
+	assert_float(_controls.stick_center().y - TouchLayout.pad_radius(_controls)).is_equal(648.0)
 
 
 # --- Clear of the panel ----------------------------------------------------------
@@ -330,7 +334,7 @@ func test_844x390_with_a_red_line_is_clear_of_the_panel() -> void:
 
 func test_844x390_without_the_gesture_guard_is_clear_of_the_panel() -> void:
 	await _rig(PHONE, false)
-	var scale := _controls.cluster_scale()
+	var scale := TouchLayout.scale_of(_controls)
 	assert_float(scale).is_equal_approx(S844, 0.0005)
 	var panel := _panel()
 	for rect: Rect2 in [
@@ -352,7 +356,7 @@ func test_the_social_menu_circles_in_a_fight_are_clear_and_on_screen() -> void:
 	var screen := Rect2(Vector2.ZERO, PHONE)
 	for action: String in TouchControls.SOCIAL_ACTIONS:
 		var centre := _controls.social_button_center(action)
-		var radius := _controls.button_radius()
+		var radius := TouchLayout.button_radius(_controls)
 		(
 			assert_bool(
 				screen.encloses(
@@ -385,7 +389,7 @@ func test_the_third_row_comes_on_screen_out_of_a_fight() -> void:
 	await _rig(PHONE, true)
 	for action: String in ["warp_menu", "crouch", "sneak", TouchArmedEntry.ACTION]:
 		var centre := _controls.button_center(action)
-		assert_float(centre.y - _controls.button_radius()).is_greater(0.0)
+		assert_float(centre.y - TouchLayout.button_radius(_controls)).is_greater(0.0)
 
 
 # --- Sizes -----------------------------------------------------------------------
@@ -393,33 +397,35 @@ func test_the_third_row_comes_on_screen_out_of_a_fight() -> void:
 
 func test_no_circle_is_below_the_touch_minimum_at_the_floor() -> void:
 	await _rig(FLOOR_VIEWPORT, true)
-	assert_float(_controls.cluster_scale()).is_equal_approx(0.5, 0.0005)
-	assert_float(_controls.button_radius()).is_equal_approx(30.0, 0.001)
+	assert_float(TouchLayout.scale_of(_controls)).is_equal_approx(0.5, 0.0005)
+	assert_float(TouchLayout.button_radius(_controls)).is_equal_approx(30.0, 0.001)
 	_assert_minimum_sizes()
 
 
 func test_no_circle_is_below_the_touch_minimum_with_a_notch() -> void:
 	await _rig(PHONE, true)
 	_controls._safe_insets = Vector4(47.0, 0.0, 47.0, 0.0)
-	assert_float(_controls.cluster_scale()).is_equal_approx(478.0 / 908.0, 0.0005)
+	assert_float(TouchLayout.scale_of(_controls)).is_equal_approx(478.0 / 908.0, 0.0005)
 	_assert_minimum_sizes()
 
 
 func _assert_minimum_sizes() -> void:
-	assert_float(_controls.button_radius()).is_greater_equal(30.0 - 0.001)
-	assert_float(_controls.dpad_button_radius()).is_greater_equal(27.0 - 0.001)
-	assert_float(_controls.stick_radius()).is_greater_equal(72.0 - 0.001)
-	for radius: float in [_controls.button_radius(), _controls.dpad_button_radius()]:
+	assert_float(TouchLayout.button_radius(_controls)).is_greater_equal(30.0 - 0.001)
+	assert_float(TouchLayout.dpad_button_radius(_controls)).is_greater_equal(27.0 - 0.001)
+	assert_float(TouchLayout.stick_radius(_controls)).is_greater_equal(72.0 - 0.001)
+	for radius: float in [
+		TouchLayout.button_radius(_controls), TouchLayout.dpad_button_radius(_controls)
+	]:
 		assert_float(radius * 2.0).is_greater_equal(UITokens.BUTTON_HEIGHT_TOUCH)
 
 
 func test_the_cluster_reads_its_scaled_circles() -> void:
 	await _rig(PHONE, true)
 	var discs := TouchCluster.discs(_controls)
-	assert_float(float(discs[0]["radius"])).is_equal(_controls.pad_radius())
+	assert_float(float(discs[0]["radius"])).is_equal(TouchLayout.pad_radius(_controls))
 	assert_float(float(discs[0]["radius"])).is_less(TouchCluster.PAD_DRAWN_RADIUS_PX)
 	for index: int in range(1, discs.size()):
-		assert_float(float(discs[index]["radius"])).is_equal(_controls.button_radius())
+		assert_float(float(discs[index]["radius"])).is_equal(TouchLayout.button_radius(_controls))
 
 
 # --- Input at the compact scale --------------------------------------------------
@@ -465,7 +471,7 @@ func test_a_drag_to_the_scaled_radius_is_full_strength_and_a_sprint() -> void:
 	assert_int(_controls._stick_index).is_equal(3)
 	# 84.9 px of a 90.71 px stick is a sprint; it would be 0.59 of the old 144 px one.
 	assert_bool(Input.is_action_pressed("sprint")).is_true()
-	var edge := centre + Vector2(_controls.stick_radius(), 0.0)
+	var edge := centre + Vector2(TouchLayout.stick_radius(_controls), 0.0)
 	StatusSupport.send_drag(self, 3, edge, edge - start)
 	assert_float(Input.get_action_strength("move_right")).is_equal_approx(1.0, 0.001)
 	StatusSupport.send_touch(self, 3, edge, false)

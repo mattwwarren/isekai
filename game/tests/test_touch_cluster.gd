@@ -136,7 +136,7 @@ func test_the_pad_is_a_circle_in_the_headless_geometry() -> void:
 	var controls := _controls_at(PHONE)
 	var centre := controls.stick_center()
 	assert_vector(centre).is_equal_approx(Vector2(349.23, 264.0), Vector2(0.05, 0.05))
-	var radius := controls.pad_radius()
+	var radius := TouchLayout.pad_radius(controls)
 	assert_float(radius).is_equal_approx(93.23, 0.05)
 	var top := centre.y - radius
 	# A column through the pad's centre: its chord is the whole diameter.
@@ -168,7 +168,7 @@ func test_an_action_button_bounds_a_column_by_its_chord_not_its_box() -> void:
 
 func test_a_column_right_of_the_pad_drops_it_and_keeps_the_buttons() -> void:
 	var controls := _controls_at(PHONE)
-	assert_float(controls.stick_center().x + controls.pad_radius()).is_less(446.0)
+	assert_float(controls.stick_center().x + TouchLayout.pad_radius(controls)).is_less(446.0)
 	assert_float(TouchCluster.clear_below(controls, 446.0, 470.0, 22.0)).is_equal_approx(96.4, 0.5)
 	assert_float(TouchCluster.clear_below(controls, 446.0, 470.0, 175.0)).is_equal_approx(34.1, 0.5)
 	assert_float(TouchCluster.clear_below(controls, 446.0, 470.0, 270.0)).is_equal_approx(29.8, 0.5)
@@ -179,7 +179,7 @@ func test_a_phone_leaves_the_panels_column_free_at_every_height() -> void:
 	assert_vector(controls.stick_center()).is_equal_approx(
 		Vector2(349.23, 180.0), Vector2(0.05, 0.05)
 	)
-	# Neither the pad (x from 256) nor the corner button (496.3, 243.0) reaches the column at x 16..240.
+	# Neither the pad (x from 256) nor the corner button (496.3, 243.0) reaches x 16..240.
 	for y: float in [0.0, 112.0, 200.0, 256.0, 264.0]:
 		assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, y)).is_equal(INF)
 	# A column through the pad's centre: chord y 86.8..273.2.
@@ -238,24 +238,35 @@ func test_at_2640x1080_only_the_pad_reaches_the_panels_column() -> void:
 	assert_float(TouchCluster.clear_below(phone, 32.0, 480.0, 224.0)).is_equal_approx(424.0, 0.5)
 
 
-func test_the_mirrored_pad_radius_matches_the_drawn_one() -> void:
+func test_the_pad_is_drawn_at_the_one_radius_the_discs_scale() -> void:
+	# #1166: `TouchLayout.pad_radius` scales `PAD_DRAWN_RADIUS_PX`, and `TouchControls` draws the
+	# pad through it, so the drawn pad and the cluster's disc cannot drift apart.
 	assert_float(TouchCluster.PAD_DRAWN_RADIUS_PX).is_equal(
 		TouchControls.TURN_MOVE_BUTTON_OFFSET_PX + TouchControls.TURN_MOVE_BUTTON_RADIUS_PX + 12.0
 	)
 	var source := FileAccess.get_file_as_string("res://ui/touch_controls.gd")
-	var start := source.find("func pad_radius")
+	var start := source.find("func _draw_turn_move_pad")
 	assert_int(start).is_greater_equal(0)
 	var end := source.find("\nfunc ", start + 1)
 	var body := source.substr(start, end - start if end > start else -1)
 	(
-		assert_bool(body.contains("TURN_MOVE_BUTTON_OFFSET_PX + TURN_MOVE_BUTTON_RADIUS_PX + 12.0"))
-		. override_failure_message(
-			(
-				"the pad's drawn radius moved; update TouchCluster.PAD_DRAWN_RADIUS_PX"
-				+ " and the strip's cluster cases"
-			)
-		)
+		assert_bool(body.contains("TouchLayout.pad_radius(self)"))
+		. override_failure_message("the pad is no longer drawn at `TouchLayout.pad_radius`")
 		. is_true()
+	)
+	(
+		assert_bool(source.contains("TURN_MOVE_BUTTON_OFFSET_PX + TURN_MOVE_BUTTON_RADIUS_PX"))
+		. override_failure_message(
+			"a second copy of the pad's radius expression is back in touch_controls.gd"
+		)
+		. is_false()
+	)
+	var controls := _controls_at(PHONE)
+	assert_float(TouchLayout.pad_radius(controls)).is_equal_approx(
+		TouchCluster.PAD_DRAWN_RADIUS_PX * TouchLayout.scale_of(controls), 0.001
+	)
+	assert_float(float(TouchCluster.discs(controls)[0]["radius"])).is_equal(
+		TouchLayout.pad_radius(controls)
 	)
 
 

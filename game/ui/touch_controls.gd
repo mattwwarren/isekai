@@ -195,34 +195,6 @@ func stick_center() -> Vector2:
 	return TouchLayout.stick_center(size, _safe_insets, _bottom_safe_margin())
 
 
-## The cluster's scale (#1166): 1.0 wherever the grid fits beside the pool panel, less where the
-## whole cluster shrinks and moves right of it (`TouchLayout`). Read from the live size and
-## insets, so a test that sets either sees it at once.
-func cluster_scale() -> float:
-	return TouchLayout.scale_for(size, _safe_insets, _bottom_safe_margin())
-
-
-## The drawn circles' radii and the D-pad's offset at `cluster_scale`.
-func button_radius() -> float:
-	return BUTTON_RADIUS_PX * cluster_scale()
-
-
-func dpad_button_radius() -> float:
-	return TURN_MOVE_BUTTON_RADIUS_PX * cluster_scale()
-
-
-func dpad_offset() -> float:
-	return TURN_MOVE_BUTTON_OFFSET_PX * cluster_scale()
-
-
-func stick_radius() -> float:
-	return STICK_RADIUS_PX * cluster_scale()
-
-
-func pad_radius() -> float:
-	return (TURN_MOVE_BUTTON_OFFSET_PX + TURN_MOVE_BUTTON_RADIUS_PX + 12.0) * cluster_scale()
-
-
 func turn_move_center() -> Vector2:
 	return stick_center()
 
@@ -231,7 +203,7 @@ func turn_move_button_center(action: String) -> Vector2:
 	var direction: Vector2 = TurnBasedCombat.TURN_MOVE_DIRECTIONS.get(action, Vector2.ZERO)
 	if direction.is_zero_approx():
 		return Vector2(-INF, -INF)
-	return turn_move_center() + direction * dpad_offset()
+	return turn_move_center() + direction * TouchLayout.dpad_offset(self)
 
 
 func turn_move_actions() -> Array[String]:
@@ -497,7 +469,7 @@ func _begin_touch(index: int, at: Vector2) -> void:
 	if (
 		not combat
 		and _stick_index == -1
-		and at.distance_to(stick_center()) <= stick_radius() + BUTTON_HIT_MARGIN_PX
+		and at.distance_to(stick_center()) <= TouchLayout.stick_radius(self) + BUTTON_HIT_MARGIN_PX
 	):
 		_stick_index = index
 		_update_stick(at)
@@ -560,8 +532,8 @@ func _select_latest_pointer() -> void:
 
 
 func _update_stick(at: Vector2) -> void:
-	var radius := stick_radius()
-	var dead_zone := STICK_DEAD_ZONE_PX * cluster_scale()
+	var radius := TouchLayout.stick_radius(self)
+	var dead_zone := STICK_DEAD_ZONE_PX * TouchLayout.scale_of(self)
 	var offset := at - stick_center()
 	var distance := minf(offset.length(), radius)
 	if distance > 0.0:
@@ -601,7 +573,7 @@ func _release_stick_actions() -> void:
 
 
 func _button_at(at: Vector2) -> String:
-	var reach := button_radius() + BUTTON_HIT_MARGIN_PX
+	var reach := TouchLayout.button_radius(self) + BUTTON_HIT_MARGIN_PX
 	for action: String in visible_button_actions():
 		if at.distance_to(button_center(action)) <= reach:
 			return action
@@ -609,7 +581,7 @@ func _button_at(at: Vector2) -> String:
 
 
 func _turn_move_at(at: Vector2) -> String:
-	var reach := dpad_button_radius() + BUTTON_HIT_MARGIN_PX
+	var reach := TouchLayout.dpad_button_radius(self) + BUTTON_HIT_MARGIN_PX
 	for action: String in TURN_MOVE_ACTIONS:
 		if at.distance_to(turn_move_button_center(action)) <= reach:
 			return action
@@ -628,7 +600,7 @@ func _press_move_button(index: int, action: String) -> void:
 func _social_button_at(at: Vector2) -> String:
 	if not _social_menu_open:
 		return ""
-	var reach := button_radius() + BUTTON_HIT_MARGIN_PX
+	var reach := TouchLayout.button_radius(self) + BUTTON_HIT_MARGIN_PX
 	for action: String in SOCIAL_ACTIONS:
 		if at.distance_to(social_button_center(action)) <= reach:
 			return action
@@ -636,7 +608,7 @@ func _social_button_at(at: Vector2) -> String:
 
 
 func _downed_source_button_at(at: Vector2) -> Dictionary:
-	var reach := button_radius() + BUTTON_HIT_MARGIN_PX
+	var reach := TouchLayout.button_radius(self) + BUTTON_HIT_MARGIN_PX
 	for entry: Dictionary in _downed_source_actions():
 		if at.distance_to(downed_source_button_center(entry)) <= reach:
 			return entry
@@ -892,8 +864,8 @@ func _draw() -> void:
 	var buttons_enabled := not combat or _can_choose_turn_action()
 	var downed := _is_downed()
 	var armed := TouchInfusion.armed(_infusion, player)
-	var radius := button_radius()
-	var cluster := cluster_scale()
+	var radius := TouchLayout.button_radius(self)
+	var cluster := TouchLayout.scale_of(self)
 	for action: String in visible_button_actions():
 		var button := button_center(action)
 		var color := BUTTON_ACTIVE_COLOR if _button_is_active(action) else BUTTON_COLOR
@@ -931,11 +903,11 @@ func _draw() -> void:
 
 func _draw_turn_move_pad(font: Font) -> void:
 	var center := turn_move_center()
-	var radius := dpad_button_radius()
+	var radius := TouchLayout.dpad_button_radius(self)
 	var move_buttons_enabled := not _is_turn_based_combat() or _can_choose_turn_action()
-	draw_circle(center, pad_radius(), UITokens.TOUCH_PAD)
-	draw_arc(center, pad_radius(), 0.0, TAU, 48, STICK_RING_COLOR, 2.0)
-	draw_circle(center, 24.0 * cluster_scale(), STICK_BASE_COLOR)
+	draw_circle(center, TouchLayout.pad_radius(self), UITokens.TOUCH_PAD)
+	draw_arc(center, TouchLayout.pad_radius(self), 0.0, TAU, 48, STICK_RING_COLOR, 2.0)
+	draw_circle(center, 24.0 * TouchLayout.scale_of(self), STICK_BASE_COLOR)
 	for action: String in TURN_MOVE_ACTIONS:
 		var button := turn_move_button_center(action)
 		var color := (
