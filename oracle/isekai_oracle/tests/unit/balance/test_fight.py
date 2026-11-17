@@ -145,10 +145,7 @@ def test_a_wait_round_still_takes_the_incoming_attack() -> None:
     after = fight.resolve_round(start, ARENA, always(0.0), verb=None, telegraphed=True)
 
     assert after.player_hp == pytest.approx(start.player_hp - ARENA.enemy_power)
-    assert after.exhaustion == pytest.approx(
-        start.exhaustion
-        + fight.EXHAUSTION_GAIN_PER_DAMAGE_PCT * (ARENA.enemy_power / ARENA.stats["resource.hp.max"] * 100.0)
-    )
+    assert after.exhaustion == pytest.approx(start.exhaustion)
 
 
 def test_a_landed_strike_spends_body_and_takes_enemy_hp() -> None:
@@ -186,10 +183,7 @@ def test_a_failed_dodge_still_takes_the_hit() -> None:
     after = fight.resolve_round(start, ARENA, always(0.999), verb=Verb.DODGE, telegraphed=True)
 
     assert after.player_hp == pytest.approx(start.player_hp - ARENA.enemy_power)
-    assert after.exhaustion == pytest.approx(
-        start.exhaustion
-        + fight.EXHAUSTION_GAIN_PER_DAMAGE_PCT * (ARENA.enemy_power / ARENA.stats["resource.hp.max"] * 100.0)
-    )
+    assert after.exhaustion == pytest.approx(start.exhaustion)
 
 
 def test_observe_latches_the_observed_flag() -> None:
@@ -526,10 +520,7 @@ def test_a_backlash_costs_the_policys_next_turns() -> None:
     assert after.mana == start.mana
     assert after.enemy_hp == start.enemy_hp
     assert after.player_hp == pytest.approx(start.player_hp - ARENA.enemy_power)
-    assert after.exhaustion == pytest.approx(
-        start.exhaustion
-        + fight.EXHAUSTION_GAIN_PER_DAMAGE_PCT * (ARENA.enemy_power / ARENA.stats["resource.hp.max"] * 100.0)
-    )
+    assert after.exhaustion == pytest.approx(start.exhaustion)
 
 
 def test_bodily_harm_deals_the_deficit_to_hp_on_a_red_failure() -> None:
@@ -568,8 +559,8 @@ def test_the_next_red_failure_past_bodily_harms_checkpoint_does_draw_it() -> Non
 
 def test_bodily_harms_self_damage_does_not_also_credit_exhaustion() -> None:
     # Same scenario as test_bodily_harm_deals_the_deficit_to_hp_on_a_red_failure: bodily harm's
-    # self-inflicted HP loss runs through _resolve_red_failure, never through _apply_attack, so it
-    # must not also feed the new damage-exhaustion channel -- only the flat red-failure credit.
+    # self-inflicted HP loss runs through _resolve_red_failure and credits only the flat red-failure
+    # gain; damage taken adds no exhaustion anywhere (D-EXHAUST).
     start = state(body=-75.0, exhaustion=85.0)
 
     after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.5, 0.0), verb=Verb.OBSERVE, telegraphed=False)
@@ -579,31 +570,36 @@ def test_bodily_harms_self_damage_does_not_also_credit_exhaustion() -> None:
     assert after.exhaustion == pytest.approx(start.exhaustion + fight.EXHAUSTION_GAIN_PER_RED_FAILURE)
 
 
-# -- D-EXHAUST: damage taken raises exhaustion (RFC 0006 A2) ---------------
+# -- D-EXHAUST: damage taken adds no exhaustion -----------------------------
 
 
-def test_a_landed_enemy_attack_raises_exhaustion() -> None:
+def test_the_hits_taken_channel_is_removed_not_zeroed() -> None:
+    assert not hasattr(fight, "EXHAUSTION_GAIN_PER_DAMAGE_PCT")
+    assert not hasattr(fight, "_credit_damage_exhaustion")
+
+
+def test_a_landed_enemy_attack_adds_no_exhaustion() -> None:
     start = state()
 
     after = fight.resolve_round(start, ARENA, always(0.0), verb=None, telegraphed=True)
 
-    assert after.exhaustion == pytest.approx(
-        fight.EXHAUSTION_GAIN_PER_DAMAGE_PCT * (ARENA.enemy_power / ARENA.stats["resource.hp.max"] * 100.0)
-    )
+    assert after.player_hp == pytest.approx(start.player_hp - ARENA.enemy_power)
+    assert after.exhaustion == 0.0
 
 
-def test_exhaustion_from_damage_never_exceeds_the_maximum() -> None:
+def test_a_hit_just_below_the_maximum_leaves_exhaustion_unchanged() -> None:
     start = state(exhaustion=fight.EXHAUSTION_MAX - 1.0)
 
     after = fight.resolve_round(start, ARENA, always(0.0), verb=None, telegraphed=True)
 
-    assert after.exhaustion == pytest.approx(fight.EXHAUSTION_MAX)
+    assert after.player_hp == pytest.approx(start.player_hp - ARENA.enemy_power)
+    assert after.exhaustion == pytest.approx(start.exhaustion)
 
 
 def test_fifty_red_failures_alone_reach_the_ceiling_exactly_as_before() -> None:
     # The oracle-side twin of the game's test_fifty_failures_reach_the_ceiling_exactly (D-SPLIT):
     # a run of red failures alone, with no telegraphed attack ever landing, must still reproduce
-    # today's exhaustion curve exactly -- the new damage channel must not leak into this path.
+    # today's exhaustion curve exactly: a failed red roll is the only way exhaustion rises.
     current = state()
     for _ in range(50):
         current = fight._resolve_red_failure(current, always(0.999), RedPool.BODY)
@@ -937,8 +933,9 @@ class TestThePerRoundHook:
         ("arena", "policy", "seed", "expected"),
         [
             (ARENA, policies.dodge_strike, 5, (fight.FightOutcome.WIN, 17)),
-            (ARENA, policies.dodge_strike, 6, (fight.FightOutcome.LOSS, 24)),
-            (stats.arena_for(None, 2), policies.talker, 5, (fight.FightOutcome.LOSS, 15)),
+            # Re-measured for #1171 (D-EXHAUST): seed 6 was a loss in 24, talker seed 5 a loss in 15.
+            (ARENA, policies.dodge_strike, 6, (fight.FightOutcome.LOSS, 39)),
+            (stats.arena_for(None, 2), policies.talker, 5, (fight.FightOutcome.YIELD, 16)),
             (stats.arena_for(None, 2), policies.talker, 6, (fight.FightOutcome.YIELD, 13)),
         ],
     )
