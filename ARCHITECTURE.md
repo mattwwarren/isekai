@@ -1119,14 +1119,20 @@ full pool. A success resolves the verb and adds its cost to the deficit; a failu
 nothing and raises exhaustion. The event records the roll.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
-### D-EXHAUST — Exhaustion answers damage, not only the red
-Exhaustion runs from 0 to 100 and rises on red failures and on damage taken.
-Its effects have onset checkpoints rather than steps (woozy, steeper odds, dark
+### D-EXHAUST — Exhaustion answers the red, not the hits taken
+Exhaustion runs from 0 to 100 and rises on red failures only; damage taken
+does not raise it. Its effects have onset checkpoints rather than steps (woozy, steeper odds, dark
 energy, bodily harm, catastrophe), and each red attempt rolls every effect at
 or near its checkpoint, likelier the further past it. Dark energy surges on a
 red success and sometimes backfires into a backlash. Exhaustion clears fully
 on death and partially on meditation, per D-MEDITATE. Catastrophe is reserved
 for a later RFC and rolls as bodily harm until then.
+Recorded directly, 2026-11-17, reversing RFC 0006's damage channel: a landed
+hit no longer adds exhaustion. Evidence: the 2026-11-16 playtest host log,
+where about 41 landed enemy strikes before the first meditation carried the
+player toward dark energy with no red failure needed, and the operator's
+direction after it, that exhaustion should come only "from pushing body/mana
+too far". Implementation: #1171.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
 
