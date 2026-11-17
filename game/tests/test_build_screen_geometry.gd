@@ -239,16 +239,19 @@ func test_with_no_fit_at_all_the_panel_is_the_default_size() -> void:
 	assert_vector(_panel_of(screen).size).is_equal(DEFAULT_PANEL)
 
 
-func test_a_pinned_tiny_viewport_gets_the_844x390_layout_node_for_node() -> void:
+func test_a_pinned_tiny_viewport_keeps_the_default_780_layout() -> void:
 	var screen := await _fitted(Vector2(844.0, 390.0))
 	var reference := _local_layout(screen)
+	assert_vector(_panel_of(screen).size).is_equal(Vector2(572.0, 374.0))
 
 	screen._fit_to(Vector2(64.0, 64.0))
 	await get_tree().process_frame
 
 	assert_vector(_panel_of(screen).size).is_equal(DEFAULT_PANEL)
 	var tiny := _local_layout(screen)
-	assert_dict(tiny).is_equal(reference)
+	# Beside the pool panel the 844x390 panel is 572 wide (#1166), so it differs from the
+	# pinned tiny viewport's default 780: the scroll, the attribute column and the bar move.
+	assert_vector(Vector2(reference["Scroll"].size)).is_equal(Vector2(200.0, 300.0))
 	assert_vector(Vector2(tiny["Scroll"].size)).is_equal(Vector2(408.0, 300.0))
 	# Inside the panel, in panel-local space, with none overlapping.
 	var inside := Rect2(Vector2.ZERO, DEFAULT_PANEL)
@@ -347,10 +350,12 @@ func test_at_1152x648_the_panel_sits_right_of_the_pool_panel() -> void:
 		)
 
 
-func test_at_844x390_and_a_pinned_tiny_viewport_the_panel_stays_centred() -> void:
+func test_at_844x390_the_panel_is_right_of_the_pool_panel_and_a_pinned_tiny_viewport_is_centred(
+) -> void:
 	var screen := await _beside_pool(Vector2(844.0, 390.0))
-	assert_float(_panel_of(screen).position.x).is_equal_approx(32.0, 0.001)
-	assert_vector(_panel_of(screen).size).is_equal(DEFAULT_PANEL)
+	assert_float(_panel_of(screen).position.x).is_equal_approx(256.0, 0.001)
+	assert_vector(_panel_of(screen).size).is_equal(Vector2(572.0, 374.0))
+	assert_bool(_panel_of(screen).get_global_rect().intersects(_pool().panel_rect())).is_false()
 
 	screen._fit_to(Vector2(64.0, 64.0))
 	await get_tree().process_frame
@@ -423,3 +428,155 @@ func test_a_bare_screen_with_no_player_stays_centred() -> void:
 
 	assert_object(bare.player).is_null()
 	assert_float(_panel_of(bare).position.x).is_equal_approx(186.0, 0.001)
+
+
+# --- The panel narrows to clear the pool panel (#1166) ----------------------------------
+
+
+func test_the_panel_width_narrows_only_where_780_does_not_fit_beside_the_pool_panel() -> void:
+	var cases := [
+		[1152.0, 256.0, 780.0],
+		[2640.0, 496.0, 780.0],
+		[1036.0, 256.0, 780.0],
+		[1035.0, 256.0, 763.0],
+		[844.0, 256.0, 572.0],
+		[64.0, 69.3, 780.0],
+		[700.0, 256.0, 780.0],
+		[844.0, 0.0, 780.0],
+	]
+	for row: Array in cases:
+		(
+			assert_float(BuildScreen.panel_width_for(row[0], row[1]))
+			. override_failure_message("viewport %s, clear %s" % [row[0], row[1]])
+			. is_equal_approx(row[2], 0.001)
+		)
+
+
+func test_at_844x390_nothing_on_the_pool_panel_is_under_the_build_panel() -> void:
+	var viewport := Vector2(844.0, 390.0)
+	var screen := await _beside_pool(viewport)
+	var panel := _panel_of(screen)
+	var rect := panel.get_global_rect()
+	assert_vector(rect.size).is_equal(Vector2(572.0, 374.0))
+	assert_bool(_enclosed(rect, viewport)).is_true()
+	assert_bool(rect.intersects(_pool().panel_rect())).is_false()
+	var numbers := StatusSupport.number_label_rects(_pool())
+	assert_int(numbers.size()).is_equal(PoolReadout.POOLS.size())
+	for number: Rect2 in numbers:
+		assert_float(number.size.x).is_greater(0.0)
+		(
+			assert_bool(number.intersects(rect))
+			. override_failure_message(
+				"a pool number %s is under the build panel %s" % [number, rect]
+			)
+			. is_false()
+		)
+	var section := screen.attribute_section()
+	var inside := Rect2(Vector2.ZERO, panel.size)
+	assert_bool(inside.encloses(Rect2(section.position, section.size))).is_true()
+	for button in _places(screen):
+		assert_bool(rect.encloses(button.get_global_rect())).is_true()
+	for control in _bar_controls(screen):
+		(
+			assert_bool(rect.encloses(control.get_global_rect()))
+			. override_failure_message(control.name)
+			. is_true()
+		)
+	assert_float(screen.skill_scroll().size.x).is_equal_approx(200.0, 0.001)
+	var scroll_end := screen.skill_scroll().position.x + screen.skill_scroll().size.x
+	assert_float(section.position.x - scroll_end).is_greater_equal(16.0)
+
+
+## A 40 character name and a mana cost, granted before the screen opens (rows are built on open).
+func _grant_long_costed_skill() -> void:
+	var skill := (
+		TestSupport
+		. make_skill(
+			{
+				"id": "skill:long",
+				"name": "The Tidewalker Who Steps Between Every Wave",
+				"trigger": "dodge_then_strike",
+			}
+		)
+	)
+	skill["costs"] = {"mana": 12}
+	SkillLedger.apply_grant(_player.actor_id, skill)
+
+
+func test_the_rows_wrap_a_long_name_instead_of_clipping_it_when_narrow() -> void:
+	_grant_long_costed_skill()
+	var screen := await _beside_pool(Vector2(844.0, 390.0))
+	var scroll := screen.skill_scroll()
+	var usable := scroll.size.x - scroll.get_v_scroll_bar().get_combined_minimum_size().x
+	var rows := screen.skill_rows()
+	assert_int(rows.size()).is_equal(1)
+	for row: Control in rows:
+		(
+			assert_float(row.get_combined_minimum_size().x)
+			. override_failure_message(
+				"a row needs %s of %s" % [row.get_combined_minimum_size().x, usable]
+			)
+			. is_less_equal(usable)
+		)
+	var name_label := rows[0].get_node("Head/Name") as Label
+	assert_int(name_label.autowrap_mode).is_equal(TextServer.AUTOWRAP_WORD_SMART)
+	assert_bool(name_label.clip_text).is_false()
+	assert_str(name_label.text).is_equal("The Tidewalker Who Steps Between Every Wave")
+	assert_object(rows[0].get_node_or_null("Head/Proficiency")).is_not_null()
+	assert_object(rows[0].get_node_or_null("Effects")).is_not_null()
+	var cost := rows[0].get_node("Cost") as Label
+	assert_str(cost.text).is_equal("12 mana")
+	assert_bool(cost.visible).is_true()
+	assert_object(rows[0].get_node_or_null("Head/Cost")).is_null()
+	assert_int(cost.get_index()).is_equal(1)
+
+
+func test_a_costless_row_hides_its_cost_line_when_narrow() -> void:
+	LedgerSupport.grant_many(self, _player.actor_id, 1)
+	var screen := await _beside_pool(Vector2(844.0, 390.0))
+	var cost := screen.skill_rows()[0].get_node("Cost") as Label
+	assert_str(cost.text).is_empty()
+	assert_bool(cost.visible).is_false()
+
+
+func test_thirty_four_skills_still_overflow_the_narrow_scroll_bar() -> void:
+	LedgerSupport.grant_many(self, _player.actor_id, 34)
+	var screen := await _beside_pool(Vector2(844.0, 390.0))
+	var bar := screen.skill_scroll().get_v_scroll_bar()
+	assert_float(bar.max_value).is_greater(bar.page)
+
+
+func test_a_refit_from_narrow_to_wide_rebuilds_the_rows_as_they_were() -> void:
+	_grant_long_costed_skill()
+	var screen := await _beside_pool(Vector2(844.0, 390.0))
+	assert_object(screen.skill_rows()[0].get_node_or_null("Cost")).is_not_null()
+	_pool()._fit_to(Vector2(1152.0, 648.0))
+	screen._fit_to(Vector2(1152.0, 648.0))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var head := screen.skill_rows()[0].get_node("Head") as HBoxContainer
+	var order: Array[String] = []
+	for child: Node in head.get_children():
+		order.append(child.name)
+	assert_array(order).is_equal(["Sigil", "Name", "Cost", "Proficiency"])
+	assert_object(screen.skill_rows()[0].get_node_or_null("Cost")).is_null()
+	assert_bool((head.get_node("Name") as Label).autowrap_mode == TextServer.AUTOWRAP_OFF).is_true()
+	# And back to narrow.
+	_pool()._fit_to(Vector2(844.0, 390.0))
+	screen._fit_to(Vector2(844.0, 390.0))
+	await get_tree().process_frame
+	assert_object(screen.skill_rows()[0].get_node_or_null("Cost")).is_not_null()
+
+
+func test_wide_rows_are_node_for_node_as_they_were() -> void:
+	_grant_long_costed_skill()
+	for viewport: Vector2 in [Vector2(1152.0, 648.0), Vector2(2640.0, 1080.0)]:
+		var screen := await _beside_pool(viewport)
+		var head := screen.skill_rows()[0].get_node("Head") as HBoxContainer
+		var order: Array[String] = []
+		for child: Node in head.get_children():
+			order.append(child.name)
+		assert_array(order).is_equal(["Sigil", "Name", "Cost", "Proficiency"])
+		assert_vector(_panel_of(screen).size.floor()).is_equal(
+			Vector2(780.0, _panel_of(screen).size.y)
+		)
