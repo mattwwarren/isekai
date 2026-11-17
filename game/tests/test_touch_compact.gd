@@ -223,7 +223,7 @@ func test_the_static_column_agrees_with_the_nodes_where_the_height_binds() -> vo
 	)
 	# Given the bottom inset it does hold, the keep row sees the same scale as the buttons.
 	assert_float(TouchKeepLayout.grid_left_x(short, Vector4(0.0, 0.0, 0.0, GUARD))).is_equal_approx(
-		_controls.button_center(short_first).x, 0.01
+		_controls.button_center(first).x, 0.01
 	)
 
 
