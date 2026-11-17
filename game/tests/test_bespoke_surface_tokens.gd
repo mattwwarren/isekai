@@ -15,6 +15,7 @@ const SURFACE_SCRIPTS: Array[String] = [
 	"res://ui/warp_menu.gd",
 	"res://ui/death_overlay.gd",
 	"res://ui/touch_controls.gd",
+	"res://ui/cutscene_controls.gd",
 	"res://net/game_bootstrap.gd",
 	"res://floors/floor_trigger.gd",
 	"res://floors/stairs.gd",

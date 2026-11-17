@@ -187,6 +187,34 @@ func test_an_echo_or_a_release_does_not_dismiss() -> void:
 	assert_bool(get_viewport().is_input_handled()).is_false()
 
 
+## The predicate moved here from `IntroSequence` (#1170) and is unchanged: a
+## non-echo key, a click or a screen touch is a press; an echo or a release is not.
+func test_is_any_press_accepts_a_key_click_or_touch_and_rejects_echoes_and_releases() -> void:
+	var echo := TestSupport.key_event(KEY_W, true)
+	echo.echo = true
+	var click := InputEventMouseButton.new()
+	click.pressed = true
+	var unclick := InputEventMouseButton.new()
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+
+	assert_bool(AccountScreen.is_any_press(TestSupport.key_event(KEY_W, true))).is_true()
+	assert_bool(AccountScreen.is_any_press(click)).is_true()
+	assert_bool(AccountScreen.is_any_press(touch)).is_true()
+	assert_bool(AccountScreen.is_any_press(echo)).is_false()
+	assert_bool(AccountScreen.is_any_press(TestSupport.key_event(KEY_W, false))).is_false()
+	assert_bool(AccountScreen.is_any_press(unclick)).is_false()
+	assert_bool(AccountScreen.is_any_press(InputEventScreenTouch.new())).is_false()
+
+
+func test_an_unhandled_w_press_still_dismisses_the_open_screen() -> void:
+	_open()
+
+	_screen._unhandled_input(TestSupport.key_event(KEY_W, true))
+
+	_assert_dismissed_and_consumed()
+
+
 func test_choose_takes_only_the_dismissal() -> void:
 	_open()
 

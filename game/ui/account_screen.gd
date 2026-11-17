@@ -136,10 +136,25 @@ func choose(choice: String) -> bool:
 	return _submit()
 
 
+## Any deliberate press: a key, a click, or a screen touch. An auto-repeat echo is
+## not one, or a held key would dismiss the paragraph before it is seen. This was
+## `IntroSequence.is_press` until the cutscene cards stopped answering any press
+## (#1170); the account screen keeps its any-press behaviour.
+static func is_any_press(input: InputEvent) -> bool:
+	if input is InputEventKey:
+		var key := input as InputEventKey
+		return key.pressed and not key.is_echo()
+	if input is InputEventMouseButton:
+		return (input as InputEventMouseButton).pressed
+	if input is InputEventScreenTouch:
+		return (input as InputEventScreenTouch).pressed
+	return false
+
+
 ## Any deliberate press dismisses, and is marked handled only when it did, so a
 ## press the screen did nothing with still reaches whatever is under it.
 func _unhandled_input(input: InputEvent) -> void:
-	if not visible or not IntroSequence.is_press(input):
+	if not visible or not AccountScreen.is_any_press(input):
 		return
 	if choose(DISMISS):
 		get_viewport().set_input_as_handled()
@@ -148,7 +163,7 @@ func _unhandled_input(input: InputEvent) -> void:
 ## The backdrop stops the mouse, so a click lands here rather than in
 ## `_unhandled_input`.
 func _on_backdrop_input(input: InputEvent) -> void:
-	if IntroSequence.is_press(input) and choose(DISMISS):
+	if AccountScreen.is_any_press(input) and choose(DISMISS):
 		accept_event()
 
 

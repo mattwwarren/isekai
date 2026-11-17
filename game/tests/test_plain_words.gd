@@ -68,6 +68,10 @@ const PHRASES_WITH_NO_RETIRED_WORD: Array[String] = [
 	"Go back up. The way up is ten refilled floors. You keep what you hold.",
 	"Go on.",
 	"%d upgrade point(s)",
+	"Hold Esc to skip",
+	"Hold to skip",
+	"Next",
+	"Skip",
 ]
 const SAMPLE_TABLES := (
 	"intro text\n"

@@ -266,7 +266,17 @@ func test_a_taunt_is_held_while_a_level_up_menu_is_open_and_shown_when_it_closes
 	_arena.run_taunt._process(0.0)
 	assert_bool(_player._is_taunt_card_open()).is_true()
 
+	# A stray digit is swallowed by the card (#1170): the card stays and the pick is not spent.
 	TestSupport.press(self, KEY_1)
+	assert_bool(_player._is_taunt_card_open()).is_true()
+	(
+		assert_int(_arena.run_level_up.pending_for(_player.actor_id))
+		. override_failure_message("a stray digit spent a level-up through the card")
+		. is_equal(1)
+	)
+	TestSupport.release(self, KEY_1)
+
+	TestSupport.press(self, KEY_ENTER)
 
 	assert_bool(_player._is_taunt_card_open()).is_false()
 	(
@@ -274,7 +284,7 @@ func test_a_taunt_is_held_while_a_level_up_menu_is_open_and_shown_when_it_closes
 		. override_failure_message("the press that dismissed the card also spent a level-up")
 		. is_equal(1)
 	)
-	TestSupport.release(self, KEY_1)
+	TestSupport.release(self, KEY_ENTER)
 
 
 func test_the_hold_rule_covers_each_other_modal() -> void:
@@ -367,14 +377,23 @@ func test_the_taunt_card_suppression_predicate_covers_scripted_skip_intro_and_bo
 
 
 ## Assumption 4: a modal that opens while the card is already up sits under it,
-## by attach order, and one press answers the card alone.
-func test_a_modal_opened_over_the_card_is_covered_and_one_press_answers_only_the_card() -> void:
+## by attach order, and one Enter answers the card alone. A stray key is swallowed
+## by the card and never reaches the modal (#1170).
+func test_a_modal_opened_over_the_card_is_covered_and_one_enter_answers_only_the_card() -> void:
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 	assert_bool(_player._is_taunt_card_open()).is_true()
 	var screen := TestSupport.open_level_up(_arena, _player)
 	assert_bool(screen != null and screen.is_open()).is_true()
 
 	TestSupport.press(self, KEY_1)
+
+	assert_bool(_player._is_taunt_card_open()).is_true()
+	assert_bool(screen.is_open()).is_true()
+	assert_int(_arena.run_level_up.pending_for(_player.actor_id)).is_equal(1)
+	assert_bool(get_viewport().is_input_handled()).is_true()
+	TestSupport.release(self, KEY_1)
+
+	TestSupport.press(self, KEY_ENTER)
 
 	assert_bool(_player._is_taunt_card_open()).is_false()
 	assert_bool(screen.is_open()).is_true()
@@ -383,7 +402,7 @@ func test_a_modal_opened_over_the_card_is_covered_and_one_press_answers_only_the
 		. override_failure_message("the press that dismissed the card also took a level-up choice")
 		. is_equal(1)
 	)
-	TestSupport.release(self, KEY_1)
+	TestSupport.release(self, KEY_ENTER)
 
 
 ## A harness or a bot has nobody to answer a modal: the line is consumed and
@@ -467,18 +486,26 @@ func test_a_suppressing_authority_still_rpcs_a_remote_owners_taunt() -> void:
 	assert_bool(_net.client_arena.run_taunt._held.is_empty()).is_true()
 
 
-## Press on the card's first frame: one key dismisses it, and the press is spent
-## on the card rather than passed to anything behind it.
-func test_any_input_on_the_cards_first_frame_dismisses_it_and_clears_the_input_flag() -> void:
+## Enter on the card's first frame dismisses it, and the press is spent on the
+## card rather than passed to anything behind it. A stray key is swallowed and
+## leaves the card up (#1170).
+func test_enter_on_the_cards_first_frame_dismisses_it_and_clears_the_input_flag() -> void:
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 
 	TestSupport.press(self, KEY_SPACE)
+
+	assert_bool(_player._is_taunt_card_open()).is_true()
+	assert_bool(get_viewport().is_input_handled()).is_true()
+	TestSupport.assert_input_flag_clear(self)
+	TestSupport.release(self, KEY_SPACE)
+
+	TestSupport.press(self, KEY_ENTER)
 
 	assert_bool(_player._is_taunt_card_open()).is_false()
 	assert_bool(get_viewport().is_input_handled()).is_true()
 	TestSupport.assert_input_flag_clear(self)
 	assert_bool(get_viewport().is_input_handled()).is_false()
-	TestSupport.release(self, KEY_SPACE)
+	TestSupport.release(self, KEY_ENTER)
 
 
 func test_the_open_card_freezes_movement_input() -> void:
