@@ -117,13 +117,15 @@ func test_three_held_types_show_three_strikes_and_twelve_social_buttons() -> voi
 	assert_int(_infused_keys().size()).is_less_equal(BattleInfusionButtons.MAX_BUTTONS)
 
 
-func test_the_frame_keeps_one_size_and_its_rows_survive_a_type_change() -> void:
+## #1169: an empty bar is short; holding a type grows it by its own line (the bar sizes
+## itself from its content). The main row's child count is unchanged either way.
+func test_an_empty_bar_is_short_and_holding_a_type_grows_it() -> void:
 	_menu._fit_to(Vector2(1152.0, 648.0))
-	var size_before := _menu._panel.size
+	var empty_height := _menu._panel.size.y
 	var rows_before := _menu._main_row.get_child_count()
 	TestSupport.grant_to(_player, [TestSupport.make_shape_effect()])
 	_show()
-	assert_vector(_menu._panel.size).is_equal_approx(size_before, Vector2.ONE * 0.001)
+	assert_float(_menu._panel.size.y).is_greater(empty_height)
 	assert_int(_menu._main_row.get_child_count()).is_equal(rows_before)
 	assert_object(_menu._status).is_not_null()
 
@@ -194,10 +196,4 @@ func test_four_hinted_buttons_fit_one_line() -> void:
 		assert_float(button.get_minimum_size().x).is_less_equal(
 			BattleInfusionButtons.BUTTON_WIDTH_PX
 		)
-	var per_line := BattleInfusionButtons.PER_LINE
-	var line_width := per_line * BattleInfusionButtons.BUTTON_WIDTH_PX + (per_line - 1) * 8.0
-	assert_float(line_width).is_less_equal(BattleInfusionButtons.LINE_WIDTH_PX)
-	(
-		assert_float((per_line + 1) * BattleInfusionButtons.BUTTON_WIDTH_PX + per_line * 8.0)
-		. is_greater(BattleInfusionButtons.LINE_WIDTH_PX)
-	)
+	StatusSupport.assert_infused_line(self, _menu)

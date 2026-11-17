@@ -353,7 +353,8 @@ func test_no_touch_controls_add_no_bound() -> void:
 
 func test_the_bound_follows_the_controls_into_a_fight_and_out() -> void:
 	await _rig(WIDE)
-	StatusSupport.enter_fight(self, _arena, _player)
+	var menu := StatusSupport.enter_fight(self, _arena, _player)
+	menu._fit_to(WIDE)
 	_quiet()
 	await StatusSupport.settle(self)
 	_quiet()
@@ -362,7 +363,8 @@ func test_the_bound_follows_the_controls_into_a_fight_and_out() -> void:
 	_controls = null
 	await StatusSupport.settle(self)
 	_quiet()
-	assert_float(_room()).is_equal_approx(107.0, 1.0)
+	# #1169: the bar is shorter now, so the room is at least the old 107 px.
+	assert_float(_room()).is_greater_equal(107.0 - 1.0)
 
 
 # --- The whole panel against the discs at 2640x1080 on a phone (#1165, R1) -------

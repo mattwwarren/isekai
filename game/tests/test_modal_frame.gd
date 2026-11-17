@@ -180,7 +180,8 @@ func test_the_scroll_region_follows_a_refit() -> void:
 	)
 
 
-func test_the_battle_menu_is_docked_at_the_pinned_position_of_the_infused_frame() -> void:
+## #1169: the bar sizes itself from its content, so the dock is read from its live panel size.
+func test_the_battle_menu_is_docked_bottom_left_at_its_live_size() -> void:
 	var menu := BattleActionMenu.new()
 	add_child(auto_free(menu))
 	menu._fit_to(REFERENCE_VIEWPORT)
@@ -188,10 +189,9 @@ func test_the_battle_menu_is_docked_at_the_pinned_position_of_the_infused_frame(
 	assert_int(menu.presentation).is_equal(ModalFrame.Presentation.DOCKED)
 	assert_int(menu.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
 	assert_object(menu._backdrop).is_null()
-	## The panel is `BattleActionMenu.PANEL_SIZE` tall (infused region plus hold row), so the
-	## dock is 648 - PANEL_SIZE.y - PANEL_MARGIN_PX on the reference viewport.
-	var docked_y := 648.0 - BattleActionMenu.PANEL_SIZE.y - BattleActionMenu.PANEL_MARGIN_PX
-	var docked_x := (REFERENCE_VIEWPORT.x - BattleActionMenu.PANEL_SIZE.x) * 0.5
+	## The dock is bottom-anchored at the margin and spans the viewport less its margins.
+	var docked_y := 648.0 - menu._panel.size.y - BattleActionMenu.PANEL_MARGIN_PX
+	var docked_x := BattleActionMenu.PANEL_MARGIN_PX
 	assert_vector(menu._panel.position).is_equal_approx(
 		Vector2(docked_x, docked_y), Vector2.ONE * 0.001
 	)

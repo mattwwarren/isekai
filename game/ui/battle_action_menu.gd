@@ -8,20 +8,12 @@ extends ModalFrame
 ## `Arena` owns the turn and `PlayerActor` owns the request. This class only
 ## presents the current decision and forwards a click/key to that same path, so
 ## the menu cannot create a second authority for combat.
+##
+## The bar sizes itself from its content (#1169). Its parts are real containers
+## (flow rows for the verbs, the infused buttons and the social verbs). `BattleBarLayout`
+## decides the line structure and every part's rect from the buttons' widths and two
+## constant text floors, and this class places them. Text never decides a button's place.
 
-## The infused region sits under the social row (RFC 0015 B3). The panel is one fixed
-## height sized for its most buttons, so the frame never re-lays out or rebuilds.
-const INFUSED_ROW_Y := 130.0
-const INFUSED_ROW_HEIGHT_PX := (
-	BattleInfusionButtons.LINES * BattleInfusionButtons.BUTTON_HEIGHT_PX + 2.0 * 4.0
-)
-## The hold row sits under the infused region (RFC 0016 B3): the toggle and its fire preview.
-const HOLD_ROW_Y := INFUSED_ROW_Y + INFUSED_ROW_HEIGHT_PX + 4.0
-const HOLD_ROW_HEIGHT_PX := UITokens.BUTTON_HEIGHT
-## Wide enough for the main row, with a cost chip on each verb, plus the Answer button when a
-## call-out is open (RFC 0018 H4): the seven buttons come to about 1021 px of the 1044 px line.
-## The infused region keeps its own 844 px line (`BattleInfusionButtons.LINE_WIDTH_PX`).
-const PANEL_SIZE := Vector2(1080.0, HOLD_ROW_Y + HOLD_ROW_HEIGHT_PX + 8.0)
 const PANEL_MARGIN_PX := 20.0
 const BUTTON_WIDTH_PX := UITokens.BUTTON_MIN_WIDTH
 const BUTTON_HEIGHT_PX := UITokens.BUTTON_HEIGHT
@@ -40,6 +32,13 @@ const CYCLE_INFUSION_KEY := KEY_BRACKETRIGHT
 ## Toggles the hold for the next press (RFC 0016 B3). KEY_H is unused in `game/`.
 const HOLD_KEY := KEY_H
 
+## The packer's items, in the order `_measure_items` builds them.
+const ITEM_VERBS := 0
+const ITEM_HOLD := 1
+const ITEM_INFUSED := 2
+const ITEM_PREVIEW := 3
+const ITEM_STATUS := 4
+
 var arena: Arena = null
 var player: PlayerActor = null
 ## Touch mode supplies its own action surface and uses PlayerActor's existing
@@ -47,14 +46,21 @@ var player: PlayerActor = null
 var touch_controls_active := false
 
 var _status: Label = null
-var _main_row: HBoxContainer = null
-var _social_row: HBoxContainer = null
+var _main_row: HFlowContainer = null
+var _social_row: HFlowContainer = null
+var _infused_flow: HFlowContainer = null
 var _infused: BattleInfusionButtons = null
+var _hold_flow: HBoxContainer = null
 var _hold_row: BattleHoldRow = null
 var _social_open := false
 var _buttons: Dictionary = {}
 ## The armed infused type and the hold flag for the next press. Cleared when the panel hides.
 var _selector := InfusionSelector.new()
+## The panel's size as the last layout set it, and the packer's single-line verdict.
+var _bar_size := Vector2.ZERO
+var _bar_single_line := false
+## The packer's items as of the last layout. `refresh` re-lays out only when they change.
+var _layout_key := ""
 
 
 func _init() -> void:
@@ -70,7 +76,7 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if touch_controls_active:
 		visible = false
-		_social_open = false
+		_set_social(false)
 		_selector.clear()
 		return
 	# An idle-protected body rejoins from here too, where there is a fight to
@@ -93,7 +99,7 @@ func _process(_delta: float) -> void:
 		or (away and player.is_other_modal_open())
 	):
 		visible = false
-		_social_open = false
+		_set_social(false)
 		_selector.clear()
 		return
 	visible = true
@@ -112,9 +118,18 @@ func social_actions() -> Array:
 	return SOCIAL_ACTIONS.duplicate()
 
 
+## The bar's top edge in viewport pixels, read live from its placed panel (#1169). The strip
+## and the pool panel take their room from it. INF before the bar has a panel.
+func bar_top() -> float:
+	if _panel == null:
+		return INF
+	return _panel.global_position.y
+
+
 func refresh() -> void:
 	if _status == null or arena == null or player == null:
 		return
+	_set_social(_social_open)
 	var target := player.aimed_target_for_verb("strike")
 	var target_name := "none"
 	if target != null:
@@ -137,6 +152,9 @@ func refresh() -> void:
 		answer.visible = answer_target() != null
 	_refresh_social_labels()
 	_hold_row.refresh(player, enabled)
+	var items := _measure_items()
+	if _key_of(items) != _layout_key:
+		_layout_panel()
 
 
 ## The downed ally the Answer button would stand up, or null when no call-out
@@ -237,13 +255,8 @@ func _choose_key(verb: String) -> void:
 		return
 	if not _can_choose():
 		return
-	_social_open = false
-	_social_row.visible = false
+	_set_social(false)
 	InfusionRequest.press_armed(player, verb, _selector)
-
-
-func _panel_size() -> Vector2:
-	return PANEL_SIZE
 
 
 ## The bar does not scale: touch mode hides it on a phone.
@@ -251,20 +264,40 @@ func _scales_with_viewport() -> bool:
 	return false
 
 
+## The bar sizes itself from its content, so it takes the packer's height. It is
+## clamped to the viewport's height when that is short (a 64 px headless viewport).
+func _clamps_to_viewport_height() -> bool:
+	return true
+
+
+## The panel's size: the packer's last layout, or a one-line fallback before the first one.
+func _panel_size() -> Vector2:
+	if _bar_size == Vector2.ZERO:
+		var avail := float(_pack_spec()["avail"])
+		return Vector2(avail + 2.0 * UITokens.SPACE_3, BUTTON_HEIGHT_PX + 2.0 * UITokens.SPACE_3)
+	return _bar_size
+
+
+## Lays the bar out from its live items before the frame places the panel. Before `_build`
+## has made the parts there is nothing to lay out, and `_panel_size` falls back.
+func _layout_panel() -> void:
+	if _status != null:
+		var items := _measure_items()
+		_layout_key = _key_of(items)
+		_relayout(items)
+	super()
+
+
 func _build() -> void:
 	_rebuild_frame()
 
 	_status = _label("YOUR TURN", UITokens.FONT_BODY)
-	_status.position = Vector2(18.0, 10.0)
-	_status.size = Vector2(PANEL_SIZE.x - 36.0, 24.0)
+	_status.clip_text = true
+	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status.add_theme_color_override("font_color", UITokens.INK_MUTED)
 	_panel.add_child(_status)
 
-	_main_row = HBoxContainer.new()
-	_main_row.name = "MainActions"
-	_main_row.position = Vector2(18.0, 42.0)
-	_main_row.size = Vector2(PANEL_SIZE.x - 36.0, BUTTON_HEIGHT_PX)
-	_main_row.add_theme_constant_override("separation", 8)
+	_main_row = _flow_row("MainActions")
 	_panel.add_child(_main_row)
 	_add_button(_main_row, "Strike [1]", "strike")
 	_add_button(_main_row, "Observe [2]", "observe")
@@ -276,37 +309,38 @@ func _build() -> void:
 	var talk := _add_button(_main_row, "Talk [T]", "")
 	talk.pressed.connect(_toggle_social)
 
-	_social_row = HBoxContainer.new()
-	_social_row.name = "SocialActions"
-	_social_row.position = Vector2(18.0, 86.0)
-	_social_row.size = Vector2(PANEL_SIZE.x - 36.0, BUTTON_HEIGHT_PX)
-	_social_row.add_theme_constant_override("separation", 8)
-	_social_row.visible = false
+	_social_row = _flow_row("SocialActions")
 	_panel.add_child(_social_row)
 	for verb: String in SOCIAL_ACTIONS:
 		_add_button(_social_row, verb.capitalize(), verb)
 	var back := _add_button(_social_row, "Back", "")
 	back.pressed.connect(_toggle_social.bind(false))
 
-	var infused_flow := HFlowContainer.new()
-	infused_flow.name = "InfusedActions"
-	infused_flow.position = Vector2(18.0, INFUSED_ROW_Y)
-	infused_flow.size = Vector2(BattleInfusionButtons.LINE_WIDTH_PX, INFUSED_ROW_HEIGHT_PX)
-	infused_flow.add_theme_constant_override("h_separation", 8)
-	infused_flow.add_theme_constant_override("v_separation", 4)
-	_panel.add_child(infused_flow)
-	_infused = BattleInfusionButtons.new(infused_flow, _buttons, _choose_infused)
+	_infused_flow = _flow_row("InfusedActions")
+	_panel.add_child(_infused_flow)
+	_infused = BattleInfusionButtons.new(_infused_flow, _buttons, _choose_infused)
 
-	var hold_flow := HBoxContainer.new()
-	hold_flow.name = "HoldRow"
-	hold_flow.position = Vector2(18.0, HOLD_ROW_Y)
-	hold_flow.size = Vector2(PANEL_SIZE.x - 36.0, HOLD_ROW_HEIGHT_PX)
-	hold_flow.add_theme_constant_override("separation", 12)
-	_panel.add_child(hold_flow)
-	_hold_row = BattleHoldRow.new(hold_flow, _selector, refresh)
+	_hold_flow = HBoxContainer.new()
+	_hold_flow.name = "HoldRow"
+	_panel.add_child(_hold_flow)
+	_hold_row = BattleHoldRow.new(_hold_flow, _selector, refresh)
+	_panel.add_child(_hold_row.preview())
+
+	_set_social(false)
+	_layout_panel()
 
 
-func _add_button(row: HBoxContainer, text: String, verb: String) -> Button:
+## A part that wraps: the verb spacing as tokens, so the packer's prediction and the engine's
+## real wrap use the same numbers.
+func _flow_row(row_name: String) -> HFlowContainer:
+	var row := HFlowContainer.new()
+	row.name = row_name
+	row.add_theme_constant_override("h_separation", UITokens.SPACE_2)
+	row.add_theme_constant_override("v_separation", UITokens.SPACE_1)
+	return row
+
+
+func _add_button(row: Container, text: String, verb: String) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.custom_minimum_size = Vector2(BUTTON_WIDTH_PX, BUTTON_HEIGHT_PX)
@@ -326,8 +360,17 @@ func _add_button(row: HBoxContainer, text: String, verb: String) -> Button:
 func _toggle_social(open := true) -> void:
 	if not visible:
 		return
+	_set_social(open)
+
+
+## The one switch between the main row and the social row. Both rows are null-safe until
+## `_build` has made them.
+func _set_social(open: bool) -> void:
 	_social_open = open
-	_social_row.visible = _social_open
+	if _main_row == null or _social_row == null:
+		return
+	_social_row.visible = open
+	_main_row.visible = not open
 
 
 func _can_choose() -> bool:
@@ -343,16 +386,14 @@ func _can_choose() -> bool:
 func _choose_infused(verb: String, damage_type: String) -> void:
 	if not _can_choose():
 		return
-	_social_open = false
-	_social_row.visible = false
+	_set_social(false)
 	_press(verb, damage_type)
 
 
 func _choose(verb: String) -> void:
 	if not _can_choose():
 		return
-	_social_open = false
-	_social_row.visible = false
+	_set_social(false)
 	if verb == ANSWER_ACTION:
 		var target := answer_target()
 		if target != null:
@@ -366,6 +407,124 @@ func _choose(verb: String) -> void:
 func _press(verb: String, damage_type := "") -> void:
 	if InfusionRequest.press(player, verb, damage_type, _selector.is_holding()):
 		_selector.consume_hold()
+
+
+## The packer's items, measured from the live parts. Widths come from each part's minimum
+## size, the preview's and status's from their font. The two text floors are measured from
+## constant sample strings, so the structure never reads live text.
+func _measure_items() -> Array:
+	var verbs := _social_row if _social_open else _main_row
+	var verb_widths := _row_widths(verbs)
+	var infused_widths := _row_widths(_infused_flow)
+	var preview := _hold_row.preview()
+	var preview_w := _text_width(preview, preview.text)
+	var preview_floor := _text_width(preview, FirePreview.line({}, false))
+	var status_floor := _text_width(
+		_status, TurnStatus.battle_line(10, TurnStatus.INTENT_INCOMING % 1, "Enemy", "", false)
+	)
+	return [
+		{
+			"w": BattleBarLayout.natural_width(verb_widths, UITokens.SPACE_2),
+			"h": BUTTON_HEIGHT_PX,
+			"hidden": verb_widths.is_empty(),
+			"widths": verb_widths,
+		},
+		{
+			"w": _hold_flow.get_combined_minimum_size().x,
+			"h": BUTTON_HEIGHT_PX,
+			"lead": true,
+		},
+		{
+			"w": BattleBarLayout.natural_width(infused_widths, UITokens.SPACE_2),
+			"h": BUTTON_HEIGHT_PX,
+			"hidden": infused_widths.is_empty(),
+			"widths": infused_widths,
+		},
+		{
+			"w": preview_w,
+			"h": _text_height(preview),
+			"hidden": not preview.visible,
+			"trail": true,
+			"floor": preview_floor,
+		},
+		{
+			"w": 0.0,
+			"h": _text_height(_status),
+			"trail": true,
+			"floor": status_floor,
+		},
+	]
+
+
+## The packer's spec for the bar's content: the viewport less the margins and the padding.
+func _pack_spec() -> Dictionary:
+	return {
+		"avail": maxf(size.x - 2.0 * dock_margin_px - 2.0 * UITokens.SPACE_3, BUTTON_WIDTH_PX),
+		"gap_x": float(UITokens.SPACE_2),
+		"gap_y": float(UITokens.SPACE_2),
+		"flow_y": float(UITokens.SPACE_1),
+		"trail_gap": float(UITokens.SPACE_3),
+	}
+
+
+## Runs the packer and places every part. Never calls `_layout_panel`: it is the leaf.
+func _relayout(items: Array) -> void:
+	var spec := _pack_spec()
+	var packed := BattleBarLayout.pack(items, spec)
+	var rects: Array = packed["rects"]
+	var content := packed["size"] as Vector2
+	_bar_size = Vector2(
+		float(spec["avail"]) + 2.0 * UITokens.SPACE_3, content.y + 2.0 * UITokens.SPACE_3
+	)
+	_bar_single_line = bool(packed["single_line"])
+	var origin := Vector2.ONE * UITokens.SPACE_3
+	# Both verb rows take the one verbs rect; only the open one is visible.
+	_place(_main_row, rects[ITEM_VERBS], origin)
+	_place(_social_row, rects[ITEM_VERBS], origin)
+	_place(_hold_flow, rects[ITEM_HOLD], origin)
+	_place(_infused_flow, rects[ITEM_INFUSED], origin)
+	_place(_hold_row.preview(), rects[ITEM_PREVIEW], origin)
+	_place(_status, rects[ITEM_STATUS], origin)
+
+
+func _place(node: Control, rect: Rect2, origin: Vector2) -> void:
+	node.position = origin + rect.position
+	node.size = rect.size
+
+
+## The layout's identity: the viewport width and every item except the status's width, which
+## is never a layout input. A change of any other value re-lays the bar out on `refresh`.
+func _key_of(items: Array) -> String:
+	var parts := PackedStringArray(["%s" % size.x])
+	for index in items.size():
+		var item: Dictionary = (items[index] as Dictionary).duplicate()
+		if index == ITEM_STATUS:
+			item.erase("w")
+		parts.append(str(item))
+	return "|".join(parts)
+
+
+## The widths of a row's visible children, as their minimum sizes.
+func _row_widths(row: Container) -> Array:
+	var widths: Array = []
+	for child: Node in row.get_children():
+		var control := child as Control
+		if control != null and control.visible:
+			widths.append(control.get_combined_minimum_size().x)
+	return widths
+
+
+## The width `text` takes on `label`, in the label's own font and size.
+func _text_width(label: Label, text: String) -> float:
+	var font := label.get_theme_font("font")
+	var font_size := label.get_theme_font_size("font_size")
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+
+
+## One line's height in the label's own font and size, independent of its text.
+func _text_height(label: Label) -> float:
+	var font := label.get_theme_font("font")
+	return font.get_height(label.get_theme_font_size("font_size"))
 
 
 func _label(text: String, font_size: int) -> Label:

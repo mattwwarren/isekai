@@ -14,10 +14,8 @@ extends RefCounted
 
 const BUTTON_WIDTH_PX := 200.0
 const BUTTON_HEIGHT_PX := 38.0
-## The infused region's line, pinned apart from the panel's width (RFC 0018 H4 widened the panel
-## for the main row's chips). Four buttons fill it (4 * 200 + 3 * 8 = 824), a fifth would need
-## 1032 and does not fit.
-const LINE_WIDTH_PX := 844.0
+## Buttons per line at the 1024 px reference width (4 * 200 + 3 * 8 = 824; a fifth would need
+## 1032). The bar's packer sets the real line, so this is a test reference, not a layout constant.
 const PER_LINE := 4
 ## Three held types at most, so three lines; enough for every social verb of each.
 const LINES := 3

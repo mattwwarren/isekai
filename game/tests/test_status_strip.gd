@@ -15,6 +15,9 @@ const SMALL := StatusSupport.SMALL
 ## live rows by the Room case. A font change that moves it fails there first.
 const POOL_BLOCK_NO_RED := 100.0
 const STYLEBOXES := ["normal", "hover", "pressed", "focus", "disabled"]
+## #1169: the bar is 108 px tall now, not 302. At 454 px of height its top is at 326, the same
+## bar top the old fixed bar gave at 1152x648, so the strip is squeezed to the same summary room.
+const SUMMARY_VIEWPORT := Vector2(1152.0, 454.0)
 
 var _arena: Arena
 var _player: PlayerActor
@@ -427,17 +430,18 @@ func test_a_fight_with_the_bar_docked_bounds_the_room_by_the_bars_top() -> void:
 		await StatusSupport.settle(self)
 		var live := (menu.get_node("Panel") as Control).get_global_rect().position.y
 		assert_bool(menu.visible).is_true()
-		assert_float(PoolPanel.bar_top(viewport)).is_equal_approx(live, 0.5)
+		assert_float(menu.bar_top()).is_equal_approx(live, 0.5)
 		var room := PoolPanel.strip_room(viewport, panel.pool_block_height(), Vector4.ZERO, live)
 		assert_float(_strip()._room).is_equal_approx(room, 0.5)
 	menu._fit_to(DESKTOP)
 	panel._fit_to(DESKTOP)
 	await StatusSupport.settle(self)
-	assert_float(_strip()._room).is_equal_approx(54.0, 1.0)
+	# #1169: the bar is shorter than the old fixed 302 px, so the strip has at least the old room.
+	assert_float(_strip()._room).is_greater_equal(54.0 - 1.0)
 	menu._fit_to(WIDE)
 	panel._fit_to(WIDE)
 	await StatusSupport.settle(self)
-	assert_float(_strip()._room).is_equal_approx(107.0, 1.0)
+	assert_float(_strip()._room).is_greater_equal(107.0 - 1.0)
 	# Touch controls hide the bar, so it bounds nothing there.
 	menu.touch_controls_active = true
 	menu._process(0.0)
@@ -537,8 +541,8 @@ func test_the_fight_at_1152x648_shows_one_summary_line_clear_of_the_bar() -> voi
 	var panel := _panel()
 	await _fit(DESKTOP)
 	var menu := StatusSupport.enter_fight(self, _arena, _player)
-	menu._fit_to(DESKTOP)
-	panel._fit_to(DESKTOP)
+	menu._fit_to(SUMMARY_VIEWPORT)
+	panel._fit_to(SUMMARY_VIEWPORT)
 	StatusSupport.six_states(_player)
 	_quiet()
 	await StatusSupport.settle(self)

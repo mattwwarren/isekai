@@ -9,6 +9,7 @@ extends GdUnitTestSuite
 # pointer leaves it on a desktop. No test hits a model (D-LLM).
 
 const DESKTOP := StatusSupport.DESKTOP
+const SUMMARY_VIEWPORT := Vector2(1152.0, 454.0)
 const WIDE := StatusSupport.WIDE
 const PHONE := StatusSupport.PHONE
 const SMALL := StatusSupport.SMALL
@@ -138,8 +139,10 @@ func test_more_opens_the_list_in_the_compact_form_and_a_compact_entry_opens_its_
 func test_the_summary_line_opens_the_list_in_a_fight() -> void:
 	await _build(DESKTOP, "six")
 	var menu := StatusSupport.enter_fight(self, _arena, _player)
-	menu._fit_to(DESKTOP)
-	_panel()._fit_to(DESKTOP)
+	# #1169: the bar is 108 px tall, so 454 px of height puts its top at the old 1152x648 top (326)
+	# and the strip is squeezed to its summary room as before.
+	menu._fit_to(SUMMARY_VIEWPORT)
+	_panel()._fit_to(SUMMARY_VIEWPORT)
 	_quiet()
 	assert_int(_strip().form()).is_equal(StatusStrip.FORM_SUMMARY)
 	_strip()._summary.pressed.emit()
@@ -323,8 +326,9 @@ func test_the_list_scrolls_when_the_entries_exceed_the_room() -> void:
 func test_reopening_the_list_starts_at_the_top() -> void:
 	await _build(DESKTOP, "many")
 	var menu := StatusSupport.enter_fight(self, _arena, _player)
-	menu._fit_to(DESKTOP)
-	_panel()._fit_to(DESKTOP)
+	# #1169: a list only scrolls in the room the old bar left, so use the same short viewport.
+	menu._fit_to(SUMMARY_VIEWPORT)
+	_panel()._fit_to(SUMMARY_VIEWPORT)
 	_quiet()
 	_strip().activate(StatusStrip.TARGET_MORE)
 	_list().scroll_by(1.0e6)
@@ -346,8 +350,8 @@ func test_a_list_that_fits_shows_no_scroll_thumb() -> void:
 func test_the_status_key_cycle_reveals_each_entry_it_opens() -> void:
 	await _build(DESKTOP, "many")
 	var menu := StatusSupport.enter_fight(self, _arena, _player)
-	menu._fit_to(DESKTOP)
-	_panel()._fit_to(DESKTOP)
+	menu._fit_to(SUMMARY_VIEWPORT)
+	_panel()._fit_to(SUMMARY_VIEWPORT)
 	_quiet()
 	var strip := _strip()
 	var order := _ids(_ordered())
@@ -608,8 +612,8 @@ func test_a_press_outside_the_list_and_every_target_is_not_taken() -> void:
 func test_the_lists_ground_is_solid_over_the_summary_line() -> void:
 	await _build(DESKTOP, "many")
 	var menu := StatusSupport.enter_fight(self, _arena, _player)
-	menu._fit_to(DESKTOP)
-	_panel()._fit_to(DESKTOP)
+	menu._fit_to(SUMMARY_VIEWPORT)
+	_panel()._fit_to(SUMMARY_VIEWPORT)
 	_quiet()
 	await StatusSupport.settle(self)
 	_quiet()
