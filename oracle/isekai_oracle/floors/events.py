@@ -23,37 +23,29 @@ MINIBOSS_NAMED_TEXT = (
     "{name}, the bravest, has claimed this room. Defeat them and the descent will remember your name too."
 )
 
-_COPY = {
-    FloorEventKind.SHOP: (
-        "The Quiet Counter",
-        "A shuttered counter opens when you arrive. It accepts a little of what you have become.",
-    ),
-    FloorEventKind.FIREPIT: (
-        "The Blue Fire",
-        "A fire burns without fuel. Rest here, and decide which part of you should grow next.",
-    ),
-    FloorEventKind.SOCIAL: (
-        "The Listening Room",
-        "Someone has made a room for conversation. The way through may be a question rather than a blow.",
-    ),
-    FloorEventKind.MINIBOSS: (
-        "A Name in the Dark",
-        "A smaller tyrant has claimed this room. Defeat it and the descent will remember you.",
-    ),
-}
+# #1176: shop, firepit and social rooms are retired. Their slots are still
+# drawn, so the miniboss draws keep their stream, but only a miniboss is emitted.
+_MINIBOSS_COPY = (
+    "A Name in the Dark",
+    "A smaller tyrant has claimed this room. Defeat it and the descent will remember you.",
+)
 
 
 def generate_events(floor: int, seed: int, graph: Layout, stairs_room: str) -> list[FloorEvent]:
-    """Put one or two deterministic opportunities on deeper floors.
+    """Put at most one or two deterministic miniboss events on the halfway floors.
 
     The entry room and the stairs room are never selected: the way down is
-    never also a shop, a fire or a fight. Naming ``stairs_room`` by id rather
-    than by kind is what makes that true off a boss floor too, where the room
-    holding the stairs is an ordinary chamber (D-CADENCE). The checkpoint is
-    legal, and deliberately remains a useful risk/reward stop rather than a
-    room that is only a teleport marker.
+    never also a fight. Naming ``stairs_room`` by id rather than by kind is
+    what makes that true off a boss floor too, where the room holding the
+    stairs is an ordinary chamber (D-CADENCE). The checkpoint is legal, and
+    deliberately remains a useful risk/reward stop rather than a room that is
+    only a teleport marker.
+
+    Only a miniboss is emitted (#1176). Every slot still draws its room and
+    its kind in the same order, so a miniboss keeps its slot index and the
+    miniboss rate is unchanged; a shop, firepit or social draw is dropped.
     """
-    if floor <= 0:
+    if floor <= 0 or not curves.is_miniboss_floor(floor):
         return []
 
     rng = random.Random(seed ^ floor ^ EVENT_SALT)
@@ -65,11 +57,13 @@ def generate_events(floor: int, seed: int, graph: Layout, stairs_room: str) -> l
     selected = rng.sample(candidates, min(count, len(candidates)))
     # A miniboss is a cadence beat, not a die roll: it can only land on the
     # halfway floors D-CADENCE names.
-    kinds = [kind for kind in FloorEventKind if kind is not FloorEventKind.MINIBOSS or curves.is_miniboss_floor(floor)]
+    kinds = list(FloorEventKind)
     events: list[FloorEvent] = []
     for index, room in enumerate(selected):
         kind = rng.choice(kinds)
-        title, text = _COPY[kind]
+        if kind is not FloorEventKind.MINIBOSS:
+            continue
+        title, text = _MINIBOSS_COPY
         events.append(
             FloorEvent(
                 id=f"event:{floor}:{index}",

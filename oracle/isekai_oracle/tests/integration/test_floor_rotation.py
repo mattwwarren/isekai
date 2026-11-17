@@ -44,16 +44,20 @@ GOLDEN_WORLD = "golden-world"
 
 GOLDEN_STORED_DIGESTS = {
     0: "4e53fd04c80adb6a8ab4a5d2285bcfe26b1122ee52adbcc1b6981fee3b469503",
-    1: "1f9ffc5e75838c47c6be3f4b9fac05a77dffaec597b0810516964dde4e79f813",
-    4: "d66e0ed6bc4f606a381af84873b484f0d72b53c3def20d746d5c9d58a0fdedc9",
+    1: "a88a4e934a4371109584ccca899eebf28c1b6105350f4a74fd7c5bc9f572b59a",
+    4: "a2812a9d409e5d91b48b4fe1dc52246fd9f01db6a37948238444f07f65f89f67",
     5: "31f81ff5bca7d241da8203b63d1ca6f21a9f95000e559c5c9e84fd5b39194184",
-    7: "617749b08ea8a2fb19c6c12375dcff434470691a92acb7d75b8a137b5bcfa61f",
-    10: "4f1048570fef5d532d54cf3f6a6b2645ebc66e2b7636d9e12cc32b5d8774b43d",
-    15: "1c97814b2b0b44720b948ceb0c5f518f4f21ca0ad893b0e1bd400a6d59658614",
-    22: "1257cd8703cdcc8444efbf2fa1fa703d04622a66c373485388e27c5c85fcafb0",
-    30: "d6a4a6844a95a16d1b0436eaac6f8c49cbe12a37667f77643edd5dd9c49dfe98",
+    7: "346a5de60a79a3d76110c30d92047d9c713f3ad88cfb858df878405d5a89c5ba",
+    10: "31c811df82dba4f45ba64eca25c25e3ea0c24da0e0fbc6b497f3250044dadb3e",
+    15: "41895725af1d476efd230924426c3367d70103c8d4c81d7e78b792c1673cd3b9",
+    22: "ddef86a539d0822888cece7e09f4d3e1c91ed9c940832d9d9b48094f33cea348",
+    30: "4cf9369b35ea46fb7e32ccb77089c470cbb9af196949e3377cae890de25b2b0e",
 }
-"""Recaptured by #1045 for the decade persona allotment (the stored counterpart of the unit golden).
+"""Recaptured by #1176 (shop, firepit and social rooms retired): floors 1, 4, 7, 10, 15, 22 and 30 moved
+(their non-miniboss events are gone). Each stored floor's ``events`` is the only key that moved; the
+unit golden's structural diff (``test_rotation_zero_golden.py``) shows the same for generation.
+
+Recaptured by #1045 for the decade persona allotment (the stored counterpart of the unit golden).
 
 Every stored rotation-zero floor changed with the allotment. The b82814f digests
 are in #1045's commit message only. From this recapture on, the bytes are pinned.
@@ -84,8 +88,8 @@ diff (``test_rotation_zero_golden.py``) of each floor's document before and afte
 spawns, events and rooms byte-equal."""
 
 PRE_1043_STORED_DIGESTS = {
-    10: "f905b8133f7c16b6959af305704ada42e12dfa7431e98c1bc4a4db45236d26d8",
-    30: "4ba1cf71dea46d0266661e8323fe8198fdeda286547c9e40a70b01e93b59b169",
+    10: "135befedd7251132a73725483266d3d868c88943eb74f591d21720eec00341d0",
+    30: "dc8b026eb88d6b0759071c0f0653d1b115204c2ca5f80d4fcb906d332dcbadcd",
 }
 """``GOLDEN_STORED_DIGESTS``' floors 10 and 30 as they stood before #1043, recaptured by #1045."""
 

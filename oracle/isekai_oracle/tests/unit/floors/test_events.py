@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import random
+
 import pytest
 
 from isekai_oracle.contract.common import FloorEventKind, RoomKind
@@ -19,43 +21,100 @@ def _graph_and_stairs(floor: int, seed: int) -> tuple[layout.Layout, str]:
     return graph, graph.boss_room
 
 
+def _legacy_events(
+    floor: int, seed: int, graph: layout.Layout, stairs_room: str
+) -> list[tuple[str, str, FloorEventKind]]:
+    """The draw as it stood before #1176: shop, firepit and social were rolled too.
+
+    A frozen, test-only copy of ``generate_events`` before #1176 stopped
+    emitting the retired kinds. Its miniboss slots are what the oracle must
+    keep: same stream, same room, same slot-index id.
+    """
+    if floor <= 0:
+        return []
+
+    rng = random.Random(seed ^ floor ^ events.EVENT_SALT)
+    candidates = [room for room in graph.rooms if room.kind is not RoomKind.ENTRY and room.id != stairs_room]
+    if not candidates:
+        return []
+
+    count = min(2, 1 + floor // 8)
+    selected = rng.sample(candidates, min(count, len(candidates)))
+    kinds = [kind for kind in FloorEventKind if kind is not FloorEventKind.MINIBOSS or curves.is_miniboss_floor(floor)]
+    return [(f"event:{floor}:{index}", room.id, rng.choice(kinds)) for index, room in enumerate(selected)]
+
+
 def test_floor_zero_has_no_event_rooms() -> None:
     graph = layout.generate_layout(0, 20260905)
 
     assert events.generate_events(0, 20260905, graph, graph.boss_room) == []
 
 
-def test_deeper_events_are_deterministic_and_avoid_entry_and_boss() -> None:
-    graph = layout.generate_layout(12, 20260905)
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("floor", [5, 15, 25])
+def test_deeper_events_are_deterministic_and_avoid_entry_and_boss(floor: int, seed: int) -> None:
+    graph = layout.generate_layout(floor, seed)
 
-    generated = events.generate_events(12, 20260905, graph, graph.boss_room)
-    repeated = events.generate_events(12, 20260905, graph, graph.boss_room)
+    generated = events.generate_events(floor, seed, graph, graph.boss_room)
+    repeated = events.generate_events(floor, seed, graph, graph.boss_room)
     by_id = {room.id: room for room in graph.rooms}
 
     assert generated == repeated
-    assert 1 <= len(generated) <= 2
+    assert len(generated) <= 2
     assert all(event.kind in set(FloorEventKind) for event in generated)
     assert all(by_id[event.room].kind not in {RoomKind.ENTRY, RoomKind.BOSS} for event in generated)
 
 
 def test_a_different_seed_can_change_the_event_roll() -> None:
-    graph_a = layout.generate_layout(9, 20260905)
-    graph_b = layout.generate_layout(9, 20260906)
+    rolls = set()
+    for seed in range(40):
+        graph = layout.generate_layout(15, seed)
+        generated = events.generate_events(15, seed, graph, graph.boss_room)
+        rolls.add(tuple((event.room, event.kind) for event in generated))
 
-    assert events.generate_events(9, 20260905, graph_a, graph_a.boss_room) != events.generate_events(
-        9, 20260906, graph_b, graph_b.boss_room
-    )
+    assert len(rolls) > 1
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-@pytest.mark.parametrize("floor", [floor for floor in FLOORS if floor % 10 != 5])
-def test_miniboss_events_never_roll_off_a_miniboss_floor(floor: int, seed: int) -> None:
-    """A miniboss is a cadence beat, not a die roll (D-CADENCE)."""
+@pytest.mark.parametrize("floor", FLOORS)
+def test_no_shop_firepit_or_social_event_is_ever_generated(floor: int, seed: int) -> None:
+    """#1176: the retired kinds are no longer presented, so none is emitted, on any floor."""
     graph = layout.generate_layout(floor, seed)
 
     generated = events.generate_events(floor, seed, graph, graph.boss_room)
 
-    assert all(event.kind is not FloorEventKind.MINIBOSS for event in generated)
+    assert all(event.kind is FloorEventKind.MINIBOSS for event in generated)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("floor", FLOORS)
+def test_the_miniboss_events_are_exactly_the_old_draws_miniboss_slots(floor: int, seed: int) -> None:
+    """#1176: same room, same kind and same slot-index id as the old draw's miniboss slots."""
+    graph = layout.generate_layout(floor, seed)
+
+    generated = events.generate_events(floor, seed, graph, graph.boss_room)
+    legacy = [
+        (event_id, room, kind)
+        for event_id, room, kind in _legacy_events(floor, seed, graph, graph.boss_room)
+        if kind is FloorEventKind.MINIBOSS
+    ]
+
+    assert [(event.id, event.room, event.kind) for event in generated] == legacy
+
+
+@pytest.mark.parametrize("floor", [5, 15, 25])
+def test_the_miniboss_count_matches_the_old_draw_over_many_seeds(floor: int) -> None:
+    legacy = 0
+    new = 0
+    for seed in range(40):
+        graph = layout.generate_layout(floor, seed)
+        legacy += sum(
+            1 for _, _, kind in _legacy_events(floor, seed, graph, graph.boss_room) if kind is FloorEventKind.MINIBOSS
+        )
+        new += len(events.generate_events(floor, seed, graph, graph.boss_room))
+
+    assert new == legacy
+    assert new > 0
 
 
 @pytest.mark.parametrize("floor", [5, 15, 25])
@@ -68,6 +127,17 @@ def test_miniboss_events_are_reachable_on_a_miniboss_floor(floor: int) -> None:
     ]
 
     assert FloorEventKind.MINIBOSS in rolled
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("floor", [floor for floor in FLOORS if floor % 10 != 5])
+def test_miniboss_events_never_roll_off_a_miniboss_floor(floor: int, seed: int) -> None:
+    """A miniboss is a cadence beat, not a die roll (D-CADENCE)."""
+    graph = layout.generate_layout(floor, seed)
+
+    generated = events.generate_events(floor, seed, graph, graph.boss_room)
+
+    assert all(event.kind is not FloorEventKind.MINIBOSS for event in generated)
 
 
 @pytest.mark.parametrize("seed", SEEDS)

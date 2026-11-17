@@ -19,6 +19,13 @@ floors only floor 7 held a persona, so only its two digests moved; the recapture
 removed its one persona and her neutral spawn, and its rooms, edges, events, hostiles and
 rumors are byte-equal to the #1045 build.
 
+Recaptured by #1176 (shop, firepit and social rooms retired): the generator no longer emits
+those kinds, so every floor's ``events`` lost its non-miniboss entries and the digests of floors
+1, 4, 5, 7, 10, 15, 22 and 30 moved. A structural diff of each floor's document before and after
+this change shows ``events`` as the only key that moved (floor 0 has none and is byte-equal).
+The ``PRE_1043_BUILD_DIGESTS`` map moved for the same reason, because ``with_pre_1043_hostiles``
+leaves ``events`` alone.
+
 Recaptured by #1096 (RFC 0019 A3, D-RUMORCARRY as proposed): rumors follow their carriers, and
 rotation zero holds no adventurer, so every floor's ``rumors`` is now ``[]``. Every digest moved
 for that one reason: a structural diff of each floor's document before and after this change
@@ -53,14 +60,14 @@ from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD
 
 GOLDEN_BUILD_DIGESTS = {
     0: "221778b3c9d0aa70991af224de0e1bc335f41f69412668096c9b03d6218e5f83",
-    1: "6dbafad573b7816d03cf34bd74e0bb0fa620b4a52dd5b33f50f9775304cd0a71",
-    4: "bc7d31d6cb951fe1e115b552b6e0656bbd92fd0ea4709f609c53a2b640477d91",
-    5: "ffeaebe79ce73bdbe4c02ac4d6ef9c563aba4f03bb551b7e118780c1b62566d6",
-    7: "14ad0ab549c811570a9999975d13e72e1319e1e0c2ccc6068447cbf602c0b63b",
-    10: "afd69a5650b0a7793de590995897163cd73d57706d0cfb85c47d3bce076f2d1f",
-    15: "7cd8e9a212484002b9463b0b26cf557765a516f6f6449d72f0235ab7b0ba2792",
-    22: "3a84f2111c4b19c8aea1e236281d639030500a0fce347f3be64fe7e6992a29b4",
-    30: "5b9946a27b06fa0f91c99e44fb2a3f7c16f3fdeafec30c04d07a43d39f3443f3",
+    1: "56c5d66d016ed6e442ca1880c43268c337faf912971d3a2557d4e8a000944f58",
+    4: "501f5beaebaad0399cc9dbeeeeb1d166f382eb097810862ea8a5515b26cf959d",
+    5: "b7cb411cd020fcd918546a8477f75ceda1ed8a48f4c235b3e8f4091640221825",
+    7: "a298710d44040be0a440c47e804aba7ee150260463b1da589a0c07400967fda6",
+    10: "dcfd911df1ca455ba71654ee83a3da40183f9db6818064d748f5e9e9f374a0a0",
+    15: "e6148a518c75ec9d99a52d522421b4e45524fe5621e2ff370fe49a0285f3a9af",
+    22: "8103d11d8ff5dafea97058da840a6afd57157c9399c4013e6679e925142935ce",
+    30: "1f4c505eeaff4d3a6168f0ded235a6bb70b7d6ed6faa309fbd98f23e6bcc94cd",
 }
 """Recaptured by #1045 for the decade persona allotment (``curves.persona_floors``), on top of #1043.
 
@@ -83,14 +90,14 @@ their ``GOLDEN_BUILD_DIGESTS`` did not move.
 
 PRE_1043_BUILD_DIGESTS = {
     0: "221778b3c9d0aa70991af224de0e1bc335f41f69412668096c9b03d6218e5f83",
-    1: "6dbafad573b7816d03cf34bd74e0bb0fa620b4a52dd5b33f50f9775304cd0a71",
-    4: "bc7d31d6cb951fe1e115b552b6e0656bbd92fd0ea4709f609c53a2b640477d91",
-    5: "ffeaebe79ce73bdbe4c02ac4d6ef9c563aba4f03bb551b7e118780c1b62566d6",
-    7: "14ad0ab549c811570a9999975d13e72e1319e1e0c2ccc6068447cbf602c0b63b",
-    10: "c15fd061457c2318ae44c6dd284c95b9452b15ec265453910779ba9cace07ead",
-    15: "7cd8e9a212484002b9463b0b26cf557765a516f6f6449d72f0235ab7b0ba2792",
-    22: "3a84f2111c4b19c8aea1e236281d639030500a0fce347f3be64fe7e6992a29b4",
-    30: "7a23ce25ac7f8f14ff30be99ccd494865ba4370e6396792ab4d651453f602b8f",
+    1: "56c5d66d016ed6e442ca1880c43268c337faf912971d3a2557d4e8a000944f58",
+    4: "501f5beaebaad0399cc9dbeeeeb1d166f382eb097810862ea8a5515b26cf959d",
+    5: "b7cb411cd020fcd918546a8477f75ceda1ed8a48f4c235b3e8f4091640221825",
+    7: "a298710d44040be0a440c47e804aba7ee150260463b1da589a0c07400967fda6",
+    10: "c548952ee6e56101e7c4f4290568c2c3d93eba447ebd2cc50fa732f5facabdf0",
+    15: "e6148a518c75ec9d99a52d522421b4e45524fe5621e2ff370fe49a0285f3a9af",
+    22: "8103d11d8ff5dafea97058da840a6afd57157c9399c4013e6679e925142935ce",
+    30: "ba7111e0f1f96c0e198ea29a160568947c6e3eda63614cfaee16d436c0c540d3",
 }
 """Every ``GOLDEN_BUILD_DIGESTS`` value as it stood before #1043, recaptured by #1045 on the decade allotment.
 
