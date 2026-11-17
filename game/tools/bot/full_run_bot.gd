@@ -917,7 +917,7 @@ func _release_movement() -> void:
 
 
 func _unclaimed_event_in_room(room_id: String) -> Dictionary:
-	for event: Dictionary in _arena.floor_state.floor_doc.get("events", []):
+	for event: Dictionary in FullRunPolicy.presented_events(_arena.floor_state.floor_doc):
 		if String(event.get("room", "")) != room_id:
 			continue
 		if not _arena.run_state.is_event_claimed(String(event.get("id", ""))):
@@ -926,7 +926,7 @@ func _unclaimed_event_in_room(room_id: String) -> Dictionary:
 
 
 func _active_event() -> Dictionary:
-	for event: Dictionary in _arena.floor_state.floor_doc.get("events", []):
+	for event: Dictionary in FullRunPolicy.presented_events(_arena.floor_state.floor_doc):
 		if _arena.run_state.is_event_claimed(String(event.get("id", ""))):
 			continue
 		if RunUpgrades.event_choices(_arena.run_state, event).size() > 0:

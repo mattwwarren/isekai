@@ -2,8 +2,8 @@ extends GdUnitTestSuite
 
 ## D-CADENCE as amended by #1043, on the offline mirror: a boss floor's spawns
 ## hold no hostile, so the boss is its only hostile body, and a miniboss event's
-## room holds no hostile while every other chamber keeps its pack. Neutral
-## bodies (the social event's firepit guide) are unaffected. Lives apart from
+## room holds no hostile while every other chamber keeps its pack. A boss floor
+## holds no spawn at all, and the retired firepit guide is gone (#1176). Lives apart from
 ## `test_floor_spawns.gd` so that file stays under gdlint's `max-file-lines`.
 
 const BOSS_FLOORS := [10, 20, 30]
@@ -166,31 +166,19 @@ const PRE_1043_ARCHETYPES := {
 
 
 func test_a_boss_floor_carries_no_hostile_spawn() -> void:
-	var socials := 0
+	# #1176: a boss floor places no pack, and the firepit guide is gone, so its
+	# spawns are empty and every event is a miniboss (none is a retired kind).
 	for floor: int in BOSS_FLOORS:
 		for seed: int in BOSS_FLOOR_SEEDS:
 			var doc := LocalFloorGenerator.build("world-1", floor, seed)
 			var label := "floor %d seed %d" % [floor, seed]
 			assert_bool(doc.has("boss")).override_failure_message(label).is_true()
 			assert_array(ContractLoader.validate("floor", doc)).is_empty()
-			var guides: Array = []
-			for spawn: Dictionary in doc["spawns"]:
-				(
-					assert_str(String(spawn["actor_kind"]))
-					. override_failure_message(label)
-					. is_not_equal(FloorSpawner.HOSTILE_ACTOR_KIND)
-				)
-				if String(spawn["archetype"]) == "firepit-guide":
-					guides.append(String(spawn["room"]))
+			assert_array(doc["spawns"]).override_failure_message(label).is_empty()
 			for event: Dictionary in doc["events"]:
-				if String(event["kind"]) == "social":
-					socials += 1
-					assert_array(guides).override_failure_message(label).contains(
-						[String(event["room"])]
-					)
-	assert_int(socials).override_failure_message("no boss floor rolled a social event").is_greater(
-		0
-	)
+				assert_str(String(event["kind"])).override_failure_message(label).is_equal(
+					ContractVocabulary.MINIBOSS_EVENT_KIND
+				)
 
 
 func test_a_miniboss_rooms_pack_is_removed_and_every_other_chambers_pack_is_kept() -> void:

@@ -423,6 +423,8 @@ func _place_triggers(doc: Dictionary) -> void:
 
 func _place_events(doc: Dictionary, centers: Dictionary) -> void:
 	for event: Dictionary in doc.get("events", []):
+		if not RunEventTrigger.is_presented(event):
+			continue
 		var event_id := String(event.get("id", ""))
 		var room_id := String(event.get("room", ""))
 		var position: Vector2 = centers.get(room_id, Vector2.ZERO)

@@ -23,10 +23,16 @@ const DIGEST_SEED := 4242
 ## holds no hostile pack (D-CADENCE as amended): it equals the digest of the
 ## pre-#1043 floor-10 document with its hostile spawns erased, so nothing else
 ## moved.
+##
+## Re-captured under #1176 (shop, firepit and social rooms retired): floors 3 and
+## 10 lost their non-miniboss events, and floor 7 lost its social event and the
+## firepit guide that event placed. A structural diff of each floor's document
+## against the pre-change capture shows only those keys moved; the hostile spawns
+## are byte-equal.
 const MAIN_DIGESTS := {
-	3: "0e127df1ee6e34806c3e14dbf4820acd899e4e48b029163b013c52cff1199789",
-	7: "d0ad0789070e5511260fdf0fca742a3c109e100f5bf06a61be9babb2ffbf8283",
-	10: "1b8203e5b875d76611b1a530cab6f9d0290f58014ba651bdf3989f968bc47776",
+	3: "ea87c401b5cbb2310ca9f69a9dbcc983b00a3a89c9776bd80eb4b82f8086a387",
+	7: "d574136559198587361bb289555ebbda4176ae8d405fcb21219878b0a90777bb",
+	10: "4bd0b562c3d576fd09fdf053a3b3bd2ba62c4c89d710df1486b1d88e879554e2",
 }
 
 const TABLES_DIR := "%s/fixtures/stat_block"
@@ -312,24 +318,21 @@ func test_the_boss_block_rides_the_boss_curve() -> void:
 			)
 
 
-func test_neutral_spawns_and_miniboss_events_carry_no_block() -> void:
-	var neutrals := 0
+func test_every_spawn_is_hostile_and_miniboss_events_carry_no_block() -> void:
 	var minibosses := 0
-	# More seeds than elsewhere: a miniboss is one event kind of four, on floor 5.
+	# More seeds than elsewhere: floor 5 has one event slot, and a miniboss is one
+	# of its four draws (shop, firepit and social are still drawn but no longer
+	# emitted, #1176), so most seeds show none.
 	for seed: int in EVENT_SEEDS:
 		for floor: int in LOCAL_FLOOR_MAX + 1:
 			var doc := LocalFloorGenerator.build(DIGEST_WORLD, floor, seed, true)
 			for spawn: Dictionary in doc["spawns"]:
-				if String(spawn["actor_kind"]) == FloorSpawner.HOSTILE_ACTOR_KIND:
-					continue
-				neutrals += 1
-				assert_bool(_carries_a_block(spawn)).is_false()
+				assert_str(String(spawn["actor_kind"])).is_equal(FloorSpawner.HOSTILE_ACTOR_KIND)
 			for event: Dictionary in doc["events"]:
 				if String(event["kind"]) == ContractVocabulary.MINIBOSS_EVENT_KIND:
 					minibosses += 1
 				assert_bool(_carries_a_block(event)).is_false()
 			assert_array(doc["personas"]).is_empty()
-	assert_int(neutrals).override_failure_message("no neutral spawn was sampled").is_greater(0)
 	assert_int(minibosses).override_failure_message("no miniboss was sampled").is_greater(0)
 
 

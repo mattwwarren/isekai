@@ -2,7 +2,8 @@ class_name FullRunPolicy
 extends RefCounted
 
 ## The full-run bot's pure policy: which rooms a floor walk visits, the room
-## route between two of them, and which offered choice the bot takes. Stateless
+## route between two of them, which floor events the bot can meet, and which
+## offered choice the bot takes. Stateless
 ## and static, and unit-tested directly by `test_full_run_bot.gd`. Moved out of
 ## `FullRunBot` (#813), which sat near gdlint's `max-file-lines` ceiling; the bot
 ## that drives a body along these answers stays there.
@@ -79,10 +80,22 @@ static func run_room_ids(floor_doc: Dictionary) -> Array[String]:
 	return result
 
 
+## The floor document's events the game presents: the ones
+## `RunEventTrigger.is_presented` accepts, in document order (#1176). A stored
+## floor may still name a retired shop, firepit or social event, which has no
+## trigger, so the bot must not walk to it or wait on it.
+static func presented_events(floor_doc: Dictionary) -> Array[Dictionary]:
+	var presented: Array[Dictionary] = []
+	for event: Dictionary in floor_doc.get("events", []):
+		if RunEventTrigger.is_presented(event):
+			presented.append(event)
+	return presented
+
+
 ## Select the strength branch when it is actually legal, otherwise take the
-## first affordable option. Shop choices arrive before the first floor reward,
-## so a strong-arm bot must be able to leave a shop rather than deadlock on a
-## choice it cannot pay for.
+## first affordable option. Only a shop choice is priced, and a shop no longer
+## reaches the bot (#1176), so the affordability check is a guard that keeps a
+## priced choice from deadlocking the bot.
 static func preferred_choice(choices: Array, points: int, embers: int) -> String:
 	# RFC 0015 B6: the bot never opens an entry (evolve or fuse). Its own escape for
 	# an entry-only menu is the canned fallback, in `FullRunBot`.

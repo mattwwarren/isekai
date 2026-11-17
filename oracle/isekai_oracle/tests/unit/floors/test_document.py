@@ -360,7 +360,8 @@ MINIBOSS_SWEEP_SEEDS = tuple(range(40))
 def test_a_miniboss_events_room_carries_no_hostile(floor: int, source: RecordedPersonaSource) -> None:
     """D-CADENCE as amended by #1043: the miniboss's room is vacated, and every other chamber keeps its pack.
 
-    A room holding a shop, firepit or social event is an ordinary chamber here and keeps its pack.
+    A room holding a shop, firepit or social event is an ordinary chamber here and
+    keeps its pack. Since #1176 only a stored floor can carry one.
     """
     landed = 0
     for seed in MINIBOSS_SWEEP_SEEDS:

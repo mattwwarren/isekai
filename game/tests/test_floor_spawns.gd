@@ -654,8 +654,8 @@ func test_a_miniboss_with_no_bravest_fields_still_spawns_with_formula_defaults()
 ## a solo run's miniboss event fails the shared validator.
 func test_the_local_generators_floor_five_carries_a_named_bravest_that_validates() -> void:
 	# Seed 6, matching `contract/fixtures/floor/valid/05_miniboss_bravest.json` --
-	# the one floor-5 seed a miniboss event is known to land on rather than one
-	# of the event table's other three kinds.
+	# the one floor-5 seed a miniboss event is known to land on (the retired
+	# shop, firepit and social draws of the same slot are no longer emitted, #1176).
 	var doc := LocalFloorGenerator.build("world-1", 5, 6)
 	var miniboss_events: Array = []
 	for event: Dictionary in doc["events"]:
