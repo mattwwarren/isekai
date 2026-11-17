@@ -23,7 +23,8 @@ const LAYER_NAME := "TouchStatusTapLayer"
 const NODE_NAME := "TouchStatusTap"
 ## How far around the stick's centre a tap yields to the stick. `TouchControls`
 ## starts the stick anywhere within `STICK_RADIUS_PX + BUTTON_HIT_MARGIN_PX`, but
-## yielding that whole disc would cover the panel on a phone.
+## yielding that whole disc would cover the panel on a phone. Full size: `claimed` scales it
+## with the cluster (#1166).
 const STICK_CLEAR_PX := TouchControls.STICK_RADIUS_PX * 0.5
 ## How far a press in the list may move and still be a tap, in viewport pixels.
 const SLOP_PX := 8.0
@@ -57,13 +58,13 @@ static func attach(owner_player: PlayerActor, status: StatusStrip) -> CanvasLaye
 static func claimed(controls: TouchControls, at: Vector2) -> bool:
 	if controls == null:
 		return false
-	if at.distance_to(controls.stick_center()) <= STICK_CLEAR_PX:
+	if at.distance_to(controls.stick_center()) <= STICK_CLEAR_PX * controls.cluster_scale():
 		return true
-	var pad_reach := TouchControls.TURN_MOVE_BUTTON_RADIUS_PX + TouchControls.BUTTON_HIT_MARGIN_PX
+	var pad_reach := controls.dpad_button_radius() + TouchControls.BUTTON_HIT_MARGIN_PX
 	for action: String in controls.turn_move_actions():
 		if at.distance_to(controls.turn_move_button_center(action)) <= pad_reach:
 			return true
-	var button_reach := TouchControls.BUTTON_RADIUS_PX + TouchControls.BUTTON_HIT_MARGIN_PX
+	var button_reach := controls.button_radius() + TouchControls.BUTTON_HIT_MARGIN_PX
 	for action: String in controls.visible_button_actions():
 		if at.distance_to(controls.button_center(action)) <= button_reach:
 			return true

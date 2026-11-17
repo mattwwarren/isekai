@@ -494,7 +494,7 @@ func _grant_long_costed_skill() -> void:
 		. make_skill(
 			{
 				"id": "skill:long",
-				"name": "The Tidewalker Who Steps Between Every Wave",
+				"name": "The Tidewalker Who Steps Between Waves",
 				"trigger": "dodge_then_strike",
 			}
 		)
@@ -521,7 +521,7 @@ func test_the_rows_wrap_a_long_name_instead_of_clipping_it_when_narrow() -> void
 	var name_label := rows[0].get_node("Head/Name") as Label
 	assert_int(name_label.autowrap_mode).is_equal(TextServer.AUTOWRAP_WORD_SMART)
 	assert_bool(name_label.clip_text).is_false()
-	assert_str(name_label.text).is_equal("The Tidewalker Who Steps Between Every Wave")
+	assert_str(name_label.text).is_equal("The Tidewalker Who Steps Between Waves")
 	assert_object(rows[0].get_node_or_null("Head/Proficiency")).is_not_null()
 	assert_object(rows[0].get_node_or_null("Effects")).is_not_null()
 	var cost := rows[0].get_node("Cost") as Label

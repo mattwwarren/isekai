@@ -13,11 +13,14 @@ extends Control
 ## Beside the scroll area sits the attributes section (RFC 0017 B2, #1067), a fixed
 ## column OUTSIDE the scroll because a finger cannot scroll this screen: the touch
 ## layer consumes drags while it is up. Under both are the status line, the hint and
-## Close. The panel is `panel_size_for(viewport)`: always 780 wide, and as tall as the
+## Close. The panel is `panel_size_for(viewport)`: 780 wide, and as tall as the
 ## viewport allows between 374 and 470, so a body's controls keep their full finger
 ## size at 844x390 and any smaller or unpinned viewport gets that same layout.
 ## Where the viewport has room the panel shifts right of the pool panel (#1165) so its
-## numbers stay readable; below that room it stays centred, as it always was.
+## numbers stay readable. Where 780 does not fit beside the pool panel but a narrower panel
+## does (844x390, #1166) it narrows to the room between the pool panel and the right edge
+## (`panel_width_for`), and each skill row wraps its name under that width. A pinned tiny or
+## headless viewport has no such room and stays 780 wide and centred, as it always was.
 
 const PANEL_MIN_HEIGHT := 374.0
 const VIEWPORT_MARGIN := 16.0
@@ -29,6 +32,9 @@ const SCROLL_TRIM := Vector2(372.0, 74.0)
 const BAR_HEIGHT := 18.0
 const BAR_TEXT_TRIM := 180.0
 const CLOSE_SIZE := Vector2(112.0, 34.0)
+## The narrowest the scroll area may get when the panel narrows beside the pool panel: with
+## `SCROLL_TRIM.x` that is 532, so a tight viewport keeps the full-width panel instead.
+const NARROW_SCROLL_MIN := 160.0
 
 var arena: Arena = null
 var player: PlayerActor = null
@@ -40,6 +46,8 @@ var _attributes: AttributeSection = null
 var _status: Label = null
 var _hint: Label = null
 var _close: Button = null
+## True while the panel is narrower than `UITokens.PANEL_LG`, which is how the rows are laid out.
+var _narrow := false
 
 
 func _ready() -> void:
@@ -149,6 +157,20 @@ static func panel_left_for(viewport: Vector2, panel_width: float, clear_x: float
 	return centred
 
 
+## The panel's width at `viewport_x` with the pool panel's right edge plus margin at `clear_x`:
+## 780 wherever it fits beside the pool panel (or there is no pool panel, `clear_x` 0), or where
+## the room left of the right edge would leave the scroll area under `NARROW_SCROLL_MIN`; else
+## that room, margin to margin.
+static func panel_width_for(viewport_x: float, clear_x: float) -> float:
+	var full := UITokens.PANEL_LG.x
+	if clear_x <= 0.0 or clear_x + full <= viewport_x:
+		return full
+	var room := viewport_x - clear_x - VIEWPORT_MARGIN
+	if room < SCROLL_TRIM.x + NARROW_SCROLL_MIN:
+		return full
+	return room
+
+
 ## Where the pool panel's right edge plus its margin is, or 0.0 with no player or no pool
 ## panel (a bare screen stays centred).
 func _pool_clear_x() -> float:
@@ -168,10 +190,13 @@ func _rebuild_rows() -> void:
 		child.free()
 	var rows := SkillReadout.rows_for(player.actor_id)
 	for index: int in rows.size():
-		_rows.add_child(_row(index, rows[index]))
+		_rows.add_child(_row(index, rows[index], _narrow))
 
 
-func _row(index: int, row: Dictionary) -> VBoxContainer:
+## One skill row. Wide, its head is sigil, name, cost, proficiency in one line. Narrow (beside the
+## pool panel at 844x390, #1166) a long name would set the row's minimum width past the scroll area,
+## so the name wraps and the cost drops to a line of its own under the head, hidden when empty.
+func _row(index: int, row: Dictionary, narrow := false) -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.name = "Row_%d" % index
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -187,8 +212,15 @@ func _row(index: int, row: Dictionary) -> VBoxContainer:
 	var title := _label("Name", str(row["name"]), UITokens.FONT_LABEL)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
-	head.add_child(_label("Cost", str(row["cost"]), UITokens.FONT_LABEL))
+	var cost := _label("Cost", str(row["cost"]), UITokens.FONT_LABEL)
+	if narrow:
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cost.visible = not cost.text.is_empty()
+	else:
+		head.add_child(cost)
 	head.add_child(_label("Proficiency", str(row["percent_text"]), UITokens.FONT_LABEL))
+	if narrow:
+		box.add_child(cost)
 	var effect_line := str(row["effects_line"])
 	var effects := _label(
 		"Effects",
@@ -256,6 +288,7 @@ func _layout() -> void:
 	if _panel == null:
 		return
 	var panel_size := panel_size_for(size)
+	panel_size.x = panel_width_for(size.x, _pool_clear_x())
 	_panel.size = panel_size
 	_panel.position = Vector2(
 		panel_left_for(size, panel_size.x, _pool_clear_x()), (size.y - panel_size.y) * 0.5
@@ -270,6 +303,11 @@ func _layout() -> void:
 	_hint.size = Vector2(bar_width, BAR_HEIGHT)
 	_close.position = Vector2(panel_size.x - 140.0, panel_size.y - 48.0)
 	_close.size = CLOSE_SIZE
+	var narrow := panel_size.x < UITokens.PANEL_LG.x
+	if narrow != _narrow:
+		_narrow = narrow
+		if player != null and _rows != null:
+			_rebuild_rows()
 
 
 func _build() -> void:

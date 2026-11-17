@@ -55,9 +55,13 @@ static func left_px(insets: Vector4) -> float:
 
 
 ## The centre x of the right-hand grid's first column (600 at 1152 wide, no
-## insets), using the same shared geometry helper as `TouchControls`.
+## insets), using the same shared geometry helper as `TouchControls`. It passes the bottom
+## inset as the bottom margin, the only bottom information it holds, so it is exact wherever
+## the gesture guard is off, and with the guard on wherever the width (not the height) sets the
+## compact scale, 844x390 included. Where the height binds it can sit up to about 7 px right
+## of the grid, only below the 1152x648 guarantee above, and `test_touch_compact.gd` pins it.
 static func grid_left_x(size: Vector2, insets: Vector4) -> float:
-	return TouchControls._grid_column_x(size, insets, 0)
+	return TouchControls._grid_column_x(size, insets, 0, insets.w)
 
 
 ## As many columns as keep the last one's centre a full hit margin left of the
