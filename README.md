@@ -36,6 +36,7 @@ for clients that join it; `--skip-intro` disables that too.
 
 ## The controls
 
+- **Esc**, held — skip the opening or a taunt card; **Enter** or the Next button — next card
 - **WASD** — move
 - **Shift** — sprint (drains stamina while held)
 - **Space** — jump

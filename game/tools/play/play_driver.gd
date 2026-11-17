@@ -65,6 +65,10 @@ const _SOCIAL_MENU_DIRECTION_KEYS := {
 }
 ## Late enough that every scheduled action has resolved and its cooldown has
 ## run, so the tally describes a finished run rather than one still in flight.
+## Frames the skip key is held for under `--taunt-hold-frame=`: 0.4 s at the capture
+## rate, under the 0.8 s hold, so the ring part-fills and the card is not skipped.
+const TAUNT_HOLD_FRAMES := 12
+const _SKIP_KEY := KEY_ESCAPE
 const _REPORT_FRAME := 360
 ## The capture's own `--fixed-fps` argument, so a frame count derived from a
 ## millisecond duration divides by the same clock the recording runs on.
@@ -281,6 +285,9 @@ var _horde_size: int = 0
 var _horde_spawned: bool = false
 ## Frame to show the taunt card on, or -1. Opt-in, like `--death-frame=`.
 var _taunt_frame: int = -1
+## Frame to press the card's skip key on, or -1 (`--taunt-hold-frame=`). It is let
+## go `TAUNT_HOLD_FRAMES` later, so a capture shows the ring part-filled.
+var _taunt_hold_frame: int = -1
 ## Whether `_show_taunt_card()` has already made its one call.
 var _taunt_shown: bool = false
 ## Frame from which to ask for the account screen (RFC 0010 B2), or -1. Opt-in,
@@ -322,6 +329,8 @@ func _ready() -> void:
 			requested_meditate_floor = meditate_floor_from_argument(argument)
 		elif taunt_frame_from_argument(argument) >= 0:
 			_taunt_frame = taunt_frame_from_argument(argument)
+		elif taunt_hold_frame_from_argument(argument) >= 0:
+			_taunt_hold_frame = taunt_hold_frame_from_argument(argument)
 		elif account_frame_from_argument(argument) >= 0:
 			_account_frame = account_frame_from_argument(argument)
 		elif argument.begins_with("--floor-name="):
@@ -372,6 +381,27 @@ static func taunt_frame_from_argument(argument: String) -> int:
 	if not argument.begins_with("--taunt-frame="):
 		return -1
 	return argument.trim_prefix("--taunt-frame=").to_int()
+
+
+## The frame `--taunt-hold-frame=N` names, or -1 for any other argument. Pure, for
+## `taunt_frame_from_argument`'s reason; the two flags never shadow each other.
+static func taunt_hold_frame_from_argument(argument: String) -> int:
+	if not argument.begins_with("--taunt-hold-frame="):
+		return -1
+	return argument.trim_prefix("--taunt-hold-frame=").to_int()
+
+
+## The skip key's event for `frame`: pressed on `hold_frame`, released
+## `TAUNT_HOLD_FRAMES` later, null otherwise (and always null for a negative
+## `hold_frame`). Pure, so the schedule is testable without a display.
+static func taunt_hold_event_for(frame: int, hold_frame: int) -> InputEventKey:
+	if hold_frame < 0:
+		return null
+	if frame == hold_frame:
+		return _key_event(_SKIP_KEY, true)
+	if frame == hold_frame + TAUNT_HOLD_FRAMES:
+		return _key_event(_SKIP_KEY, false)
+	return null
 
 
 ## The frame `--account-frame=N` names, or -1 for any other argument. Pure, for
@@ -450,6 +480,9 @@ func _process(_delta: float) -> void:
 		_kill_enemy()
 	if _frame == _taunt_frame:
 		_show_taunt_card()
+	var hold_event := taunt_hold_event_for(_frame, _taunt_hold_frame)
+	if hold_event != null:
+		Input.parse_input_event(hold_event)
 	# From the frame on, not on it: the body may not exist yet on that frame.
 	if _account_frame >= 0 and _frame >= _account_frame and not _account_shown:
 		_show_account()
