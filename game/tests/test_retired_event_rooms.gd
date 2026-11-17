@@ -98,7 +98,7 @@ func _stored_floor_with(event: Dictionary) -> Dictionary:
 func test_the_predicate_admits_only_a_miniboss() -> void:
 	(
 		assert_bool(RunEventTrigger.is_presented({"kind": ContractVocabulary.MINIBOSS_EVENT_KIND}))
-		.is_true()
+		. is_true()
 	)
 	assert_bool(RunEventTrigger.is_presented({"kind": RunUpgrades.SHOP_EVENT_KIND})).is_false()
 	assert_bool(RunEventTrigger.is_presented({"kind": _FIREPIT_EVENT_KIND})).is_false()
