@@ -427,7 +427,9 @@ func _input(event: InputEvent) -> void:
 	if modal != null:
 		if event is InputEventScreenTouch:
 			var touch := event as InputEventScreenTouch
-			if touch.pressed:
+			if modal is IntroSequence:
+				(modal as IntroSequence).handle_touch(touch)
+			elif touch.pressed:
 				_handle_modal_touch(modal, touch.position)
 		get_viewport().set_input_as_handled()
 		return
@@ -451,8 +453,6 @@ func _input(event: InputEvent) -> void:
 ## only the controls that already own the decision, then consume the backdrop so
 ## a tap cannot leak through a pause screen into movement or combat.
 func _handle_modal_touch(surface: Control, at: Vector2) -> bool:
-	if surface is IntroSequence:
-		return (surface as IntroSequence).advance()
 	# A tap anywhere closes the account screen, as any press does (RFC 0010 B2).
 	if surface is AccountScreen:
 		return (surface as AccountScreen).choose(AccountScreen.DISMISS)

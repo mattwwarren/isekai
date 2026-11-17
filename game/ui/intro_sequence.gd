@@ -14,6 +14,12 @@ extends Control
 ##
 ## The card is set in the serif (D-CARD), tracked wide: one label carries every
 ## card, so it is the only surface that uses the serif.
+##
+## A card is left only by a deliberate input (#1170): Esc held for
+## `CutsceneControls.SKIP_HOLD_S` skips the whole sequence, Enter or the Next
+## button moves one card on, and every other key and click is swallowed so it
+## never reaches a modal under the card. The game's own controls are
+## `CutsceneControls`, not this script, whose one label is the world's voice.
 
 ## Fires once, when the last card has finished or the player has skipped past
 ## it. The origin screen is opened from here, never on a timer of its own.
@@ -60,6 +66,14 @@ var _iris: TextureRect = null
 var _ground: ColorRect = null
 var _rng := RandomNumberGenerator.new()
 var _finished := false
+var _controls: CutsceneControls = null
+var _touch_injected := false
+var _touchscreen_available := false
+var _launch_args := PackedStringArray()
+## Whether the skip key is down and not yet released. Not cleared by `play()`: a
+## key held across the end of a card must stay swallowed until it comes up, or
+## its echoes close the conversation or armed screen underneath.
+var _skip_key_down := false
 
 
 ## How far into the current card the sequence has run, as iris radius and ink
@@ -94,8 +108,8 @@ func play() -> void:
 
 
 ## One card, then done: the same iris, hold and flicker as the opening, on a
-## line the caller names. The first press ends it, since there is no second card
-## to move on to.
+## line the caller names. Next, Enter or a held skip ends it, since there is no
+## second card to move on to.
 func play_one(line: String) -> void:
 	cards = [line]
 	play()
@@ -112,9 +126,8 @@ func skip() -> void:
 		_finish()
 
 
-## One card forward. The last card ends the sequence, so two presses clear the
-## opening — enough control to move past a thesis on a ninth run, not so little
-## that a single stray key eats it.
+## One card forward. The last card ends the sequence, so two uses of Next or Enter
+## clear the opening.
 func advance() -> bool:
 	if not is_playing():
 		return false
@@ -132,6 +145,10 @@ func advance() -> bool:
 func tick(delta: float) -> bool:
 	if not is_playing():
 		return false
+	if _controls != null:
+		_controls.tick(delta)
+		if not is_playing():
+			return false
 	elapsed_s += maxf(0.0, delta)
 	while elapsed_s >= CARD_S:
 		if card_index + 1 >= cards.size():
@@ -147,29 +164,63 @@ func _process(delta: float) -> void:
 	tick(delta)
 
 
+## A test replaces what the device reports, as `JoinScreen.use_touch_environment`
+## does; it applies from the next `play()`.
+func use_touch_environment(touchscreen_available: bool, args: PackedStringArray) -> void:
+	_touch_injected = true
+	_touchscreen_available = touchscreen_available
+	_launch_args = args
+
+
+## A screen touch, routed here by `TouchControls`, which consumes every touch while
+## a card is the modal surface. Next and Skip are the only inputs it answers.
+func handle_touch(touch: InputEventScreenTouch) -> void:
+	if is_playing() and _controls != null:
+		_controls.handle_touch(touch)
+
+
 func _unhandled_input(input: InputEvent) -> void:
-	if not is_playing() or not is_press(input):
+	if input is InputEventKey and input.is_action(CutsceneControls.ACTION):
+		_skip_key_input(input as InputEventKey)
 		return
-	advance()
-	get_viewport().set_input_as_handled()
-
-
-## Any deliberate press moves the card on: a key, a click, or a screen touch.
-## An auto-repeat echo is not one, or a held key would eat both cards in a
-## frame and the opening would never be seen at all. Public because the account
-## screen (`AccountScreen`) is dismissed by the same "any press".
-static func is_press(input: InputEvent) -> bool:
+	if not is_playing():
+		return
 	if input is InputEventKey:
 		var key := input as InputEventKey
-		return key.pressed and not key.is_echo()
-	if input is InputEventMouseButton:
-		return (input as InputEventMouseButton).pressed
-	if input is InputEventScreenTouch:
-		return (input as InputEventScreenTouch).pressed
-	return false
+		if key.pressed and not key.is_echo() and key.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			advance()
+		get_viewport().set_input_as_handled()
+	elif input is InputEventMouseButton:
+		get_viewport().set_input_as_handled()
+
+
+## The skip key. A fresh press clears a key-down flag whose release was lost (focus
+## lost mid-hold) and begins the hold; an echo never does, but is swallowed while
+## the key is down so a held Esc cannot close what is underneath once the card is
+## gone; the release ends the hold.
+func _skip_key_input(key: InputEventKey) -> void:
+	if key.pressed and not key.is_echo():
+		_skip_key_down = false
+		if is_playing():
+			_skip_key_down = true
+			if _controls != null:
+				_controls.begin_hold(CutsceneControls.KEY_SOURCE)
+			get_viewport().set_input_as_handled()
+	elif key.pressed:
+		if _skip_key_down or is_playing():
+			get_viewport().set_input_as_handled()
+	elif _skip_key_down:
+		_skip_key_down = false
+		if _controls != null:
+			_controls.end_hold(CutsceneControls.KEY_SOURCE)
+		get_viewport().set_input_as_handled()
+	elif is_playing():
+		get_viewport().set_input_as_handled()
 
 
 func _finish() -> void:
+	if _controls != null:
+		_controls.cancel_hold()
 	_finished = true
 	visible = false
 	finished.emit()
@@ -182,6 +233,8 @@ func _fit_viewport() -> void:
 		_ground.size = size
 	if _iris != null:
 		_iris.size = size
+	if _controls != null:
+		_controls.relayout(size)
 	_fit_text()
 
 
@@ -258,6 +311,16 @@ func _rebuild() -> void:
 	_iris.texture = _make_iris_texture()
 	_iris.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_iris)
+
+	# After the iris, so the controls draw above the vignette.
+	_controls = CutsceneControls.new()
+	if _touch_injected:
+		_controls.use_touch_environment(_touchscreen_available, _launch_args)
+	_controls.build()
+	add_child(_controls)
+	_controls.relayout(size)
+	_controls.skip_requested.connect(skip)
+	_controls.next_requested.connect(advance)
 
 
 func _make_iris_texture() -> GradientTexture2D:
