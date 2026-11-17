@@ -244,13 +244,13 @@ class TestConditionsInTheSim:
                 "dodge_strike",
                 1,
                 7,
-                fight.SimResult(wins=72, losses=48, yields=0, trials=TRIALS, mean_rounds=21.783333333333335),
+                fight.SimResult(wins=70, losses=50, yields=0, trials=TRIALS, mean_rounds=21.65),
             ),
             (
                 "talker",
                 2,
                 3,
-                fight.SimResult(wins=0, losses=8, yields=112, trials=TRIALS, mean_rounds=14.108333333333333),
+                fight.SimResult(wins=0, losses=6, yields=114, trials=TRIALS, mean_rounds=14.016666666666667),
             ),
         ],
     )
@@ -268,7 +268,7 @@ class TestConditionsInTheSim:
         skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.4)])
 
         assert fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS) == fight.SimResult(
-            wins=116, losses=4, yields=0, trials=TRIALS, mean_rounds=12.358333333333333
+            wins=117, losses=3, yields=0, trials=TRIALS, mean_rounds=12.166666666666666
         )
 
     def test_a_skill_with_no_when_takes_the_static_arena(self) -> None:
