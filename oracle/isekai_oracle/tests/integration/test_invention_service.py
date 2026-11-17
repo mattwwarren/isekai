@@ -154,11 +154,14 @@ class TestFixtureFlowToGrant:
         crossing = make_crossing(actor="player:doc", motif_id=GRANTABLE_MOTIF, difficulty_tier=1)
 
         job_id = await service.enqueue(session, crossing)
-        await service.drain_jobs()
+        with capture_logs(check.LOGGER) as records:
+            await service.drain_jobs()
         job = await _reload(session, job_id)
 
         assert job.status == JobStatus.REJECTED
+        assert job.balance_code == DOMINANT
         assert job.skill_id is None
+        assert "balance_rejected" in logged_events(records)
         assert await _skill_count(session, "player:doc") == 0
         assert job.response_json is not None
         assert "Reactive Momentum" in str(job.response_json["raw"])
@@ -487,11 +490,15 @@ class TestRedriveAfterRestart:
         session.add(orphan)
         await session.commit()
 
-        redriven = await service.redrive_unfinished(session)
-        await service.drain_jobs()
+        with capture_logs(check.LOGGER) as records:
+            redriven = await service.redrive_unfinished(session)
+            await service.drain_jobs()
 
         assert redriven == 1
-        assert (await _reload(session, orphan.id)).status == JobStatus.REJECTED
+        job = await _reload(session, orphan.id)
+        assert job.status == JobStatus.REJECTED
+        assert job.balance_code == DOMINANT
+        assert "balance_rejected" in logged_events(records)
         assert await _skill_count(session, "player:redrive") == 0
 
     @pytest.mark.asyncio
@@ -557,7 +564,10 @@ class TestConcurrentRedriveDoesNotDoubleGrant:
             async with db_session.async_session_maker() as other_session:
                 return await service.redrive_unfinished(other_session)
 
-        with capture_logs(service.LOGGER, level=logging.INFO) as records:
+        with (
+            capture_logs(check.LOGGER) as balance_records,
+            capture_logs(service.LOGGER, level=logging.INFO) as records,
+        ):
             redriven = await asyncio.gather(
                 redrive_in_its_own_session(),
                 redrive_in_its_own_session(),
@@ -567,6 +577,8 @@ class TestConcurrentRedriveDoesNotDoubleGrant:
         assert sum(redriven) >= 1
         job = await _reload(session, orphan.id)
         assert job.status == JobStatus.REJECTED
+        assert job.balance_code == DOMINANT
+        assert "balance_rejected" in logged_events(balance_records)
         assert await _skill_count(session, "player:race") == 0
         assert len(logged_named(records, "invention_job_rejected")) == 1
         assert len(await model_calls_for(session, orphan.id)) == 1
