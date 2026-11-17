@@ -278,7 +278,7 @@ func _path_of(p: Vector2) -> String:
 		return "dpad"
 	if (
 		p.distance_to(_controls.stick_center())
-		<= TouchControls.STICK_RADIUS_PX + TouchControls.BUTTON_HIT_MARGIN_PX
+		<= _controls.stick_radius() + TouchControls.BUTTON_HIT_MARGIN_PX
 	):
 		return "stick"
 	return "button"
@@ -316,68 +316,65 @@ func _press_and_check(index: int, p: Vector2, label: String) -> String:
 	return path
 
 
-func test_rig_a_the_strip_overlaps_the_stick_region_and_the_controls_keep_their_input() -> void:
+func test_rig_a_no_strip_row_is_under_a_control_at_844x390() -> void:
+	# #1166: the compact cluster starts right of the panel, so at 844x390 headless the strip
+	# no longer overlaps the stick region (it did at full size, and still does at 640x360).
 	await _rig(PHONE, false)
 	var strip := _strip()
-	var c := _controls.stick_center()
-	var probes: Array[Vector2] = []
 	var rects: Array[Rect2] = []
 	for index: int in strip.entry_keys().size():
 		rects.append(strip.entry_rect(index))
 	rects.append(strip.more_rect())
 	for r: Rect2 in rects:
-		probes.append(Vector2(clampf(c.x, r.position.x, r.end.x), r.get_center().y))
-		probes.append(Vector2(clampf(c.x, r.position.x, r.end.x), r.position.y + 2.0))
-	for probe: Vector2 in probes:
-		assert_bool(_skill_rect().has_point(probe)).override_failure_message(str(probe)).is_false()
-	var overlapped := false
-	for probe: Vector2 in probes:
-		if (
-			strip.target_at(probe) != StatusStrip.TARGET_NONE
-			and TouchStatusTap.claimed(_controls, probe)
-		):
-			overlapped = true
-	(
-		assert_bool(overlapped)
-		. override_failure_message(
-			"the strip no longer overlaps the stick region at 844x390; re-read the geometry"
-		)
-		. is_true()
-	)
-	var index := 10
-	for probe: Vector2 in probes:
-		if not TouchStatusTap.claimed(_controls, probe):
-			continue
-		index += 1
-		_press_and_check(index, probe, "claimed probe %s" % probe)
-		assert_bool(_strip().list().is_open()).is_false()
+		for probe: Vector2 in [
+			_edge(r),
+			r.get_center(),
+			Vector2(clampf(_controls.stick_center().x, r.position.x, r.end.x), r.get_center().y),
+		]:
+			(
+				assert_bool(_skill_rect().has_point(probe))
+				. override_failure_message(str(probe))
+				. is_false()
+			)
+			(
+				assert_bool(TouchStatusTap.claimed(_controls, probe))
+				. override_failure_message(str(probe))
+				. is_false()
+			)
+	_clear_flag()
+	StatusSupport.send_touch(self, 11, _edge(rects[0]), true)
+	assert_bool(get_viewport().is_input_handled()).is_true()
+	assert_str(strip.pinned_key()).is_equal(strip.entry_keys()[0])
+	assert_int(_controls._stick_index).is_equal(-1)
+	StatusSupport.send_touch(self, 11, _edge(rects[0]), false)
 
 
-func test_rig_a_the_skill_row_owns_the_stick_centre_in_the_headless_frame() -> void:
+func test_rig_a_the_stick_centre_and_the_d_pad_are_the_controls_and_not_the_skill_rows() -> void:
+	# At 844x390 headless the skill row owned the stick centre; now the pad is right of the panel.
 	await _rig(PHONE, false)
 	var c := _controls.stick_center()
-	assert_bool(_skill_rect().has_point(c)).is_true()
 	var points: Array[Vector2] = [c]
-	var left := _controls.turn_move_button_center("move_left")
-	var down := _controls.turn_move_button_center("move_down")
-	for point: Vector2 in [left, down]:
-		if _skill_rect().has_point(point):
-			points.append(point)
+	for action: String in _controls.turn_move_actions():
+		points.append(_controls.turn_move_button_center(action))
 	var index := 20
 	for point: Vector2 in points:
 		index += 1
+		assert_bool(_skill_rect().has_point(point)).override_failure_message(str(point)).is_false()
+		(
+			assert_bool(TouchStatusTap.claimed(_controls, point))
+			. override_failure_message(str(point))
+			. is_true()
+		)
 		_clear_flag()
 		StatusSupport.send_touch(self, index, point, true)
 		(
 			assert_bool(_player.screens.build_screen().visible)
 			. override_failure_message(str(point))
-			. is_true()
+			. is_false()
 		)
-		assert_int(_controls._stick_index).is_equal(-1)
 		assert_str(_strip().pinned_key()).is_empty()
 		StatusSupport.send_touch(self, index, point, false)
 		_controls.reset_inputs()
-		_close_build()
 
 
 func test_rig_a_the_more_line_is_a_pocket_clear_of_the_controls() -> void:
@@ -408,11 +405,15 @@ func test_rig_b_the_stick_centre_and_the_ring_around_it_keep_their_input_on_a_ph
 		. override_failure_message("the row now covers the stick centre")
 		. is_false()
 	)
-	assert_str(_controls._turn_move_at(c)).is_empty()
+	# The compact D-pad's reach discs (51.7 px out, 52 px reach) just cover the stick centre, so a
+	# press there is the D-pad's: claimed, and not the strip's. The stick starts from a point of its
+	# disc outside the four reaches, up to 90.7 + 18 px from the centre.
+	assert_bool(TouchStatusTap.claimed(_controls, c)).is_true()
 	_clear_flag()
-	StatusSupport.send_touch(self, 1, c, true)
+	var start := c + Vector2(60.0, 60.0)
+	StatusSupport.send_touch(self, 1, start, true)
 	assert_int(_controls._stick_index).is_equal(1)
-	StatusSupport.send_drag(self, 1, c + Vector2(0.0, -48.0), Vector2(0.0, -48.0))
+	StatusSupport.send_drag(self, 1, c + Vector2(0.0, -48.0), Vector2(-60.0, -108.0))
 	assert_bool(Input.is_action_pressed("move_up")).is_true()
 	StatusSupport.send_touch(self, 1, c + Vector2(0.0, -48.0), false)
 	_controls.reset_inputs()
@@ -420,7 +421,12 @@ func test_rig_b_the_stick_centre_and_the_ring_around_it_keep_their_input_on_a_ph
 	assert_str(strip.pinned_key()).is_empty()
 	var off_row := 0
 	var index := 50
-	for radius: float in [TouchControls.STICK_DEAD_ZONE_PX, TouchStatusTap.STICK_CLEAR_PX - 1.0]:
+	# The dead zone and the stick-yield radius at the cluster's scale (11.3 and 45.4 px here).
+	var scale := _controls.cluster_scale()
+	var radii: Array[float] = [
+		TouchControls.STICK_DEAD_ZONE_PX * scale, TouchStatusTap.STICK_CLEAR_PX * scale - 1.0
+	]
+	for radius: float in radii:
 		for step: int in 8:
 			var point := c + Vector2.from_angle(TAU * float(step) / 8.0) * radius
 			index += 1
@@ -536,10 +542,11 @@ func _check_list_clear(phone: bool) -> void:
 	var column_top := (
 		panel.position.y + PoolPanel.lower_top(panel.pool_block_height()) * panel.scale.x
 	)
+	# 844x390 is compact (#1166): the list sits in the panel's own column, where no control is.
 	(
-		assert_bool(absf(bounds.position.y - column_top) > 1.0)
-		. override_failure_message("the list is in the column; this case tests the placed overlay")
-		. is_true()
+		assert_float(bounds.position.y)
+		. override_failure_message("the list is not in the column at 844x390")
+		. is_equal_approx(column_top, 1.0)
 	)
 	assert_array(StatusSupport.discs_touching(_controls, bounds)).is_empty()
 	var claimed := 0
@@ -575,10 +582,10 @@ func test_the_open_list_draws_over_no_stick_d_pad_or_button_on_a_phone() -> void
 
 func test_a_downed_bodys_keep_circles_keep_their_input_under_the_open_list() -> void:
 	_arena.run_state.start_run(20261007)
-	# A phone-wide, tall frame: the keep circles wrap to two rows as at 844x390, and the column
-	# has room above the pad, so the list stays in it (round 3 moves it off the column at
-	# 844x390, where it would sit far below the keep circles).
-	await _rig(Vector2(PHONE.x, StatusSupport.TALL.y), false)
+	# A phone-wide, tall frame just past the compact limit (880 wide: the grid is full size, #1166):
+	# the keep circles wrap to two rows as at the old 844x390, and the column has room above the
+	# pad, so the list stays in it.
+	await _rig(Vector2(880.0, StatusSupport.TALL.y), false)
 	# Three skills in two slots, so the downed body names which two to keep.
 	RunSlots.store(
 		_arena.run_state.body_slots,
@@ -650,7 +657,7 @@ func _check_social_clear(viewport: Vector2) -> void:
 	assert_bool(_strip().list().is_open()).is_true()
 	for action: String in TouchControls.SOCIAL_ACTIONS:
 		var centre := _controls.social_button_center(action)
-		var reach := TouchControls.BUTTON_RADIUS_PX + TouchControls.BUTTON_HIT_MARGIN_PX
+		var reach := _controls.button_radius() + TouchControls.BUTTON_HIT_MARGIN_PX
 		var nearest := Vector2(
 			clampf(centre.x, bounds.position.x, bounds.end.x),
 			clampf(centre.y, bounds.position.y, bounds.end.y)
