@@ -13,6 +13,8 @@ const ACTOR := "player:skipper"
 const BOSS := "Ossery"
 const LINE := "So the bravest fell to you. Keep walking down."
 const SEED := 20261117
+## The headless runner's window is 64 px square, so a card is given the desktop playtest size.
+const VIEW := Vector2(1152.0, 648.0)
 
 var _intro: IntroSequence
 var _finished_count := 0
@@ -28,6 +30,7 @@ func before_test() -> void:
 	_touch_controls = null
 	_intro = auto_free(IntroSequence.new())
 	add_child(_intro)
+	_intro.size = VIEW
 	_intro.finished.connect(_on_finished)
 	_intro.play()
 
@@ -97,6 +100,7 @@ func _open_touch_taunt() -> IntroSequence:
 	_touch_controls.player = _player
 	_touch_controls.size = Vector2(1152.0, 648.0)
 	var card := _player._taunt_card()
+	card.size = VIEW
 	card.use_touch_environment(true, PackedStringArray())
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 	return card
@@ -165,7 +169,7 @@ func test_next_is_a_visible_button_bottom_right_that_advances() -> void:
 	assert_str(CutsceneControls.NEXT_TEXT).is_equal("Next")
 	assert_int(next.focus_mode).is_equal(Control.FOCUS_NONE)
 	var rect := next.get_global_rect()
-	var view := get_viewport().get_visible_rect()
+	var view := Rect2(Vector2.ZERO, VIEW)
 	assert_bool(rect.get_center().x > view.size.x * 0.5).is_true()
 	assert_bool(rect.get_center().y > view.size.y * 0.5).is_true()
 	assert_bool(view.encloses(rect)).is_true()
@@ -312,7 +316,7 @@ func test_touch_layout_swaps_the_hint_for_a_skip_button() -> void:
 			assert_bool((node as Label).text.contains("Esc")).is_false()
 		if node is Button:
 			assert_bool((node as Button).text.contains("Esc")).is_false()
-	var view := get_viewport().get_visible_rect()
+	var view := Rect2(Vector2.ZERO, VIEW)
 	var skip_rect := skip.get_global_rect()
 	var next_rect := _rect_of(_intro, "Next")
 	assert_bool(skip_rect.get_center().x > view.size.x * 0.5).is_true()

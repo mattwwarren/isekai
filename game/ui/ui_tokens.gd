@@ -137,6 +137,9 @@ const BUTTON_HEIGHT_COMPACT := 30.0
 const BUTTON_HEIGHT := 38.0
 const BUTTON_HEIGHT_TOUCH := 44.0
 const BUTTON_MIN_WIDTH := 110.0
+## The hold-to-skip ring on a cutscene card (#1170), drawn beside the held control.
+const HOLD_RING_RADIUS := 14.0
+const HOLD_RING_WIDTH := 4.0
 
 ## The status strip under the pool rows (RFC 0018 H2, #1085). At most four entries
 ## show, the rest read "+N more". A row is compact on purpose: it is a full-width
