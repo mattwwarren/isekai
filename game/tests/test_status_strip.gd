@@ -761,11 +761,51 @@ func test_in_the_summary_form_the_callout_text_replaces_the_summary_text_on_its_
 	strip.refresh(_player, 1100)
 	assert_int(strip.form()).is_equal(StatusStrip.FORM_SUMMARY)
 	assert_bool(strip._summary.visible).is_true()
-	assert_str(strip._summary.text).contains("Exhaustion")
+	assert_str(strip._summary.text).contains("failed red roll")
 	assert_str(strip.callout_text()).is_not_empty()
 	strip.refresh(_player, 1100 + UITokens.CALLOUT_MS)
 	assert_str(strip._summary.text).is_equal(StatusReadout.summary_text(strip._urgent(), 6))
 	assert_bool(strip._summary.visible).is_true()
+
+
+## #1171: a failed red roll from 19 to 21 calls woozy out with its cause.
+func test_a_failed_red_roll_crossing_woozy_calls_out_the_cause() -> void:
+	_player.exhaustion_component.current = 19.0
+	_quiet()
+	_player.exhaustion_component.credit_failure(2.0)
+	_sync(9000)
+	assert_str(_strip().callout_text()).is_equal("Woozy: failed red roll")
+
+
+func test_the_first_rise_past_the_early_cue_calls_out_once() -> void:
+	var component := _player.exhaustion_component
+	component.current = 9.0
+	_quiet()
+	component.credit_failure(2.0)
+	_sync(9000)
+	assert_str(_strip().callout_text()).is_equal("Tiring: failed red roll")
+	_sync(9000 + UITokens.CALLOUT_MS + 1)
+	component.credit_failure(2.0)
+	_sync(20000)
+	assert_str(_strip().callout_text()).is_empty()
+
+
+## R2: meditation's own call takes woozy back to tiring with no callout.
+func test_meditating_back_into_tiring_shows_the_entry_without_a_callout() -> void:
+	_player.exhaustion_component.current = 25.0
+	_quiet()
+	_player.exhaustion_component.clear_to_depth(10.0)
+	_sync(9000)
+	assert_array(_strip().entry_keys()).is_equal(["tiring"])
+	assert_str(_strip().callout_text()).is_empty()
+
+
+func test_the_expanded_entrys_detail_carries_the_cause() -> void:
+	_player.exhaustion_component.current = 25.0
+	_quiet()
+	_strip().toggle(0)
+	var cause := "Failed red rolls tire you. Meditate to recover."
+	assert_str(_strip().detail_text(0)).ends_with(cause)
 
 
 # --- No overflow --------------------------------------------------------------
@@ -927,14 +967,15 @@ func test_a_regen_row_draws_in_its_pool_hue_and_other_rows_in_ink() -> void:
 
 
 func test_exhaustion_rows_show_no_number() -> void:
-	_four_states()
-	_sync()
 	var strip := _strip()
-	for index: int in strip.entry_keys().size():
-		assert_object(_digit.search(strip.entry_text(index))).is_null()
-		strip.toggle(index)
-		assert_object(_digit.search(strip.detail_text(index))).is_null()
-		strip.toggle(index)
+	for depth: float in [12.0, 85.0]:
+		_player.exhaustion_component.current = depth
+		_sync()
+		for index: int in strip.entry_keys().size():
+			assert_object(_digit.search(strip.entry_text(index))).is_null()
+			strip.toggle(index)
+			assert_object(_digit.search(strip.detail_text(index))).is_null()
+			strip.toggle(index)
 
 
 # --- Helpers ------------------------------------------------------------------

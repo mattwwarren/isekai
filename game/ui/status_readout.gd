@@ -10,8 +10,10 @@ extends RefCounted
 ##
 ## It reads only replicated fields plus the owner-only view, so a guest's strip
 ## and the host's agree (D-AUTH). Exhaustion shows only the checkpoint's name,
-## never a number (D-NUMERIC). Every word here is a row of the glossary's "The
-## status strip" table (D-PLAIN), which the suite reads back against `NAMES`.
+## never a number (D-NUMERIC), plus the early cue "Tiring" below woozy; each
+## names its cause, a failed red roll, and how to recover (#1171). Every word
+## here is a row of the glossary's "The status strip" table (D-PLAIN), which
+## the suite reads back against `NAMES`.
 ## Aura and convert act at fire time or inside one resolution, so they have no
 ## entry: there is no standing state with turns left to show.
 
@@ -46,26 +48,33 @@ const NAMES := {
 	"bodily_harm":
 	{
 		"name": "Bodily harm",
-		"begin": "Exhaustion: bodily harm",
-		"detail": "Exhausted: a failed red roll can hurt you.",
+		"begin": "Bodily harm: failed red roll",
+		"detail": "A failed red roll can hurt you. Failed red rolls tire you. Meditate to recover.",
 	},
 	"dark_energy":
 	{
 		"name": "Dark energy",
-		"begin": "Exhaustion: dark energy",
-		"detail": "Exhausted: a red verb can backfire.",
+		"begin": "Dark energy: failed red roll",
+		"detail": "A red verb can backfire. Failed red rolls tire you. Meditate to recover.",
 	},
 	"steeper_odds":
 	{
 		"name": "Steeper odds",
-		"begin": "Exhaustion: steeper odds",
-		"detail": "Exhausted: red rolls are harder to pass.",
+		"begin": "Steeper odds: failed red roll",
+		"detail": "Red rolls are harder to pass. Failed red rolls tire you. Meditate to recover.",
 	},
 	"woozy":
 	{
 		"name": "Woozy",
-		"begin": "Exhaustion: woozy",
-		"detail": "Exhausted: cooldowns can run longer.",
+		"begin": "Woozy: failed red roll",
+		"detail":
+		"Your next action recovers slower. Failed red rolls tire you. Meditate to recover.",
+	},
+	"tiring":
+	{
+		"name": "Tiring",
+		"begin": "Tiring: failed red roll",
+		"detail": "Failed red rolls tire you. Meditate to recover.",
 	},
 	"rider:heat":
 	{
@@ -130,6 +139,8 @@ const MORE := "+%d more"
 const STREAK_TAIL := "%s ×%d"
 const STREAK_ENDED := "Streak ended: %s"
 const STREAK_KEY := "streak"
+## The early cue below woozy (#1171): not a checkpoint, never rolls.
+const TIRING_KEY := "tiring"
 const STREAK_DISPLAY_MAX := 999
 const STATES := "%d states"
 const STATE := "1 state"
@@ -271,6 +282,7 @@ static func list_header(count: int) -> String:
 
 
 ## The callout lines for going from `prev_ids` to `now`: a begin line per new id,
+## except a downward re-entry (R2, #1171: a callout fires only on an upward move),
 ## and a reset line for a streak that ended or changed verb. `prev_ids` null is
 ## the silent baseline (the first refresh after attach).
 static func callouts(prev_ids: Variant, now: Array) -> Array[String]:
@@ -286,9 +298,23 @@ static func callouts(prev_ids: Variant, now: Array) -> Array[String]:
 		if text.begins_with(STREAK_KEY + ":") and not ids.has(text):
 			lines.append(STREAK_ENDED % text.substr(STREAK_KEY.length() + 1))
 	for entry: Dictionary in now:
-		if not before.has(entry["id"]):
-			lines.append(str(entry["begin"]))
+		if before.has(entry["id"]) or _is_downward_reentry(str(entry["id"]), before):
+			continue
+		lines.append(str(entry["begin"]))
 	return lines
+
+
+## Whether a new `id` can only be a fall from above: `tiring` is the lowest
+## exhaustion rung, so a new `tiring` beside a checkpoint that was already live
+## is meditation (or death) walking exhaustion back down. Every other new id,
+## and a first `tiring` from nothing, is upward.
+static func _is_downward_reentry(id: String, before: Array) -> bool:
+	if id != TIRING_KEY:
+		return false
+	for checkpoint: Array in CHECKPOINTS:
+		if before.has(checkpoint[0]):
+			return true
+	return false
 
 
 ## The one "N turns left" formatter; `BreakStatus` shares it.
@@ -325,9 +351,13 @@ static func _append_exhaustion(rows: Array[Dictionary], actor: Actor) -> void:
 	var component := actor.exhaustion_component
 	if component == null:
 		return
+	var any_checkpoint := false
 	for checkpoint: Array in CHECKPOINTS:
 		if component.current >= float(component.exhaustion_params.get(checkpoint[1])):
 			rows.append(_row(checkpoint[0], checkpoint[0], ""))
+			any_checkpoint = true
+	if not any_checkpoint and component.current >= component.exhaustion_params.tiring_at:
+		rows.append(_row(TIRING_KEY, TIRING_KEY, ""))
 
 
 static func _append_riders(rows: Array[Dictionary], actor: Actor, turns_taken: int) -> void:

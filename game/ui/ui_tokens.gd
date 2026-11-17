@@ -149,12 +149,14 @@ const STATUS_MAX_ENTRIES := 4
 const STATUS_ROW_HEIGHT := BUTTON_HEIGHT_COMPACT
 ## One 12 px caption line, with slack.
 const STATUS_CAPTION_LINE_PX := 16.0
-const STATUS_DETAIL_LINES := 2
+## Three, not two (#1171): the woozy detail (effect, cause, recovery) is 81 characters, about
+## 34 a line at 12 px in the strip's 208 px.
+const STATUS_DETAIL_LINES := 3
 ## How long a begin or a reset callout shows, in presentation wall-clock ms.
 const CALLOUT_MS := 3000
 ## The room at which the strip shows its full form (the operator's figure). The strip's own worst
-## state is 192: a lead gap (4), four rows and their gaps (132), "+N more" (20) and one of a
-## two-line callout or a two-line detail (36). The strip is no longer part of the panel's fit
+## state is 208: a lead gap (4), four rows and their gaps (132), "+N more" (20) and one of a
+## three-line callout or a three-line detail (52). The strip is no longer part of the panel's fit
 ## height (R-FIT): it takes the room left under the skill row, and compacts when that is short.
 const STATUS_STRIP_MAX_HEIGHT := 232.0
 ## The compact form (RFC 0018 H2, R-FIT). A single-line entry, the compact "+N more" line, a
