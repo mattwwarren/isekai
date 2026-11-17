@@ -136,6 +136,29 @@ static func touch_rig(
 	return controls
 
 
+### `control`'s rect in viewport pixels with every ancestor's scale applied. `get_global_rect()`
+## ignores a parent's scale, and the pool panel is scaled (the idiom of `StatusStrip.entry_rect`).
+static func scaled_rect(control: Control) -> Rect2:
+	return Rect2(control.global_position, control.size * control.get_global_transform().get_scale())
+
+
+## The pool rows' rect in viewport pixels: the panel's position and width, and the live pool
+## block (a red line grows it) at the panel's scale. Excludes the skill row and the strip.
+static func pool_rows_rect(panel: PoolPanel) -> Rect2:
+	return Rect2(
+		panel.position,
+		Vector2(panel.panel_rect().size.x, panel.pool_block_height() * panel.scale.x)
+	)
+
+
+## Each pool's number label as drawn, in viewport pixels.
+static func number_label_rects(panel: PoolPanel) -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	for id: StringName in PoolReadout.POOLS:
+		rects.append(scaled_rect(panel._rows[id]["number"] as Control))
+	return rects
+
+
 ## True when the circle at `centre` with `radius` does not touch `rect`.
 static func circle_misses_rect(centre: Vector2, radius: float, rect: Rect2) -> bool:
 	var nearest := Vector2(

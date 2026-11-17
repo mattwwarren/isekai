@@ -365,3 +365,98 @@ func test_the_bound_follows_the_controls_into_a_fight_and_out() -> void:
 	_quiet()
 	# #1169: the bar is shorter now, so the room is at least the old 107 px.
 	assert_float(_room()).is_greater_equal(107.0 - 1.0)
+
+
+# --- The whole panel against the discs at 2640x1080 on a phone (#1165, R1) -------
+# The pools, the skill row and the strip all sit clear of every control circle: out of a fight
+# and in one, with and without a mana red line. 844x390 is not asserted here (#1166 owns it).
+
+
+## The 2640x1080 phone rig with the bar hidden as `_attach_touch_controls` hides it, a mana red
+## line when `red_line`, and every measurement settled.
+func _wide_phone(in_fight: bool, red_line: bool) -> void:
+	await _rig(WIDE, true)
+	if in_fight:
+		var menu := StatusSupport.enter_fight(self, _arena, _player)
+		menu.touch_controls_active = true
+		menu._process(0.0)
+		_quiet()
+		await StatusSupport.settle(self)
+		_quiet()
+	if red_line:
+		_player.mana_component.current = -5.0
+		_panel().refresh()
+		await StatusSupport.settle(self)
+		_quiet()
+		await StatusSupport.settle(self)
+		_quiet()
+		assert_bool(_panel().red_line_visible(&"mana")).is_true()
+
+
+## `red_line` is true when a mana red line is up. Then the panel's own box (its drawn ground,
+## which includes the empty `SPACE_2` margin under the strip) is the one thing that reaches the
+## pad, by a measured 2 px at this viewport: the summary line is the strip's smallest form, so no
+## room logic can lift it further. Pools, skill row and every strip row stay clear of every disc
+## (R1: the cluster is not moved; the numbers go in the PR body).
+func _assert_whole_panel_clear_of_the_discs(label: String, red_line: bool) -> void:
+	var pools := StatusSupport.pool_rows_rect(_panel())
+	var skills := StatusSupport.scaled_rect(_panel().skill_row())
+	var box := _panel().panel_rect()
+	var strip_end := _strip().more_rect().end.y
+	var numbers := (
+		"%s: pools end %s, skill row ends %s, strip ends %s, panel box %s, pad top %s, room %s"
+		% [label, pools.end.y, skills.end.y, strip_end, box, _pad_top(), _room()]
+	)
+	(
+		assert_array(StatusSupport.discs_touching(_controls, pools))
+		. override_failure_message(numbers)
+		. is_empty()
+	)
+	(
+		assert_array(StatusSupport.discs_touching(_controls, skills))
+		. override_failure_message(numbers)
+		. is_empty()
+	)
+	assert_float(pools.end.y).override_failure_message(numbers).is_less(_pad_top())
+	assert_float(skills.end.y).override_failure_message(numbers).is_less(_pad_top())
+	assert_float(strip_end).override_failure_message(numbers).is_less_equal(_pad_top() + 0.5)
+	_assert_rows_above_pad(label)
+	if not red_line:
+		(
+			assert_array(StatusSupport.discs_touching(_controls, box))
+			. override_failure_message(numbers)
+			. is_empty()
+		)
+		return
+	# Documented limit: only the empty margin under the summary line reaches the pad.
+	var margin := UITokens.SPACE_2 * _panel().scale.x
+	(
+		assert_array(StatusSupport.discs_touching(_controls, box))
+		. override_failure_message(numbers)
+		. is_equal(["pad"])
+	)
+	assert_float(box.end.y - strip_end).override_failure_message(numbers).is_equal_approx(
+		margin, 0.5
+	)
+	assert_float(box.end.y - _pad_top()).override_failure_message(numbers).is_equal_approx(2.0, 0.5)
+
+
+func test_at_2640x1080_on_a_phone_the_whole_panel_is_clear_of_the_discs() -> void:
+	await _wide_phone(false, false)
+	_assert_whole_panel_clear_of_the_discs("out of a fight", false)
+
+
+func test_at_2640x1080_on_a_phone_the_whole_panel_is_clear_of_the_discs_with_a_red_line() -> void:
+	await _wide_phone(false, true)
+	_assert_whole_panel_clear_of_the_discs("out of a fight, mana red line", true)
+
+
+func test_at_2640x1080_on_a_phone_the_whole_panel_is_clear_of_the_discs_in_a_fight() -> void:
+	await _wide_phone(true, false)
+	_assert_whole_panel_clear_of_the_discs("in a fight", false)
+
+
+func test_at_2640x1080_on_a_phone_the_whole_panel_is_clear_of_the_discs_in_a_fight_with_a_red_line(
+) -> void:
+	await _wide_phone(true, true)
+	_assert_whole_panel_clear_of_the_discs("in a fight, mana red line", true)

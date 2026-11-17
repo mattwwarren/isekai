@@ -16,6 +16,8 @@ extends Control
 ## Close. The panel is `panel_size_for(viewport)`: always 780 wide, and as tall as the
 ## viewport allows between 374 and 470, so a body's controls keep their full finger
 ## size at 844x390 and any smaller or unpinned viewport gets that same layout.
+## Where the viewport has room the panel shifts right of the pool panel (#1165) so its
+## numbers stay readable; below that room it stays centred, as it always was.
 
 const PANEL_MIN_HEIGHT := 374.0
 const VIEWPORT_MARGIN := 16.0
@@ -53,6 +55,8 @@ func _ready() -> void:
 func toggle() -> void:
 	visible = not visible
 	if visible:
+		# The pool panel's edge may have moved since the last layout (a touch safe inset).
+		_layout()
 		refresh()
 		_focus_scroll()
 
@@ -130,6 +134,30 @@ func resolve_placement(stage: String, reason: String) -> void:
 static func panel_size_for(viewport: Vector2) -> Vector2:
 	var largest := UITokens.PANEL_LG
 	return Vector2(largest.x, clampf(viewport.y - VIEWPORT_MARGIN, PANEL_MIN_HEIGHT, largest.y))
+
+
+## The panel's left edge: centred, unless that puts it over the pool panel and it fits
+## right of `clear_x` (the pool panel's right edge plus a margin) inside the viewport, then
+## `clear_x`. Where it cannot fit right of the pool panel (844x390, a pinned or headless
+## viewport) it stays centred, exactly as before (#1165).
+static func panel_left_for(viewport: Vector2, panel_width: float, clear_x: float) -> float:
+	var centred := (viewport.x - panel_width) * 0.5
+	if centred >= clear_x:
+		return centred
+	if clear_x + panel_width <= viewport.x:
+		return clear_x
+	return centred
+
+
+## Where the pool panel's right edge plus its margin is, or 0.0 with no player or no pool
+## panel (a bare screen stays centred).
+func _pool_clear_x() -> float:
+	if player == null:
+		return 0.0
+	var pool := player.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
+	if pool == null:
+		return 0.0
+	return pool.right_edge(size) + UITokens.SPACE_4
 
 
 ## Old rows are freed now rather than queued: a run-state sync refreshes this
@@ -221,14 +249,17 @@ func _fit_to(viewport_size: Vector2) -> void:
 
 
 ## Places the panel and everything on it from the panel size. The panel stays centred,
-## so it sits partly off screen below 796x390, as the old one did below its own width.
+## except where it fits right of the pool panel and centring would cover it (`panel_left_for`);
+## where it fits neither it sits partly off screen below 796x390, as the old one did.
 func _layout() -> void:
 	# Before `_build` on the first call, from `_ready`.
 	if _panel == null:
 		return
 	var panel_size := panel_size_for(size)
 	_panel.size = panel_size
-	_panel.position = (size - panel_size) * 0.5
+	_panel.position = Vector2(
+		panel_left_for(size, panel_size.x, _pool_clear_x()), (size.y - panel_size.y) * 0.5
+	)
 	_scroll.position = SCROLL_AT
 	_scroll.size = panel_size - SCROLL_TRIM
 	_attributes.position = Vector2(panel_size.x - SECTION_INSET, SCROLL_AT.y)
@@ -288,5 +319,6 @@ func open() -> void:
 	if get_child_count() == 0:
 		_build()
 	visible = true
+	_layout()
 	refresh()
 	_focus_scroll()
