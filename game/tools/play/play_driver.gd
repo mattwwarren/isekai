@@ -876,10 +876,9 @@ static func _key_event(key: int, pressed: bool) -> InputEventKey:
 
 ## Straight through `take_damage`, not `GameOverFlow.handle_death`, so the capture
 ## records the same chain a real killing blow takes -- the HP bar emptying
-## included. Also credits `ExhaustionComponent` the same way a landed strike
-## does (`verb_controller.gd`'s `take_damage` / `credit_damage` pairing), so a
-## scripted `--death-frame=` capture now also shows the exhaustion tell (#300,
-## B5) instead of skipping it by calling `take_damage` alone.
+## included. Damage taken adds no exhaustion (D-EXHAUST, #1171), so a
+## `--death-frame=` capture shows no exhaustion tell; a scripted capture that
+## needs the tell sets `ExhaustionComponent.current` directly.
 func _kill_player() -> bool:
 	var player := _driven_player()
 	if player == null:
@@ -889,7 +888,6 @@ func _kill_player() -> bool:
 		return false
 	var amount := player.hp_max * 2.0
 	player.take_damage(amount, "play:driver")
-	player.exhaustion_component.credit_damage(amount, player.hp_max)
 	return player.is_downed
 
 

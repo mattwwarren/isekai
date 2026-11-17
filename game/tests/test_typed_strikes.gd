@@ -14,9 +14,9 @@ extends GdUnitTestSuite
 # `light` reach the engine untyped (Attack.engine_type), and the game has no
 # setting gate: only the oracle gates producing a typed skill.
 #
-# There is no damage rounding to reuse: `Actor.take_damage` and
-# `ExhaustionComponent.credit_damage` take the float as it is, so the expected
-# values are exact in binary (12 * 0.5 = 6, 12 * 1.5 = 18).
+# There is no damage rounding to reuse: `Actor.take_damage` takes the float as
+# it is, so the expected values are exact in binary (12 * 0.5 = 6,
+# 12 * 1.5 = 18). Damage taken adds no exhaustion (D-EXHAUST, #1171).
 
 const GAP_PX := 20.0
 const HP := 1000.0
@@ -334,30 +334,27 @@ func test_a_client_aim_naming_a_type_is_ignored() -> void:
 	assert_array(event.keys()).is_equal(UNTYPED_KEYS)
 
 
-func test_exhaustion_is_credited_with_the_damage_after_resistance() -> void:
+## D-EXHAUST (#1171): a resisted typed strike lands for 12 * 0.5 and leaves the
+## target's exhaustion where it was.
+func test_a_resisted_typed_strike_leaves_the_targets_exhaustion_at_zero() -> void:
 	_grant([_strike_effect({DAMAGE_TYPE: "heat"})])
 	_enemy.resist = {"heat": 0.5}
-	var gain := _enemy.exhaustion_component.exhaustion_params.gain_per_damage_pct
 
 	_strike()
 
-	assert_float(_enemy.exhaustion_component.current).is_equal_approx(
-		RedRoll.damage_exhaustion_gain(6.0, HP, gain), 1e-9
-	)
-	assert_float(_enemy.exhaustion_component.current).is_less(
-		RedRoll.damage_exhaustion_gain(12.0, HP, gain)
-	)
+	assert_float(HP - _enemy.hp).is_equal(6.0)
+	assert_float(_enemy.exhaustion_component.current).is_equal_approx(0.0, 1e-9)
 
 
-## The unmodified formula, as literals: 1000 - 12 is 988, and 0.2 per percent
-## of 12 / 1000 is 0.24.
+## The unmodified formula, as literals: 1000 - 12 is 988, and the landed hit
+## adds no exhaustion (D-EXHAUST).
 func test_an_untyped_exchange_matches_the_unmodified_formula() -> void:
 	_enemy.resist = {"heat": 0.5}
 
 	_strike()
 
 	assert_float(_enemy.hp).is_equal(988.0)
-	assert_float(_enemy.exhaustion_component.current).is_equal_approx(0.24, 1e-9)
+	assert_float(_enemy.exhaustion_component.current).is_equal_approx(0.0, 1e-9)
 
 
 func test_every_untyped_strike_outcome_keeps_its_keys_and_their_order() -> void:

@@ -58,14 +58,15 @@ func test_convert_hp_to_will_at_half_removes_half_the_strike_hp_damage_from_will
 	assert_float(_target.hp).is_equal_approx(100.0, EPSILON)
 
 
-## `deal` records the killer and credits exhaustion; no blow verb is on record.
-func test_convert_will_to_hp_uses_the_damage_door() -> void:
+## `deal` records the killer and takes the HP; it adds no exhaustion (D-EXHAUST);
+## no blow verb is on record.
+func test_convert_will_to_hp_uses_the_damage_door_and_adds_no_exhaustion() -> void:
 	var spec := _folded_spec([EffectSupport.convert(LiveForms.POOL_WILL, LiveForms.POOL_HP, 1.0)])
 
 	LiveForms.convert(_attacker, spec, _target, LiveForms.POOL_WILL, 20.0)
 
 	assert_float(_target.hp).is_equal_approx(80.0, EPSILON)
-	assert_float(_target.exhaustion_component.percent()).is_greater(0.0)
+	assert_float(_target.exhaustion_component.percent()).is_equal(0.0)
 
 
 ## The lethal variant records the killer, which is what the damage door does.
