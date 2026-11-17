@@ -18,6 +18,8 @@ const EXPECTED_KEYS := {
 	"observe": KEY_E,
 	# RFC 0018 H2 (#1085): cycles the open status strip entry.
 	"status_menu": KEY_V,
+	# #1170: held to skip a cutscene card.
+	"skip_cutscene": KEY_ESCAPE,
 }
 
 const EXPECTED_MOUSE_BUTTONS := {

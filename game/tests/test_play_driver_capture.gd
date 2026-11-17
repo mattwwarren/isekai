@@ -949,3 +949,29 @@ func test_the_meditate_flag_is_kept_only_for_a_bot_that_walks_to_the_checkpoint(
 	assert_int(PLAY_DRIVER_SCRIPT.meditate_floor_for_bot(-1, GameBootstrap.FULL_RUN_BOT)).is_equal(
 		-1
 	)
+
+
+## `--taunt-hold-frame=N` presses the skip key on frame N and lets go
+## `TAUNT_HOLD_FRAMES` later (#1170), well inside the hold so the ring part-fills.
+func test_taunt_hold_frame_parses_and_does_not_shadow_taunt_frame() -> void:
+	assert_int(PLAY_DRIVER_SCRIPT.taunt_hold_frame_from_argument("--taunt-hold-frame=40")).is_equal(
+		40
+	)
+	for other in ["--taunt-frame=40", "--death-frame=40", ""]:
+		assert_int(PLAY_DRIVER_SCRIPT.taunt_hold_frame_from_argument(other)).is_equal(-1)
+	assert_int(PLAY_DRIVER_SCRIPT.taunt_frame_from_argument("--taunt-hold-frame=40")).is_equal(-1)
+
+
+func test_taunt_hold_event_presses_then_releases_the_skip_key() -> void:
+	var frames: int = PLAY_DRIVER_SCRIPT.TAUNT_HOLD_FRAMES
+	for frame in [39, 41, 51]:
+		assert_object(PLAY_DRIVER_SCRIPT.taunt_hold_event_for(frame, 40)).is_null()
+	assert_object(PLAY_DRIVER_SCRIPT.taunt_hold_event_for(40, -1)).is_null()
+	var press: InputEventKey = PLAY_DRIVER_SCRIPT.taunt_hold_event_for(40, 40)
+	var release: InputEventKey = PLAY_DRIVER_SCRIPT.taunt_hold_event_for(40 + frames, 40)
+
+	assert_bool(press.pressed and not press.is_echo()).is_true()
+	assert_bool(press.is_action(CutsceneControls.ACTION)).is_true()
+	assert_bool(release.pressed).is_false()
+	var seconds: float = float(frames) / 30.0
+	assert_bool(seconds < CutsceneControls.SKIP_HOLD_S and seconds >= 0.25).is_true()

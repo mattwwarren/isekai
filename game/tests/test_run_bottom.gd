@@ -432,8 +432,9 @@ func test_offline_auto_answer_takes_go_back_and_never_opens_the_screen() -> void
 
 
 ## Offline the ask shows the card first, alone: the screen waits behind it. One
-## press on its first frame ends it, and the press is spent on the card.
-func test_an_offline_ask_shows_the_card_first_and_one_press_dismisses_it() -> void:
+## Enter on its first frame ends it, and the press is spent on the card; a stray
+## key leaves it up (#1170).
+func test_an_offline_ask_shows_the_card_first_and_one_enter_dismisses_it() -> void:
 	var screen := _player.screens.bottom_screen()
 	_ask()
 
@@ -445,11 +446,18 @@ func test_an_offline_ask_shows_the_card_first_and_one_press_dismisses_it() -> vo
 
 	TestSupport.press(self, KEY_SPACE)
 
+	assert_bool(_player._is_taunt_card_open()).is_true()
+	assert_bool(screen.is_open()).is_false()
+	assert_bool(get_viewport().is_input_handled()).is_true()
+	TestSupport.release(self, KEY_SPACE)
+
+	TestSupport.press(self, KEY_ENTER)
+
 	assert_bool(_player._is_taunt_card_open()).is_false()
 	assert_bool(get_viewport().is_input_handled()).is_true()
 	TestSupport.assert_input_flag_clear(self)
 	assert_bool(get_viewport().is_input_handled()).is_false()
-	TestSupport.release(self, KEY_SPACE)
+	TestSupport.release(self, KEY_ENTER)
 
 
 ## After the card, the offline screen: one "go back" row, no "go on", and its own
