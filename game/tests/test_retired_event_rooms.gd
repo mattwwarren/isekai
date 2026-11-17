@@ -8,6 +8,8 @@ extends GdUnitTestSuite
 
 const _SETTLE_PHYSICS_TICKS := 5
 const _WORLD := "world-1"
+const _FIREPIT_EVENT_KIND := LocalFloorGenerator.RETIRED_EVENT_KINDS[1]
+const _SOCIAL_EVENT_KIND := LocalFloorGenerator.RETIRED_EVENT_KINDS[2]
 
 ## Miniboss `(id, room)` pairs the offline generator emitted before #1176,
 ## keyed "floor:seed" over `FloorFixtures.SWEEP_SEEDS` and floors 1 to 30.
@@ -94,10 +96,13 @@ func _stored_floor_with(event: Dictionary) -> Dictionary:
 
 
 func test_the_predicate_admits_only_a_miniboss() -> void:
-	assert_bool(RunEventTrigger.is_presented({"kind": "miniboss"})).is_true()
-	assert_bool(RunEventTrigger.is_presented({"kind": "shop"})).is_false()
-	assert_bool(RunEventTrigger.is_presented({"kind": "firepit"})).is_false()
-	assert_bool(RunEventTrigger.is_presented({"kind": "social"})).is_false()
+	(
+		assert_bool(RunEventTrigger.is_presented({"kind": ContractVocabulary.MINIBOSS_EVENT_KIND}))
+		. is_true()
+	)
+	assert_bool(RunEventTrigger.is_presented({"kind": RunUpgrades.SHOP_EVENT_KIND})).is_false()
+	assert_bool(RunEventTrigger.is_presented({"kind": _FIREPIT_EVENT_KIND})).is_false()
+	assert_bool(RunEventTrigger.is_presented({"kind": _SOCIAL_EVENT_KIND})).is_false()
 	assert_bool(RunEventTrigger.is_presented({})).is_false()
 
 
@@ -109,7 +114,7 @@ func test_the_generator_emits_only_miniboss_events() -> void:
 				(
 					assert_str(String(event["kind"]))
 					. override_failure_message("floor %d seed %d" % [floor, run_seed])
-					. is_equal("miniboss")
+					. is_equal(ContractVocabulary.MINIBOSS_EVENT_KIND)
 				)
 				assert_bool(LocalFloorGenerator.is_miniboss_floor(floor)).is_true()
 
@@ -151,7 +156,7 @@ func test_a_stored_shop_event_gets_no_trigger_and_no_card() -> void:
 			{
 				"id": "event:world-1:0:0",
 				"room": room,
-				"kind": "shop",
+				"kind": RunUpgrades.SHOP_EVENT_KIND,
 				"title": "The Quiet Counter",
 				"text": "x"
 			}
@@ -178,7 +183,7 @@ func test_a_stored_firepit_event_gets_no_trigger_and_no_grant() -> void:
 			{
 				"id": "event:world-1:0:0",
 				"room": room,
-				"kind": "firepit",
+				"kind": _FIREPIT_EVENT_KIND,
 				"title": "The Blue Fire",
 				"text": "x"
 			}
@@ -204,7 +209,7 @@ func test_a_stored_social_event_gets_no_trigger_and_no_card() -> void:
 			{
 				"id": "event:world-1:0:0",
 				"room": room,
-				"kind": "social",
+				"kind": _SOCIAL_EVENT_KIND,
 				"title": "The Listening Room",
 				"text": "x"
 			}
@@ -238,7 +243,7 @@ func test_positive_control_a_presented_miniboss_opens_its_card() -> void:
 			{
 				"id": "event:world-1:0:0",
 				"room": room,
-				"kind": "miniboss",
+				"kind": ContractVocabulary.MINIBOSS_EVENT_KIND,
 				"title": "A Name in the Dark",
 				"text": "x"
 			}
@@ -263,7 +268,7 @@ func test_the_bot_loops_skip_a_stored_shop() -> void:
 			{
 				"id": "event:world-1:0:0",
 				"room": room,
-				"kind": "shop",
+				"kind": RunUpgrades.SHOP_EVENT_KIND,
 				"title": "The Quiet Counter",
 				"text": "x"
 			}
@@ -282,7 +287,7 @@ func test_the_bot_loops_find_a_presented_miniboss() -> void:
 			{
 				"id": "event:world-1:0:1",
 				"room": room,
-				"kind": "miniboss",
+				"kind": ContractVocabulary.MINIBOSS_EVENT_KIND,
 				"title": "A Name in the Dark",
 				"text": "x"
 			}
