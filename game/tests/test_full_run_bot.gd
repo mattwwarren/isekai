@@ -361,3 +361,24 @@ func test_the_verb_log_line_marks_a_targetless_verb() -> void:
 
 	assert_str(FullRunPolicy.verb_log_line(7, event, vitals)).contains("target=none")
 	assert_str(FullRunPolicy.verb_log_line(7, event, vitals)).contains("body=0.0 body_pct=0.0")
+
+
+func test_presented_events_keeps_only_the_events_the_game_presents() -> void:
+	# #1176: a stored floor may name a retired kind, which has no trigger, so the bot must skip it.
+	var events := [
+		{"id": "event:1:0", "room": "room:1", "kind": "shop"},
+		{"id": "event:1:1", "room": "room:2", "kind": "firepit"},
+		{"id": "event:1:2", "room": "room:3", "kind": "social"},
+		{"id": "event:1:3", "room": "room:4", "kind": "miniboss"},
+	]
+	assert_array(FullRunPolicy.presented_events({"events": events})).is_equal([events[3]])
+	assert_array(FullRunPolicy.presented_events({})).is_empty()
+	(
+		assert_array(FullRunPolicy.presented_events({"events": [events[0], events[1], events[2]]}))
+		. is_empty()
+	)
+	for run_seed: int in [1, 2, 3]:
+		var generated := LocalFloorGenerator.build("world-1", 5, run_seed)
+		var presented := FullRunPolicy.presented_events(generated)
+		for event: Dictionary in generated.get("events", []):
+			assert_bool(presented.has(event)).is_equal(RunEventTrigger.is_presented(event))

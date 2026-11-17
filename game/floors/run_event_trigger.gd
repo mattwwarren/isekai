@@ -9,6 +9,13 @@ var event: Dictionary = {}
 var _consumed := false
 
 
+## Whether the game presents a floor document's event at all (#1176). Shop,
+## firepit and social rooms are retired: a stored floor may still name one, and
+## it gets no trigger, no card and no grant. #1041 decides their future.
+static func is_presented(event_doc: Dictionary) -> bool:
+	return String(event_doc.get("kind", "")) == ContractVocabulary.MINIBOSS_EVENT_KIND
+
+
 func configure(event_doc: Dictionary) -> void:
 	event = event_doc.duplicate(true)
 

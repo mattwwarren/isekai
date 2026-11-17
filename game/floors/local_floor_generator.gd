@@ -127,29 +127,11 @@ const BOSS_ARCHETYPES := [
 	"the-first-descender",
 	"the-kennel-master",
 ]
-const EVENT_KINDS := ["shop", "firepit", "social"]
+# #1176: shop, firepit and social rooms are retired. Their slots still draw
+# their room and kind, so the miniboss draws keep their stream, but nothing
+# else is emitted. Sizes the kind draw only.
+const RETIRED_EVENT_KINDS := ["shop", "firepit", "social"]
 const EVENT_COPY := {
-	"shop":
-	{
-		"title": "The Quiet Counter",
-		"text":
-		"A shuttered counter opens when you arrive. It accepts a little of what you have become.",
-	},
-	"firepit":
-	{
-		"title": "The Blue Fire",
-		"text":
-		"A fire burns without fuel. Rest here, and decide which part of you should grow next.",
-	},
-	"social":
-	{
-		"title": "The Listening Room",
-		"text":
-		(
-			"Someone has made a room for conversation. The way through may be a question "
-			+ "rather than a blow."
-		),
-	},
 	ContractVocabulary.MINIBOSS_EVENT_KIND:
 	{
 		"title": "A Name in the Dark",
@@ -355,24 +337,6 @@ static func build(world: String, floor: int, seed: int, spawn_attributes := fals
 				hostile[ContractFloorChecks.BLOW_TYPE_KEY] = BLOW_TYPE_BY_ARCHETYPE[hostile["archetype"]]
 		spawns.append(hostile)
 
-	for event in event_result:
-		if event["kind"] == "social":
-			(
-				spawns
-				. append(
-					{
-						"room": event["room"],
-						"actor_kind": "neutral",
-						"archetype": "firepit-guide",
-						"telegraph_tier": 0,
-						"count": 1,
-						"persona_id": null,
-						"hp_max": hp_max,
-						"strike_power": strike_power,
-					}
-				)
-			)
-
 	var doc := {
 		"id": "floor:%s:%d" % [world, floor],
 		"world": world,
@@ -413,7 +377,8 @@ static func build(world: String, floor: int, seed: int, spawn_attributes := fals
 static func _events(
 	world: String, floor: int, seed: int, rooms: Array, stairs_room: String
 ) -> Array:
-	if floor <= 0:
+	# A miniboss is a cadence beat, not a die roll: only the halfway floors hold any event (#1176).
+	if floor <= 0 or not is_miniboss_floor(floor):
 		return []
 	var rng := _rng(seed, floor, EVENT_SALT)
 	var candidates: Array = []
@@ -422,9 +387,8 @@ static func _events(
 			candidates.append(room["id"])
 	# A miniboss is a cadence beat, not a die roll: it can only land on the
 	# halfway floors D-CADENCE names.
-	var kinds := EVENT_KINDS.duplicate()
-	if is_miniboss_floor(floor):
-		kinds.append(ContractVocabulary.MINIBOSS_EVENT_KIND)
+	var kinds := RETIRED_EVENT_KINDS.duplicate()
+	kinds.append(ContractVocabulary.MINIBOSS_EVENT_KIND)
 	var wanted := mini(1 + floor / 8, 2)
 	var generated: Array = []
 	for index in wanted:
@@ -434,6 +398,8 @@ static func _events(
 		var room_id: String = candidates[room_index]
 		candidates.remove_at(room_index)
 		var kind: String = kinds[rng.randi_range(0, kinds.size() - 1)]
+		if kind != ContractVocabulary.MINIBOSS_EVENT_KIND:
+			continue
 		var copy: Dictionary = EVENT_COPY[kind]
 		var generated_event := {
 			"id": "event:%s:%d:%d" % [world, floor, index],

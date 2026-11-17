@@ -46,7 +46,8 @@ func test_generated_offline_floors_are_valid_and_scale_beyond_floor_two() -> voi
 	assert_int(deep["floor"]).is_equal(12)
 	assert_int(deep["rooms"].size()).is_greater(shallow["rooms"].size())
 	assert_int(deep["spawns"][0]["count"]).is_greater_equal(shallow["spawns"][0]["count"])
-	assert_bool(deep["events"].size() >= 1).is_true()
+	for event: Dictionary in deep["events"]:
+		assert_str(String(event["kind"])).is_equal(ContractVocabulary.MINIBOSS_EVENT_KIND)
 
 
 func test_a_credited_kill_restores_the_killer_to_full_hp_once() -> void:

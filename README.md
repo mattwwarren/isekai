@@ -190,10 +190,10 @@ from rotation zero. A headless `--server`, a `--bot=` run and the test suites
 never touch the default file.
 
 Generated floors keep a connected room graph, checkpoint, boss, and an
-escalating hostile roster. Deeper floors can also contain a shop, firepit,
-social room, or miniboss. Walk into an event room and choose with `1`–`3` (or
-click): event choices buy run upgrades with points and embers, while the `B`
-panel shows those upgrades alongside skills invented by the oracle. Defeating
+escalating hostile roster. Deeper floors can also contain a miniboss. Walk into
+its room after the fight and choose with `1`–`3` (or click): event choices buy
+run upgrades with points and embers, while the `B` panel shows those upgrades
+alongside skills invented by the oracle. Defeating
 hostiles and clearing floors also award XP; when the meter fills, each live
 player is awarded attribute points of their own (a level-up opens no menu).
 A skill offer is a separate moment: when the oracle reports that a player's skill
