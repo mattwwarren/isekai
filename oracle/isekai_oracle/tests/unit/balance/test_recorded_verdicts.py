@@ -61,12 +61,12 @@ NAMED_MOVES: frozenset[tuple[str, int]] = frozenset(
         ("sweep/B-2/rerun-1024", 1),
         ("sweep/B-2/rerun-1024", 2),
         # #1171 (D-EXHAUST): a landed enemy attack no longer adds exhaustion, so the
-        # baseline fight runs longer and these strike buffs swing it further.
-        # balance_accepted -> balance_dominant, measured deltas in brackets.
-        ("skill/02_with_lineage", 2),  # 0.213
-        ("invention/eed7c30ebd3e3b25", 1),  # 0.220
+        # baseline fight runs longer and these strike buffs swing it further. Re-pinned
+        # for #1181 under the slow ceiling 0.25: the slow rows whose n=300 delta is at or
+        # under 0.25 (skill/02 tier 2 0.213, eed7 tier 1 0.220, B-3 tier 1 0.217) are
+        # balance_accepted again, their frozen code, and left the set. The two named here
+        # stay balance_accepted -> balance_dominant, measured deltas in brackets.
         ("invention/eed7c30ebd3e3b25", 2),  # 0.257
-        ("sweep/B-3/capture", 1),  # 0.217
         ("sweep/B-3/capture", 2),  # 0.260
         # Dropped for #1171: ("invention/by_motif/dodge_burst", 1) was balance_accepted ->
         # balance_harmful under RFC 0015 A1 (delta -0.043); with the hits-taken channel
@@ -76,10 +76,12 @@ NAMED_MOVES: frozenset[tuple[str, int]] = frozenset(
 """``(id, tier)`` rows whose verdict code differs from the frozen golden, each named in the PR.
 
 The two-pool sim (RFC 0015 A1) moved the first group; removing the hits-taken
-exhaustion channel (#1171) moved the second and returned one RFC 0015 A1 move.
+exhaustion channel (#1171) moved the second and returned one RFC 0015 A1 move, and
+the slow ceiling of 0.25 (#1181) returned three of the second group's five to their
+frozen code. These are rerun at ``GOLDEN_N`` trials, not the grant gate's 1000.
 
 Measured from the finished implementation against the frozen golden. ``ENEMY_BASE_POWER``
-and the band are not retuned here; RFC 0015's E1 tuning ticket owns that.
+is not retuned here; RFC 0015's E1 tuning ticket owns that.
 """
 
 
