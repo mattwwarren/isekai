@@ -80,6 +80,13 @@ The current reports apply this distinction:
   reported as not measurable offline, with ceilings labelled upper bounds, and
   the recommendation applies a bar the report states and the operator may
   replace.
+- [balance bands after #1171 (#1181)](2026-11-17-balance-bands.md) re-judges
+  the 234 engine-valid rows of the five committed row files before #1171, at
+  HEAD with the old bands and with the new slow ceiling (0.25), and reports the
+  balanced-layer pass share (116, 132 and 132 of 234) with its per-class
+  counts. It records the floor-scan for the declined option B and the fusion
+  capture's lift before and after, and claims nothing about live play or about
+  implemented or reachable skills.
 - The typed-effects sweep (RFC 0012 A3, #693) ran as the E1 report's typed
   arm, with `ISEKAI_TYPED_EFFECTS=true` against the live model (1 typed skill
   in 50 calls). Its "Typed

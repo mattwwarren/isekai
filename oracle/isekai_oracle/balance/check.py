@@ -6,7 +6,8 @@ their random draws and the difference between them is the skill, not the noise.
 
 The band is per decay class rather than global: fast decay is the narrowest
 band, normal the middle, and slow -- the closest to permanent -- the widest.
-See ``BANDS`` for the ticket's literal thresholds.
+See ``BANDS`` for the ticket's literal thresholds, and
+``docs/evaluations/2026-11-17-balance-bands.md`` for why the slow ceiling is 0.25.
 
 Conditions (D-NET in ARCHITECTURE.md). A modeled
 ``when`` (``modeled.is_modeled``) is priced and gated by its *hold fraction*:
@@ -65,10 +66,12 @@ ACCEPTED = "balance_accepted"
 DOMINANT = "balance_dominant"
 HARMFUL = "balance_harmful"
 
+# The harmful floor is shared by every class and unchanged. The slow ceiling sits in an empty
+# gap of the measured lift distribution (docs/evaluations/2026-11-17-balance-bands.md).
 BANDS: dict[DecayClass, tuple[float, float]] = {
     DecayClass.FAST: (-0.02, 0.10),
     DecayClass.NORMAL: (-0.02, 0.15),
-    DecayClass.SLOW: (-0.02, 0.20),
+    DecayClass.SLOW: (-0.02, 0.25),
 }
 
 CHECK_SEED = 20260906
