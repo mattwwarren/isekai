@@ -50,13 +50,31 @@ func test_state_orders_away_then_wait_then_incoming_then_your_turn() -> void:
 	assert_int(TurnStatus.state_for(player, false, 0)).is_equal(TurnStatus.State.AWAY)
 
 
-func test_battle_line_carries_round_intent_and_target_and_the_optional_segments() -> void:
+## #1174: the bar clips the end of the line, so the target (also ringed on the field) goes
+## last and the player's own choices (infusion, hold) come before it.
+func test_battle_line_orders_round_intent_infusion_hold_then_target() -> void:
 	var intent := TurnStatus.INTENT_YOUR_TURN
 	assert_str(TurnStatus.battle_line(3, intent, "Husk", "", false)).is_equal(
 		"ROUND 3  •  YOUR TURN  •  choose an action  •  target: Husk"
 	)
 	assert_str(TurnStatus.battle_line(3, intent, "Husk", "heat", true)).is_equal(
-		"ROUND 3  •  YOUR TURN  •  choose an action  •  target: Husk  •  infusing: heat  •  holding"
+		"ROUND 3  •  YOUR TURN  •  choose an action  •  infusing: heat  •  holding  •  target: Husk"
+	)
+	assert_str(TurnStatus.battle_line(3, intent, "Husk", "heat", false)).is_equal(
+		"ROUND 3  •  YOUR TURN  •  choose an action  •  infusing: heat  •  target: Husk"
+	)
+	assert_str(TurnStatus.battle_line(3, intent, "Husk", "", true)).is_equal(
+		"ROUND 3  •  YOUR TURN  •  choose an action  •  holding  •  target: Husk"
+	)
+
+
+## With heat armed and hold on, the long name is the last thing on the line (the old order
+## ended in `holding`, so an unarmed, unheld case would prove nothing).
+func test_battle_line_ends_with_a_long_target_name_when_armed_and_holding() -> void:
+	var intent := TurnStatus.INTENT_YOUR_TURN
+	var target_name := "Warden of the Drowned Bell-Tower Stair"
+	assert_str(TurnStatus.battle_line(3, intent, target_name, "heat", true)).ends_with(
+		"target: " + target_name
 	)
 
 
