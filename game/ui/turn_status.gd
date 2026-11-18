@@ -4,7 +4,7 @@ extends RefCounted
 ## The one place a turn's status wording is built (RFC 0018 A3, R4). The battle
 ## bar and the touch status line read the same intent states, separator and
 ## round word, so a player who moves between desktop and touch reads one
-## vocabulary. The battle bar adds `ROUND n` and the target; the touch line adds
+## vocabulary. The battle bar adds `ROUND n` and, last, the target; the touch line adds
 ## neither, because phone width rules them out.
 ##
 ## `docs/glossary.md`'s "Status states" table holds these literals, and the
@@ -44,17 +44,18 @@ static func intent_text(state: int, pending: int) -> String:
 	return INTENT_WAIT
 
 
-## The battle bar's full line: round, intent, target, then the infusion and hold
-## segments when they apply. `armed` is the infusion's armed text ("" for none).
+## The battle bar's full line: round, intent, then the player's own choices (infusion, hold),
+## then the target last, because the bar clips the end of this line and the target is also
+## marked on the field by its ring (#1174). `armed` is the infusion's armed text ("" for none).
 static func battle_line(
 	round_index: int, intent: String, target_name: String, armed: String, holding: bool
 ) -> String:
-	var line := "%s%s%s%starget: %s" % [ROUND_PREFIX % round_index, SEP, intent, SEP, target_name]
+	var line := "%s%s%s" % [ROUND_PREFIX % round_index, SEP, intent]
 	if not armed.is_empty():
 		line += "%sinfusing: %s" % [SEP, armed]
 	if holding:
 		line += "%sholding" % SEP
-	return line
+	return line + "%starget: %s" % [SEP, target_name]
 
 
 ## The touch status line: the intent, then any feedback, then the fire preview.

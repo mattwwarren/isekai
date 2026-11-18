@@ -8,6 +8,8 @@ extends GdUnitTestSuite
 # The menu setup copies `test_turn_based_battle.gd`'s pattern; `_button_text` is a local copy
 # of that suite's private helper, kept here rather than promoted (see the plan, 1b).
 
+const LONG_TARGET := "Warden of the Drowned Bell-Tower Stair"
+
 var _arena: Arena
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -197,9 +199,6 @@ func test_four_hinted_buttons_fit_one_line() -> void:
 			BattleInfusionButtons.BUTTON_WIDTH_PX
 		)
 	StatusSupport.assert_infused_line(self, _menu)
-
-
-const LONG_TARGET := "Warden of the Drowned Bell-Tower Stair"
 
 
 ## Every bar button's x, keyed as `_buttons` is, plus `hold`: the Hold button is built inside
