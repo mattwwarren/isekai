@@ -13,6 +13,8 @@ extends GdUnitTestSuite
 ## marks), so these cases back-date those stamps rather than waiting them out.
 
 const TICK := 1.0 / 60.0
+## Where the host's fight sits once moved off the spawn point (the origin).
+const HOSTS_FIGHT_AT := Vector2(0.0, 3000.0)
 
 var _arena: Arena
 var _peer: LinkSupport.StubPeer
@@ -309,30 +311,87 @@ func test_a_rejoining_body_is_not_frozen_by_the_departed_bodys_pick() -> void:
 	TestSupport.owe_level_up(server, server_remote)
 	assert_bool(protocol._audit_context(server_remote)[RemoteStepAudit.CTX_FROZEN]).is_true()
 
-	server.despawn_player(peer_id)
-	await net.pump_until(
-		func() -> bool:
-			return (
-				server.actor_for_peer(peer_id) == null
-				and net.client_arena.actor_for_peer(peer_id) == null
-			)
-	)
-	server.floor_spawner.spawn_player(peer_id)
-	await net.pump_until(func() -> bool: return net.client_arena.actor_for_peer(peer_id) != null)
-	var rejoined := server.actor_for_peer(peer_id)
+	# The spawn is at the origin, beside the fixture's hostile (40 px away), so a
+	# rejoined body there is in the host's live fight and its jump is judged as a
+	# step and reverted (over_leash). Move the host and its hostile clear of the
+	# spawn, together in the same frame, so the host's fight stays live and the
+	# rejoined body is out of combat at both the spawn and the stale anchor. The
+	# 4000 px jump then takes _judge_walk's warp rebase in every ordering.
+	var server_host: PlayerActor = fight["server_host"]
+	server_host.global_position = HOSTS_FIGHT_AT
+	server.actor_for_id("enemy:at-0").global_position = HOSTS_FIGHT_AT + Vector2(40.0, 0.0)
+
+	var rejoined := await net.rejoin_player(peer_id) as PlayerActor
 	assert_bool(rejoined != null).is_true()
 	if rejoined == null:
 		net.teardown()
 		return
+	var spawn_at := rejoined.global_position
+	# Force the audit's first sight before the jump. The wait compares against
+	# spawn_at, so the departed body's stale anchor cannot satisfy it early.
+	await net.pump_until(
+		func() -> bool:
+			return net.anchor_of(rejoined).distance_to(spawn_at) < TestSupport.POSITION_EPSILON
+	)
+	assert_vector(net.anchor_of(rejoined)).is_equal_approx(spawn_at, NetLoopback.NEAR)
 	var away := Vector2(4000.0, 0.0)
 	net.client_arena.actor_for_peer(peer_id).position = away
-	await net.pump_until(func() -> bool: return rejoined.global_position.distance_to(away) < 1.0)
+	# The audit accepts the jump as a warp: the anchor moves to the new position.
+	await net.pump_until(
+		func() -> bool:
+			return net.anchor_of(rejoined).distance_to(away) < TestSupport.POSITION_EPSILON
+	)
+	assert_vector(net.anchor_of(rejoined)).is_equal_approx(away, NetLoopback.NEAR)
 	await TestSupport.advance_one_physics_frame(server)
 
 	assert_str(rejoined.actor_id).is_equal(actor_id)
 	assert_int(server.run_level_up.pending_for(actor_id)).is_equal(0)
 	assert_bool(protocol._audit_context(rejoined)[RemoteStepAudit.CTX_FROZEN]).is_false()
 	assert_bool(turns.can_player_act(rejoined)).is_true()
+	net.teardown()
+
+
+## Pin for the race in the rejoin case above: a rejoined body that spawns inside
+## a live hostile's reach is out of combat at its anchor only once the host's
+## fight moves away, so a jump from the spawn with a hostile beside it is judged
+## as a step and reverted (over_leash), never rebased as a warp. The anchor
+## must not move on the refusal, so this does not depend on packet timing.
+func test_a_jump_from_a_spawn_inside_a_hostiles_reach_is_reverted_not_warped() -> void:
+	var net := NetLoopback.new(get_tree())
+	var fight := await net.spawn_two_body_fight(false)
+	assert_bool(fight.is_empty()).override_failure_message("loopback never connected").is_false()
+	if fight.is_empty():
+		net.teardown()
+		return
+	var server := net.server_arena
+	var protocol := server.turn_controller._remote_player_protocol
+	var server_remote: PlayerActor = fight["server_remote"]
+	var peer_id := server_remote.owner_peer_id
+	TestSupport.owe_level_up(server, server_remote)
+	var rejoined := await net.rejoin_player(peer_id) as PlayerActor
+	assert_bool(rejoined != null).is_true()
+	if rejoined == null:
+		net.teardown()
+		return
+	var spawn_at := rejoined.global_position
+	# Force the audit's first sight of the body before the jump. The wait compares
+	# against spawn_at, so a stale anchor left by the departed body cannot satisfy it.
+	await net.pump_until(
+		func() -> bool:
+			return net.anchor_of(rejoined).distance_to(spawn_at) < TestSupport.POSITION_EPSILON
+	)
+	assert_vector(net.anchor_of(rejoined)).is_equal_approx(spawn_at, NetLoopback.NEAR)
+	var client_body := net.client_arena.actor_for_peer(peer_id)
+	client_body.position = Vector2(4000.0, 0.0)
+	# The client's copy snaps back to the spawn once _correct_remote_position lands.
+	await net.pump_until(
+		func() -> bool:
+			return client_body.global_position.distance_to(spawn_at) < TestSupport.POSITION_EPSILON
+	)
+	assert_vector(client_body.global_position).is_equal_approx(spawn_at, NetLoopback.NEAR)
+	await TestSupport.advance_one_physics_frame(server)
+	assert_vector(net.anchor_of(rejoined)).is_equal_approx(spawn_at, NetLoopback.NEAR)
+	assert_bool(protocol._audit_context(rejoined)[RemoteStepAudit.CTX_FROZEN]).is_false()
 	net.teardown()
 
 
