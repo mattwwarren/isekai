@@ -25,6 +25,16 @@ const CLEAR_GAP_PX := float(UITokens.SPACE_4)
 ## The grid's design height: its bottom margin and three rows of circles, so the third row stays
 ## on screen.
 const GRID_ROWS := 3
+## The status strip (#1184): its top inset below the safe area, its height, and its horizontal
+## text padding.
+const STATUS_TOP_PX := 18.0
+const STATUS_HEIGHT_PX := 34.0
+const STATUS_PAD_PX := 16.0
+## The gap kept between a control circle and the strip's edge, in both directions.
+const STATUS_DISC_GAP_PX := float(UITokens.SPACE_2)
+## The narrowest free span the strip will use; narrower, it keeps its natural rect.
+const STATUS_MIN_WIDTH_PX := 120.0
+const STATUS_ELLIPSIS := "…"
 
 
 ## The cluster scale for a viewport: 1.0 where the full-size grid fits right of the pool panel and
@@ -169,3 +179,109 @@ static func _grid_height() -> float:
 		+ TouchControls.BUTTON_RADIUS_PX * 2.0
 		+ float(GRID_ROWS - 1) * _step()
 	)
+
+
+# --- The touch status strip (#1184) -----------------------------------------------
+# The turn status line sits at the top of the touch screen. At 844x390 its natural rect (centred
+# on the viewport) runs under the pool panel and the stick pad, so the strip takes the widest
+# free span of the top band instead: the span between the panel's clear line and the right edge,
+# less every control disc that meets the band. Wide viewports keep the natural rect byte for byte.
+
+
+## The strip's rect for a line `text_width` wide, given the viewport, the safe insets and the
+## control discs (`{center, radius}` dictionaries). Pure, so a table test can drive it directly.
+static func status_rect_for(
+	viewport: Vector2, insets: Vector4, text_width: float, discs: Array[Dictionary]
+) -> Rect2:
+	var top := insets.y + STATUS_TOP_PX
+	var width := text_width + STATUS_PAD_PX * 2.0
+	var natural := Rect2(
+		Vector2(viewport.x * 0.5 - text_width * 0.5 - STATUS_PAD_PX, top),
+		Vector2(width, STATUS_HEIGHT_PX)
+	)
+	var left_limit := clear_x_for(viewport, insets)
+	var right_limit := viewport.x - insets.z - CLEAR_GAP_PX
+	if (
+		natural.position.x >= left_limit
+		and natural.end.x <= right_limit
+		and not _any_disc_meets_band(discs, top, top + STATUS_HEIGHT_PX)
+	):
+		return natural
+	var span := _widest_free_span(discs, top, top + STATUS_HEIGHT_PX, left_limit, right_limit)
+	if span.y - span.x < STATUS_MIN_WIDTH_PX:
+		return natural
+	var span_width := span.y - span.x
+	if width <= span_width:
+		return Rect2(
+			Vector2(span.x + (span_width - width) * 0.5, top), Vector2(width, STATUS_HEIGHT_PX)
+		)
+	return Rect2(Vector2(span.x, top), Vector2(span_width, STATUS_HEIGHT_PX))
+
+
+## The strip's rect for `controls`' live size, insets and discs. The social circles join the
+## discs while the social menu is open, since their row meets the band at 844x390.
+static func status_rect(controls: TouchControls, text_width: float, social_open := false) -> Rect2:
+	var discs: Array[Dictionary] = TouchCluster.discs(controls)
+	if social_open:
+		var radius := button_radius(controls)
+		for action: String in TouchControls.SOCIAL_ACTIONS:
+			discs.append({"center": controls.social_button_center(action), "radius": radius})
+	return status_rect_for(controls.size, controls.safe_insets(), text_width, discs)
+
+
+## `text` clipped with an ellipsis so it measures no wider than `avail`: the longest prefix that
+## fits, trailing spaces dropped before the ellipsis. `measure` maps a string to its width.
+static func status_text(text: String, avail: float, measure: Callable) -> String:
+	if float(measure.call(text)) <= avail:
+		return text
+	var lo := 0
+	var hi := text.length()
+	while lo < hi:
+		var mid := (lo + hi + 1) / 2
+		var candidate := text.left(mid).rstrip(" ") + STATUS_ELLIPSIS
+		if float(measure.call(candidate)) <= avail:
+			lo = mid
+		else:
+			hi = mid - 1
+	return text.left(lo).rstrip(" ") + STATUS_ELLIPSIS
+
+
+static func _any_disc_meets_band(
+	discs: Array[Dictionary], band_top: float, band_bottom: float
+) -> bool:
+	for disc: Dictionary in discs:
+		var grown := float(disc["radius"]) + STATUS_DISC_GAP_PX
+		var centre: Vector2 = disc["center"]
+		if absf(clampf(centre.y, band_top, band_bottom) - centre.y) < grown:
+			return true
+	return false
+
+
+## The widest x-span `[left, right]` of `[left_limit, right_limit]` that no grown disc blocks
+## within the band, leftmost on a tie. A zero span when every x is blocked.
+static func _widest_free_span(
+	discs: Array[Dictionary],
+	band_top: float,
+	band_bottom: float,
+	left_limit: float,
+	right_limit: float
+) -> Vector2:
+	var blocked: Array[Vector2] = []
+	for disc: Dictionary in discs:
+		var centre: Vector2 = disc["center"]
+		var grown := float(disc["radius"]) + STATUS_DISC_GAP_PX
+		var dy := clampf(centre.y, band_top, band_bottom) - centre.y
+		if absf(dy) >= grown:
+			continue
+		var half := sqrt(grown * grown - dy * dy)
+		blocked.append(Vector2(centre.x - half, centre.x + half))
+	blocked.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.x < b.x)
+	var best := Vector2.ZERO
+	var cursor := left_limit
+	for gap: Vector2 in blocked:
+		if gap.x > cursor and minf(gap.x, right_limit) - cursor > best.y - best.x:
+			best = Vector2(cursor, minf(gap.x, right_limit))
+		cursor = maxf(cursor, gap.y)
+	if right_limit - cursor > best.y - best.x:
+		best = Vector2(cursor, right_limit)
+	return best

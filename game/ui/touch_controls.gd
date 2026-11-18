@@ -930,10 +930,10 @@ func turn_status_text() -> String:
 func _draw_turn_status(font: Font) -> void:
 	var status := turn_status_text()
 	var text_size := font.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE)
-	var rect := Rect2(
-		Vector2(size.x * 0.5 - text_size.x * 0.5 - 16.0, _safe_insets.y + 18.0),
-		Vector2(text_size.x + 32.0, 34.0)
-	)
+	var rect := TouchLayout.status_rect(self, text_size.x, _social_menu_open)
+	var measure := func(line: String) -> float:
+		return font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE).x
+	status = TouchLayout.status_text(status, rect.size.x - TouchLayout.STATUS_PAD_PX * 2.0, measure)
 	draw_rect(rect, UITokens.GROUND_OVERLAY, true)
 	draw_rect(rect, BUTTON_RING_COLOR, false, 2.0)
 	_draw_label(font, rect.position + rect.size * 0.5, status)
