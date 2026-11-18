@@ -64,6 +64,25 @@ func join_player_pair() -> Array:
 	return [server_arena.actor_for_peer(peer_id), client_arena.actor_for_peer(peer_id)]
 
 
+## Despawns `peer_id`'s body on both copies, then respawns it on the server and
+## waits for the client copy to arrive. Returns the server's new body, or null
+## when the client copy never arrived. Shared by every case that rejoins a peer.
+func rejoin_player(peer_id: int) -> Actor:
+	server_arena.despawn_player(peer_id)
+	await pump_until(
+		func() -> bool:
+			return (
+				server_arena.actor_for_peer(peer_id) == null
+				and client_arena.actor_for_peer(peer_id) == null
+			)
+	)
+	server_arena.floor_spawner.spawn_player(peer_id)
+	await pump_until(func() -> bool: return client_arena.actor_for_peer(peer_id) != null)
+	if client_arena.actor_for_peer(peer_id) == null:
+		return null
+	return server_arena.actor_for_peer(peer_id)
+
+
 ## `join_player_pair`, failing `suite` when either copy never arrived. Promoted
 ## from `test_networking_momentum.gd`, whose private copy every networking suite
 ## that needs the pair would otherwise repeat.
