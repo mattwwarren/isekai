@@ -666,3 +666,18 @@ func test_the_strip_at_1152x648_in_a_fight_is_the_old_rect() -> void:
 
 func test_the_strip_at_2640x1080_in_a_fight_is_the_old_rect() -> void:
 	await _assert_strip_is_the_old_rect(WIDE)
+
+
+func test_a_disc_in_the_band_over_the_natural_rect_moves_the_strip_even_when_x_is_clear() -> void:
+	# At 1152x648 the natural rect (x 354.5..797.5) clears the panel and the right edge, so only
+	# the disc decides. A 40 px disc centred on it blocks [528, 624]; the strip moves right.
+	var blocker := {"center": Vector2(576.0, 35.0), "radius": 40.0}
+	var discs: Array[Dictionary] = [blocker]
+	var rect := TouchLayout.status_rect_for(DESKTOP, Vector4.ZERO, 411.0, discs)
+	assert_float(rect.position.x).is_equal(624.0 + (512.0 - 443.0) * 0.5)
+	(
+		assert_bool(
+			StatusSupport.circle_misses_rect(blocker["center"], float(blocker["radius"]), rect)
+		)
+		. is_true()
+	)
