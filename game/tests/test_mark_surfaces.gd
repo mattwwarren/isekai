@@ -328,6 +328,24 @@ func test_the_touch_mark_sits_inside_its_circle_and_above_the_word() -> void:
 	assert_float(rect.get_center().x).is_equal_approx(center.x, 0.01)
 
 
+## At a compact cluster scale (#1166) the mark shrinks with its circle, to the sigil's smallest
+## size and no further, and its far corner stays inside the scaled circle.
+func test_a_scaled_touch_mark_shrinks_to_the_smallest_size_and_stays_inside_its_circle() -> void:
+	var center := Vector2(300.0, 200.0)
+	var scale := 572.0 / 908.0
+	var rect := TouchVerbMarks.mark_rect(center, scale)
+	assert_vector(rect.size).is_equal(Vector2(16.0, 16.0))
+	assert_float(rect.get_center().x).is_equal_approx(center.x, 0.01)
+	assert_float(center.y - rect.end.y).is_equal_approx(TouchVerbMarks.LABEL_CLEARANCE_PX, 0.01)
+	var far := Vector2(rect.position.x, rect.position.y).distance_to(center)
+	assert_float(far).is_less(TouchControls.BUTTON_RADIUS_PX * scale)
+	assert_vector(TouchVerbMarks.mark_rect(center, 1.0).size).is_equal(Vector2(24.0, 24.0))
+	assert_vector(TouchVerbMarks.mark_rect(center, 0.9).size).is_equal(
+		Vector2(24.0 * 0.9, 24.0 * 0.9)
+	)
+	assert_vector(TouchVerbMarks.mark_rect(center, 0.5).size).is_equal(Vector2(16.0, 16.0))
+
+
 ## A control that draws one circle's label through `TouchVerbMarks.draw_button`, recording the
 ## words it was asked to put down, so the word is proven to survive the mark.
 class DrawProbe:

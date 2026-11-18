@@ -9,7 +9,8 @@ extends RefCounted
 const MARK_PX := 24
 ## How far above the circle's centre the mark's bottom edge sits. A label reaches about 15 px
 ## above the centre, so the mark clears it; its far corner is about 44 px from the centre, inside
-## the 60 px circle.
+## the 60 px circle. A compact cluster (#1166) shrinks the mark with its circle, to the sigil's
+## smallest size and no further; the label clearance stays fixed.
 const LABEL_CLEARANCE_PX := 18.0
 
 
@@ -28,8 +29,8 @@ static func mark_strokes(action: String, label: String) -> Array:
 
 
 ## The square the mark fills: centred on `center` horizontally, above the word.
-static func mark_rect(center: Vector2) -> Rect2:
-	var side := float(MARK_PX)
+static func mark_rect(center: Vector2, scale := 1.0) -> Rect2:
+	var side := _side(scale)
 	return Rect2(center + Vector2(-side * 0.5, -LABEL_CLEARANCE_PX - side), Vector2(side, side))
 
 
@@ -42,9 +43,19 @@ static func draw_button(
 	action: String,
 	label: String,
 	armed_type: String,
-	draw_line: Callable
+	draw_line: Callable,
+	scale := 1.0
 ) -> void:
 	VerbMark.paint(
-		canvas, mark_strokes(action, label), mark_rect(center).position, MARK_PX, UITokens.INK
+		canvas,
+		mark_strokes(action, label),
+		mark_rect(center, scale).position,
+		_side(scale),
+		UITokens.INK
 	)
 	TouchInfusion.draw_label(font, center, label, TouchInfusion.tag(armed_type, action), draw_line)
+
+
+## The mark's side at `scale`: `MARK_PX` full size, never below `VerbMark.SMALLEST_PX`.
+static func _side(scale: float) -> float:
+	return maxf(float(VerbMark.SMALLEST_PX), float(MARK_PX) * scale)

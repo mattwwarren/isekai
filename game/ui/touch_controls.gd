@@ -192,10 +192,7 @@ func _fit_viewport() -> void:
 
 
 func stick_center() -> Vector2:
-	return Vector2(
-		_safe_insets.x + STICK_EDGE_MARGIN_PX + STICK_RADIUS_PX,
-		size.y - _bottom_safe_margin() - STICK_EDGE_MARGIN_PX - STICK_RADIUS_PX
-	)
+	return TouchLayout.stick_center(size, _safe_insets, _bottom_safe_margin())
 
 
 func turn_move_center() -> Vector2:
@@ -206,7 +203,7 @@ func turn_move_button_center(action: String) -> Vector2:
 	var direction: Vector2 = TurnBasedCombat.TURN_MOVE_DIRECTIONS.get(action, Vector2.ZERO)
 	if direction.is_zero_approx():
 		return Vector2(-INF, -INF)
-	return turn_move_center() + direction * TURN_MOVE_BUTTON_OFFSET_PX
+	return turn_move_center() + direction * TouchLayout.dpad_offset(self)
 
 
 func turn_move_actions() -> Array[String]:
@@ -288,53 +285,33 @@ func visible_button_actions() -> Array[String]:
 	return button_actions()
 
 
-## The shared x-coordinate for the right-hand grid's columns.
-static func _grid_column_x(viewport_size: Vector2, insets: Vector4, column: int) -> float:
-	var step := BUTTON_RADIUS_PX * 2.0 + BUTTON_GAP_PX
-	return (
-		viewport_size.x
-		- insets.z
-		- BUTTON_EDGE_MARGIN_PX
-		- BUTTON_RADIUS_PX
-		- float(BUTTON_COLUMNS - 1 - column) * step
-	)
+## The shared x-coordinate for the right-hand grid's columns. Static for `TouchKeepLayout`, so it
+## takes the bottom margin the scale needs.
+static func _grid_column_x(
+	viewport_size: Vector2, insets: Vector4, column: int, bottom_margin := 0.0
+) -> float:
+	return TouchLayout.grid_column_x(viewport_size, insets, column, bottom_margin)
 
 
 func button_center(action: String) -> Vector2:
 	var index := visible_button_actions().find(action)
 	if index < 0:
 		return Vector2(-INF, -INF)
-	var column := index % BUTTON_COLUMNS
-	var row := index / BUTTON_COLUMNS
-	var step := BUTTON_RADIUS_PX * 2.0 + BUTTON_GAP_PX
-	return Vector2(
-		_grid_column_x(size, _safe_insets, column),
-		(
-			size.y
-			- _bottom_safe_margin()
-			- BUTTON_BOTTOM_MARGIN_PX
-			- BUTTON_RADIUS_PX
-			- float(row) * step
-		)
-	)
+	return TouchLayout.button_center(index, size, _safe_insets, _bottom_safe_margin())
 
 
 func social_button_center(action: String) -> Vector2:
 	var index := SOCIAL_ACTIONS.find(action)
 	if index < 0:
 		return Vector2(-INF, -INF)
-	var column := index % BUTTON_COLUMNS
-	var step := BUTTON_RADIUS_PX * 2.0 + BUTTON_GAP_PX
+	return _above_grid_center(index)
+
+
+## Item `index` of a row of circles laid out above the visible buttons.
+func _above_grid_center(index: int) -> Vector2:
 	var button_rows := ceili(float(visible_button_actions().size()) / float(BUTTON_COLUMNS))
-	return Vector2(
-		_grid_column_x(size, _safe_insets, column),
-		(
-			size.y
-			- _bottom_safe_margin()
-			- BUTTON_BOTTOM_MARGIN_PX
-			- BUTTON_RADIUS_PX
-			- float(button_rows + index / BUTTON_COLUMNS) * step
-		)
+	return TouchLayout.above_grid_center(
+		index, button_rows, size, _safe_insets, _bottom_safe_margin()
 	)
 
 
@@ -355,19 +332,7 @@ func downed_source_button_center(entry: Dictionary) -> Vector2:
 	var index := _downed_source_actions().find(entry)
 	if index < 0:
 		return Vector2(-INF, -INF)
-	var column := index % BUTTON_COLUMNS
-	var step := BUTTON_RADIUS_PX * 2.0 + BUTTON_GAP_PX
-	var button_rows := ceili(float(visible_button_actions().size()) / float(BUTTON_COLUMNS))
-	return Vector2(
-		_grid_column_x(size, _safe_insets, column),
-		(
-			size.y
-			- _bottom_safe_margin()
-			- BUTTON_BOTTOM_MARGIN_PX
-			- BUTTON_RADIUS_PX
-			- float(button_rows + index / BUTTON_COLUMNS) * step
-		)
-	)
+	return _above_grid_center(index)
 
 
 ## A downed body's keep row (RFC 0011 B1b): empty unless it is shown,
@@ -504,7 +469,7 @@ func _begin_touch(index: int, at: Vector2) -> void:
 	if (
 		not combat
 		and _stick_index == -1
-		and at.distance_to(stick_center()) <= STICK_RADIUS_PX + BUTTON_HIT_MARGIN_PX
+		and at.distance_to(stick_center()) <= TouchLayout.stick_radius(self) + BUTTON_HIT_MARGIN_PX
 	):
 		_stick_index = index
 		_update_stick(at)
@@ -567,25 +532,27 @@ func _select_latest_pointer() -> void:
 
 
 func _update_stick(at: Vector2) -> void:
+	var radius := TouchLayout.stick_radius(self)
+	var dead_zone := STICK_DEAD_ZONE_PX * TouchLayout.scale_of(self)
 	var offset := at - stick_center()
-	var distance := minf(offset.length(), STICK_RADIUS_PX)
+	var distance := minf(offset.length(), radius)
 	if distance > 0.0:
 		offset = offset.normalized() * distance
 	else:
 		offset = Vector2.ZERO
-	_stick_vector = offset / STICK_RADIUS_PX
+	_stick_vector = offset / radius
 	var direction := Vector2.ZERO if distance <= 0.0 else offset.normalized()
-	if distance >= STICK_DEAD_ZONE_PX:
+	if distance >= dead_zone:
 		_last_stick_direction = direction
 	var strength := 0.0
-	if distance >= STICK_DEAD_ZONE_PX:
-		strength = (distance - STICK_DEAD_ZONE_PX) / (STICK_RADIUS_PX - STICK_DEAD_ZONE_PX)
+	if distance >= dead_zone:
+		strength = (distance - dead_zone) / (radius - dead_zone)
 	var input_vector := direction * clampf(strength, 0.0, 1.0)
 	_set_axis_action("move_left", -input_vector.x)
 	_set_axis_action("move_right", input_vector.x)
 	_set_axis_action("move_up", -input_vector.y)
 	_set_axis_action("move_down", input_vector.y)
-	var sprint_strength := distance / STICK_RADIUS_PX
+	var sprint_strength := distance / radius
 	if sprint_strength >= STICK_SPRINT_THRESHOLD:
 		Input.action_press("sprint", sprint_strength)
 	else:
@@ -606,18 +573,17 @@ func _release_stick_actions() -> void:
 
 
 func _button_at(at: Vector2) -> String:
+	var reach := TouchLayout.button_radius(self) + BUTTON_HIT_MARGIN_PX
 	for action: String in visible_button_actions():
-		if at.distance_to(button_center(action)) <= BUTTON_RADIUS_PX + BUTTON_HIT_MARGIN_PX:
+		if at.distance_to(button_center(action)) <= reach:
 			return action
 	return ""
 
 
 func _turn_move_at(at: Vector2) -> String:
+	var reach := TouchLayout.dpad_button_radius(self) + BUTTON_HIT_MARGIN_PX
 	for action: String in TURN_MOVE_ACTIONS:
-		if (
-			at.distance_to(turn_move_button_center(action))
-			<= TURN_MOVE_BUTTON_RADIUS_PX + BUTTON_HIT_MARGIN_PX
-		):
+		if at.distance_to(turn_move_button_center(action)) <= reach:
 			return action
 	return ""
 
@@ -634,18 +600,17 @@ func _press_move_button(index: int, action: String) -> void:
 func _social_button_at(at: Vector2) -> String:
 	if not _social_menu_open:
 		return ""
+	var reach := TouchLayout.button_radius(self) + BUTTON_HIT_MARGIN_PX
 	for action: String in SOCIAL_ACTIONS:
-		if at.distance_to(social_button_center(action)) <= BUTTON_RADIUS_PX + BUTTON_HIT_MARGIN_PX:
+		if at.distance_to(social_button_center(action)) <= reach:
 			return action
 	return ""
 
 
 func _downed_source_button_at(at: Vector2) -> Dictionary:
+	var reach := TouchLayout.button_radius(self) + BUTTON_HIT_MARGIN_PX
 	for entry: Dictionary in _downed_source_actions():
-		if (
-			at.distance_to(downed_source_button_center(entry))
-			<= BUTTON_RADIUS_PX + BUTTON_HIT_MARGIN_PX
-		):
+		if at.distance_to(downed_source_button_center(entry)) <= reach:
 			return entry
 	return {}
 
@@ -899,15 +864,17 @@ func _draw() -> void:
 	var buttons_enabled := not combat or _can_choose_turn_action()
 	var downed := _is_downed()
 	var armed := TouchInfusion.armed(_infusion, player)
+	var radius := TouchLayout.button_radius(self)
+	var cluster := TouchLayout.scale_of(self)
 	for action: String in visible_button_actions():
 		var button := button_center(action)
 		var color := BUTTON_ACTIVE_COLOR if _button_is_active(action) else BUTTON_COLOR
 		if not buttons_enabled or (downed and not _downed_option_payable(action)):
 			color.a = 0.38
-		draw_circle(button, BUTTON_RADIUS_PX, color)
-		draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
+		draw_circle(button, radius, color)
+		draw_arc(button, radius, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 		TouchVerbMarks.draw_button(
-			self, font, button, action, String(BUTTON_LABELS[action]), armed, _draw_label
+			self, font, button, action, String(BUTTON_LABELS[action]), armed, _draw_label, cluster
 		)
 		TouchVerbCost.draw(self, font, button, player, action, combat, armed)
 	if _social_menu_open:
@@ -918,19 +885,17 @@ func _draw() -> void:
 			)
 			if not buttons_enabled:
 				color.a = 0.38
-			draw_circle(button, BUTTON_RADIUS_PX, color)
-			draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
+			draw_circle(button, radius, color)
+			draw_arc(button, radius, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 			TouchVerbMarks.draw_button(
-				self, font, button, action, action.capitalize(), armed, _draw_label
+				self, font, button, action, action.capitalize(), armed, _draw_label, cluster
 			)
 			TouchVerbCost.draw(self, font, button, player, action, combat, armed)
 	var chosen := _downed_source_entry()
 	for entry: Dictionary in _downed_source_actions():
 		var button := downed_source_button_center(entry)
-		draw_circle(
-			button, BUTTON_RADIUS_PX, BUTTON_ACTIVE_COLOR if entry == chosen else BUTTON_COLOR
-		)
-		draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
+		draw_circle(button, radius, BUTTON_ACTIVE_COLOR if entry == chosen else BUTTON_COLOR)
+		draw_arc(button, radius, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 		_draw_label(font, button, _downed_source_label(entry))
 	TouchKeepLayout.draw(self, font, downed_keep_actions(), _keep, _safe_insets, _draw_label)
 	TouchDownedResult.draw(self, font, player, _safe_insets, _keep)
@@ -938,11 +903,11 @@ func _draw() -> void:
 
 func _draw_turn_move_pad(font: Font) -> void:
 	var center := turn_move_center()
-	var pad_radius := TURN_MOVE_BUTTON_OFFSET_PX + TURN_MOVE_BUTTON_RADIUS_PX + 12.0
+	var radius := TouchLayout.dpad_button_radius(self)
 	var move_buttons_enabled := not _is_turn_based_combat() or _can_choose_turn_action()
-	draw_circle(center, pad_radius, UITokens.TOUCH_PAD)
-	draw_arc(center, pad_radius, 0.0, TAU, 48, STICK_RING_COLOR, 2.0)
-	draw_circle(center, 24.0, STICK_BASE_COLOR)
+	draw_circle(center, TouchLayout.pad_radius(self), UITokens.TOUCH_PAD)
+	draw_arc(center, TouchLayout.pad_radius(self), 0.0, TAU, 48, STICK_RING_COLOR, 2.0)
+	draw_circle(center, 24.0 * TouchLayout.scale_of(self), STICK_BASE_COLOR)
 	for action: String in TURN_MOVE_ACTIONS:
 		var button := turn_move_button_center(action)
 		var color := (
@@ -950,8 +915,8 @@ func _draw_turn_move_pad(font: Font) -> void:
 		)
 		if not move_buttons_enabled:
 			color.a = 0.38
-		draw_circle(button, TURN_MOVE_BUTTON_RADIUS_PX, color)
-		draw_arc(button, TURN_MOVE_BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
+		draw_circle(button, radius, color)
+		draw_arc(button, radius, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 		_draw_label(font, button, String(TURN_MOVE_LABELS[action]))
 
 

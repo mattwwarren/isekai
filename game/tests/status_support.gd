@@ -145,6 +145,33 @@ static func touch_rig(
 	return controls
 
 
+## Refreshes `player`'s strip, past the callout's time, and hands `panel`'s room to it, so the
+## rows (not the callout) are what is measured.
+static func quiet(player: PlayerActor, panel: PoolPanel) -> void:
+	panel.status_strip().refresh(player, 1000)
+	panel._apply_room()
+	panel.status_strip().refresh(player, 1000 + UITokens.CALLOUT_MS + 1)
+	panel._apply_room()
+
+
+## The touch rig at `viewport` with three granted skills (H3's row in the stack) and, for
+## `states == "six"`, six live states, settled and quiet. A coroutine: `await` it. `phone`
+## is `touch_rig`'s (the 84 px gesture guard).
+static func phone_rig(
+	suite: GdUnitTestSuite, player: PlayerActor, viewport: Vector2, phone := true, states := "six"
+) -> TouchControls:
+	LedgerSupport.grant_many(suite, player.actor_id, 3)
+	var panel := player.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
+	var controls := touch_rig(player, panel, viewport, phone)
+	quiet(player, panel)
+	if states == "six":
+		six_states(player)
+	quiet(player, panel)
+	await settle(suite)
+	quiet(player, panel)
+	return controls
+
+
 ### `control`'s rect in viewport pixels with every ancestor's scale applied. `get_global_rect()`
 ## ignores a parent's scale, and the pool panel is scaled (the idiom of `StatusStrip.entry_rect`).
 static func scaled_rect(control: Control) -> Rect2:
@@ -182,14 +209,13 @@ static func circle_misses_rect(centre: Vector2, radius: float, rect: Rect2) -> b
 ## touches a circle's edge (within `TANGENT_PX`) does not meet it: nothing is drawn over.
 static func discs_touching(controls: TouchControls, rect: Rect2) -> Array[String]:
 	var hits: Array[String] = []
-	var pad_radius := (
-		TouchControls.TURN_MOVE_BUTTON_OFFSET_PX + TouchControls.TURN_MOVE_BUTTON_RADIUS_PX + 12.0
-	)
-	if not circle_misses_rect(controls.stick_center(), pad_radius - TANGENT_PX, rect):
+	if not circle_misses_rect(
+		controls.stick_center(), TouchLayout.pad_radius(controls) - TANGENT_PX, rect
+	):
 		hits.append("pad")
 	for action: String in controls.visible_button_actions():
 		var centre := controls.button_center(action)
-		if not circle_misses_rect(centre, TouchControls.BUTTON_RADIUS_PX - TANGENT_PX, rect):
+		if not circle_misses_rect(centre, TouchLayout.button_radius(controls) - TANGENT_PX, rect):
 			hits.append(action)
 	return hits
 
