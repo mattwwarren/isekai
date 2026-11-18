@@ -62,13 +62,64 @@ temporary test that was deleted before the commit. The slot's width comes from
 the acceptance layout, which is the same layout for every state because the
 status width is never a layout input.
 
-## Captures owed
+## Capture
 
-No capture was rendered by this change. Per the capture rules the orchestrator
-renders it on a display-backed renderer, and none is linked here until it
-exists. The frame owed is the 1024x768 long-status frame: a real Arena with a
-local player and one hostile enemy named "Warden of the Drowned Bell-Tower
-Stair", heat held and armed, hold on, YOUR TURN, round 1, one settled frame. The
-expected status reads `... YOUR TURN • choose an action • infusing: heat •
-holding • target: Warden of the Dro…`, with Hold still at the same x as in the
-short-status bar.
+One renderer frame, rendered after the change. It is evidence for the
+operator's judgement, not a decision, and no `D-*` entry is touched.
+
+### How it was captured
+
+- **Revision.** `a7f8ab0f`, the PR head, from the `dev/1174` worktree.
+- **Renderer.** Godot 4.7.2, `--rendering-method gl_compatibility`, on a
+  display-backed `Xvfb :95 -screen 0 2048x1200x24`, with `--write-movie` at
+  `--fixed-fps 30` and an absolute output path. The window size came from a
+  temporary `game/override.cfg` (1024x768). The orchestrator session made the
+  capture.
+- **Scene.** A throwaway proof scene, not committed, deleted with the override
+  after the run. It built a real Arena with `TestSupport.make_arena` and
+  `make_combat_arena` (a local player and one hostile enemy) and began the
+  battle. It read the bar the player's own screens build
+  (`player.screens.battle_action_menu()`), not a second menu added beside it:
+  a first run with an extra `BattleActionMenu` drew that menu's ghost over the
+  real one and showed none of the armed state, so it was discarded.
+- **State.** Heat was granted as a held type, the enemy renamed "Warden of the
+  Drowned Bell-Tower Stair", heat armed and hold turned on through the bar's
+  `InfusionSelector`, as in `test_a_long_target_name_clips_the_target_and_keeps_infusing_and_holding_at_1024`.
+  The enemy's clock was pushed past the player's next decision and the beat
+  re-prepared, so no tell is due and the bar reads YOUR TURN, not INCOMING.
+  The run's log read back the bar's status text, status slot (605 px) and
+  button x values after 20 and 40 frames; the two reads agree. The scene is
+  static once set, so all 80 recorded frames are byte-identical; the kept
+  frame is frame 60 of 80 (`f00000060.png`).
+
+### What the frame shows
+
+The status reads, on screen:
+
+`ROUND 1 • YOUR TURN • choose an action • infusing: heat • holding • target: War…`
+
+The log's full text is `ROUND 1  •  YOUR TURN  •  choose an action  •
+infusing: heat  •  holding  •  target: Warden of the Drowned Bell-Tower Stair`.
+The ellipsis comes after "target: War", earlier than the "Dro" this doc's
+earlier draft guessed. "infusing: heat" and "holding" show whole and
+unclipped; the target is the part that clips. Hold shows its pressed look and
+the preview "HOLD: no skill fires, no skill mana".
+
+Against the #1169 long-status frame (`bar-long-status-1024x768.png`, taken
+before the fix):
+
+- **Hold.** Hold stays at x 32, and the Hold button's pixels are identical in
+  both frames.
+- **Other buttons.** Strike, Observe, Dodge, Block, Jump and Talk keep their
+  left edges (x 32, 184, 357, 518, 672, 826 by the log; the same edge columns
+  in both frames). Strike, Observe, Talk and the strike + heat button are
+  pixel-identical; Dodge and Block differ slightly in interior shading, not in
+  position, and I did not trace the cause.
+- **Bar.** 984 by 154 px in both, bottom 20 px above the viewport's.
+- **Not the same state.** The #1169 frame read INCOMING with heat, chill and
+  shock held (three infused buttons) and no armed type; this frame is YOUR
+  TURN with only heat held (one infused button). Only the first line's text
+  and the infused row differ because of that.
+- No overlap and no button off-screen.
+
+Frame: [status order at 1024x768](captures/2026-11-17-1174-battle-bar-status-order/bar-status-order-1024x768.png)
