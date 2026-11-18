@@ -49,20 +49,127 @@ func test_reset_clears_it_wholesale() -> void:
 	assert_float(component.current).is_equal_approx(0.0, 0.001)
 
 
-## RFC 0006 A2b: a landed strike credits the victim's exhaustion at the same
-## flat-per-percentage-of-hp_max rate as the oracle's `_credit_damage_exhaustion`.
-func test_damage_credits_exhaustion_by_the_tuned_percentage() -> void:
+## D-EXHAUST (#1171): damage taken adds no exhaustion, so the hits-taken channel
+## is gone in full, not zeroed: no tunable for it is left on the params.
+func test_the_params_carry_no_damage_channel() -> void:
 	var component: ExhaustionComponent = auto_free(TestSupport.make_exhaustion_component())
-	assert_float(component.exhaustion_params.gain_per_damage_pct).is_equal_approx(0.2, 0.0001)
-	component.credit_damage(50.0, 100.0)
-	assert_float(component.current).is_equal_approx(10.0, 0.0001)
+	assert_object(component.exhaustion_params.get("gain_per_damage_pct")).is_null()
+	assert_bool(component.has_method("credit_damage")).is_false()
 
 
-func test_damage_driven_exhaustion_clamps_at_the_ceiling() -> void:
+## The early cue sits below woozy (#1171). Game-only: the oracle has no twin.
+func test_the_early_cue_threshold_is_ten() -> void:
+	var params := ExhaustionParams.new()
+	assert_float(params.tiring_at).is_equal_approx(10.0, 0.0001)
+	assert_float(params.tiring_at).is_less(params.woozy_at)
+
+
+# --- Host log (#1171) -------------------------------------------------------
+
+
+func test_the_crossing_log_line_names_actor_checkpoint_direction_cause_and_values() -> void:
+	(
+		assert_str(
+			ExhaustionComponent.crossing_log_line(
+				"player:1", "woozy", "up", "red_failure", 19.0, 21.0
+			)
+		)
+		. is_equal(
+			(
+				"exhaustion: crossing actor=player:1 checkpoint=woozy direction=up"
+				+ " cause=red_failure from=19.0 to=21.0"
+			)
+		)
+	)
+
+
+func test_a_failed_red_roll_across_woozy_logs_one_up_line() -> void:
 	var component: ExhaustionComponent = auto_free(TestSupport.make_exhaustion_component())
-	for _hit in 20:
-		component.credit_damage(500.0, 100.0)
-	assert_float(component.current).is_equal_approx(100.0, 0.0001)
+	var lines := StatusSupport.exhaustion_log_into(component)
+	component.current = 19.0
+	component.credit_failure(2.0)
+	assert_array(lines).is_equal(
+		[ExhaustionComponent.crossing_log_line("", "woozy", "up", "red_failure", 19.0, 21.0)]
+	)
+
+
+func test_meditation_across_two_checkpoints_logs_two_down_lines() -> void:
+	var component: ExhaustionComponent = auto_free(TestSupport.make_exhaustion_component())
+	var lines := StatusSupport.exhaustion_log_into(component)
+	component.current = 45.0
+	component.clear_to_depth(30.0)
+	(
+		assert_array(lines)
+		. is_equal(
+			[
+				ExhaustionComponent.crossing_log_line(
+					"", "woozy", "down", "meditation", 45.0, 15.0
+				),
+				ExhaustionComponent.crossing_log_line(
+					"", "steeper_odds", "down", "meditation", 45.0, 15.0
+				),
+			]
+		)
+	)
+
+
+func test_death_logs_every_checkpoint_it_clears() -> void:
+	var component: ExhaustionComponent = auto_free(TestSupport.make_exhaustion_component())
+	var lines := StatusSupport.exhaustion_log_into(component)
+	component.current = 45.0
+	component.reset()
+	(
+		assert_array(lines)
+		. is_equal(
+			[
+				ExhaustionComponent.crossing_log_line("", "woozy", "down", "death", 45.0, 0.0),
+				ExhaustionComponent.crossing_log_line(
+					"", "steeper_odds", "down", "death", 45.0, 0.0
+				),
+			]
+		)
+	)
+
+
+## `_ready` resets at 0, and a move inside a band or a clamped credit at the
+## ceiling crosses nothing, so none of them logs.
+func test_a_move_that_crosses_no_checkpoint_logs_nothing() -> void:
+	var component: ExhaustionComponent = auto_free(TestSupport.make_exhaustion_component())
+	var lines := StatusSupport.exhaustion_log_into(component)
+	component.reset()
+	component.current = 22.0
+	component.credit_failure(2.0)
+	component.current = ExhaustionComponent.MAX_EXHAUSTION
+	component.credit_failure(2.0)
+	assert_array(lines).is_empty()
+
+
+func test_a_component_on_a_player_logs_that_players_actor_id() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:7"))
+	add_child(player)
+	var component := player.exhaustion_component
+	var lines := StatusSupport.exhaustion_log_into(component)
+	component.current = 19.0
+	component.credit_failure(2.0)
+	assert_int(lines.size()).is_equal(1)
+	assert_str(lines[0]).contains("actor=player:7 checkpoint=woozy")
+
+
+## Landing exactly on a checkpoint counts as reached, the same `>=` the strip uses.
+func test_crossings_are_half_open_toward_the_checkpoint() -> void:
+	var component: ExhaustionComponent = auto_free(TestSupport.make_exhaustion_component())
+	component.current = 20.0
+	assert_array(component.crossings(18.0)).is_equal([{"checkpoint": "woozy", "direction": "up"}])
+	assert_array(component.crossings(20.0)).is_empty()
+	component.current = 19.9
+	assert_array(component.crossings(20.0)).is_equal([{"checkpoint": "woozy", "direction": "down"}])
+	assert_array(component.crossings(18.0)).is_empty()
+	component.current = 85.0
+	assert_int(component.crossings(0.0).size()).is_equal(4)
+	component.current = 40.0
+	assert_array(component.crossings(39.0)).is_equal(
+		[{"checkpoint": "steeper_odds", "direction": "up"}]
+	)
 
 
 ## D-CALM/D-MEDITATE's shallower clear: meditation.gd reads this instead of

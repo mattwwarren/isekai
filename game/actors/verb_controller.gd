@@ -475,8 +475,8 @@ func _roll_the_red(verb: String, effective: VerbSpec, ctx: Dictionary) -> bool:
 		if post[RedRoll.BODILY_HARM]:
 			# The *accumulated* deficit, read off the pool — not this verb's own
 			# cost, which was never spent. Self-inflicted, so the killer is self.
-			# Deliberately does not call `credit_damage` (RFC 0006 A2b) — this is
-			# self-harm, not a landed strike, mirroring `fight._resolve_red_failure`.
+			# Self-harm; a hit taken never adds exhaustion (D-EXHAUST), mirroring
+			# `fight._resolve_red_failure`.
 			# If it kills, the attempted `verb` is the killing blow's (RFC 0013 B2).
 			_actor.take_damage(maxf(0.0, -pool.current), _actor.actor_id, verb)
 	ctx["red"] = record

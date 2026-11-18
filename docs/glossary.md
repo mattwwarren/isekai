@@ -339,7 +339,9 @@ No abbreviations on any screen.
 
 The `exhaustion` leaf shows no number (D-NUMERIC, RFC 0018), so it reads through
 the Words table below. An exhaustion stage is named only by its checkpoint, on the
-status strip (see "The status strip" below), and never with a number.
+status strip (see "The status strip" below), and never with a number. Below the
+first checkpoint the strip shows an early cue, Tiring. Exhaustion rises only on a
+failed red roll (D-EXHAUST); a hit taken adds none.
 
 ### Comparisons
 
@@ -432,7 +434,12 @@ Every literal lives in this table and in one code table, `ui/status_readout.gd`
 row for row. In the Begins and Effect columns `%s` is a verb or an attribute name
 and `%d%%` is the streak's discount, both filled in when the line is shown. An
 exhaustion checkpoint shows its name and nothing else: no stage number and no
-percent (D-NUMERIC). A streak reads `Streak, <verb> ×<n>`, the plain repeat
+percent (D-NUMERIC). Below woozy, the early cue Tiring shows instead, and woozy
+replaces it. Each exhaustion entry names its cause, a failed red roll, and says
+how to recover: a checkpoint's effect line reads its effect, then the cause, then
+the recovery, and Tiring's reads the cause and the recovery alone. An exhaustion
+callout fires only when exhaustion rises, never when meditation or death lowers
+it, so falling back from woozy into Tiring shows the entry with no callout. A streak reads `Streak, <verb> ×<n>`, the plain repeat
 count. The regeneration names are the words the Names table above already fixes.
 
 | Key | Say | Begins | Effect |
@@ -441,10 +448,11 @@ count. The regeneration names are the words the Names table above already fixes.
 | `backlash:panel_shuffle` | Scrambled panel | Backlash: scrambled panel | Backlash: the verbs on your panel are shuffled. |
 | `backlash:verb_substitute` | Wrong verb | Backlash: wrong verb | Backlash: %s comes out as %s. |
 | `backlash:aim_drift` | Wide aim | Backlash: wide aim | Backlash: your aim drifts off target. |
-| `bodily_harm` | Bodily harm | Exhaustion: bodily harm | Exhausted: a failed red roll can hurt you. |
-| `dark_energy` | Dark energy | Exhaustion: dark energy | Exhausted: a red verb can backfire. |
-| `steeper_odds` | Steeper odds | Exhaustion: steeper odds | Exhausted: red rolls are harder to pass. |
-| `woozy` | Woozy | Exhaustion: woozy | Exhausted: cooldowns can run longer. |
+| `bodily_harm` | Bodily harm | Bodily harm: failed red roll | A failed red roll can hurt you. Failed red rolls tire you. Meditate to recover. |
+| `dark_energy` | Dark energy | Dark energy: failed red roll | A red verb can backfire. Failed red rolls tire you. Meditate to recover. |
+| `steeper_odds` | Steeper odds | Steeper odds: failed red roll | Red rolls are harder to pass. Failed red rolls tire you. Meditate to recover. |
+| `woozy` | Woozy | Woozy: failed red roll | Your next action recovers slower. Failed red rolls tire you. Meditate to recover. |
+| `tiring` | Tiring | Tiring: failed red roll | Failed red rolls tire you. Meditate to recover. |
 | `rider:heat` | Heat | Heat: %s lowered | A heat blow lowered your %s. |
 | `rider:chill` | Chill | Chill: %s lowered | A chill blow lowered your %s. |
 | `rider:shock` | Shock | Shock: slowed | A shock blow slowed you. |

@@ -146,7 +146,11 @@ func test_death_has_resolved_once_a_landed_call_out_stands_the_body_back_up() ->
 	assert_bool(driver._death_has_resolved()).is_true()
 
 
-func test_kill_player_credits_the_targets_exhaustion() -> void:
+## D-EXHAUST (#1171): the scripted kill goes through `take_damage` alone, and
+## damage taken adds no exhaustion. The blow really empties the HP bar, so the
+## zero is not vacuous. (With no arena here the body is emptied but not marked
+## downed, so the HP bar is the evidence, not `_kill_player`'s return.)
+func test_kill_player_adds_no_exhaustion() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player())
 	add_child(player)
 	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
@@ -156,7 +160,9 @@ func test_kill_player_credits_the_targets_exhaustion() -> void:
 
 	driver._kill_player()
 
-	assert_float(player.exhaustion_component.current).is_greater(0.0)
+	assert_float(player.hp).is_equal(0.0)
+	assert_float(player.hp).is_less(player.hp_max)
+	assert_float(player.exhaustion_component.current).is_equal(0.0)
 
 
 ## #352: the scripted-play hook targets a payer by the same entries the panel

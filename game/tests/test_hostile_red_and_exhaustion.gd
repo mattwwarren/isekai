@@ -84,22 +84,19 @@ func test_a_hostile_s_failed_roll_credits_its_own_exhaustion() -> void:
 	)
 
 
-## RFC 0006 A2b, symmetric-actor coverage: a hostile's landed strike credits its
-## target's exhaustion the same way a player's does.
-func test_a_hostile_s_landed_strike_credits_its_target_s_exhaustion_too() -> void:
+## D-EXHAUST (#1171), symmetric-actor coverage: a hostile's landed strike takes
+## its target's HP and, as a player's does, adds no exhaustion to it.
+func test_a_hostile_s_landed_strike_adds_no_exhaustion_to_its_target() -> void:
 	_enemy.body_component.current = 5.0
-	var power: float = _enemy.verb_controller.verb_params.strike.power
-	var hp_max: float = _player.hp_max
-	var params := _player.exhaustion_component.exhaustion_params
 	var event: Dictionary = _enemy.verb_controller.resolve(
 		"strike", {"target": _player, "shape": "swing"}
 	)
 	assert_str(event["outcome"]).is_equal("success")
-	var expected: float = params.gain_per_damage_pct * (power / hp_max * 100.0)
+	assert_float(_player.hp).is_less(_player.hp_max)
 	(
 		assert_float(_player.exhaustion_component.current)
-		. override_failure_message("a hostile's landed strike must credit the target it hit")
-		. is_equal_approx(expected, 0.01)
+		. override_failure_message("a hostile's landed strike must not tire the target it hit")
+		. is_equal_approx(0.0, 0.0001)
 	)
 
 

@@ -119,16 +119,10 @@ hardening -- a D-SPLIT parity requirement.
 
 EXHAUSTION_MAX = 100.0
 EXHAUSTION_GAIN_PER_RED_FAILURE = 2.0
-"""Gradual by design (D-EXHAUST: "continuous... no clean steps") -- 50 failures to fully exhaust."""
+"""Gradual by design (D-EXHAUST: "continuous... no clean steps") -- 50 failures to fully exhaust.
 
-EXHAUSTION_GAIN_PER_DAMAGE_PCT = 0.2
-"""Damage taken raises exhaustion alongside a failed red (D-EXHAUST, RFC 0006 A2).
-
-Per percentage point of `resource.hp.max` a landed attack takes, on the same flat-gain
-shape as EXHAUSTION_GAIN_PER_RED_FAILURE rather than vitals.py's difficulty-weighted
-credit -- this is a per-round additive state update, not a proficiency curve. A
-tune-at-hardening placeholder like its siblings; the game side now mirrors this via
-`ExhaustionComponent.credit_damage` (RFC 0006 A2b, #286).
+Exhaustion rises on failed red rolls only (D-EXHAUST, #1171): damage taken adds none, in
+the sim and in the game alike.
 """
 
 ONSET_RAMP = 20.0
@@ -582,11 +576,6 @@ def _deficit_pct(value: float, ceiling: float) -> float:
     return _pct_of_pool(max(0.0, -value), ceiling)
 
 
-def _credit_damage_exhaustion(state: RoundState, damage: float, hp_max: float) -> RoundState:
-    gain = EXHAUSTION_GAIN_PER_DAMAGE_PCT * _pct_of_pool(damage, hp_max)
-    return replace(state, exhaustion=min(EXHAUSTION_MAX, state.exhaustion + gain))
-
-
 def _woozy_arena(arena: stats.Arena) -> stats.Arena:
     """The same worsened cooldown/window this round's woozy onset applies to strike and dodge."""
     overridden = dict(arena.stats)
@@ -717,8 +706,7 @@ def _apply_attack(
         return state
     if verb is Verb.DODGE and roll() < dodge_avoid_chance(arena.stats[stats.DODGE_WINDOW_MS], arena.telegraph_ms):
         return state
-    damaged = replace(state, player_hp=state.player_hp - arena.enemy_power)
-    return _credit_damage_exhaustion(damaged, arena.enemy_power, arena.stats[stats.HP_MAX])
+    return replace(state, player_hp=state.player_hp - arena.enemy_power)
 
 
 def _outcome(state: RoundState) -> FightOutcome | None:

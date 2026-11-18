@@ -9,8 +9,11 @@ const PlainSweep = preload("res://tests/test_plain_words.gd")
 const SECTION := "## The status strip"
 const NAMES_HEADER := ["Key", "Say", "Begins", "Effect"]
 const BEGIN_MAX_CHARS := 30
-const DETAIL_MAX_CHARS := 64
-const EXHAUSTION_KEYS := ["woozy", "steeper_odds", "dark_energy", "bodily_harm"]
+## #1171: the woozy detail (effect, cause, recovery) is 81 characters, so the pin moved off 64.
+const DETAIL_MAX_CHARS := 84
+const EXHAUSTION_KEYS := ["tiring", "woozy", "steeper_odds", "dark_energy", "bodily_harm"]
+## The cause and the recovery every exhaustion detail ends with (#1171).
+const CAUSE_AND_RECOVERY := "Failed red rolls tire you. Meditate to recover."
 
 var _arena: Arena
 var _player: PlayerActor
@@ -82,8 +85,10 @@ func test_no_state_gives_no_entry() -> void:
 
 func test_each_exhaustion_checkpoint_is_its_own_entry_deepest_first() -> void:
 	var component := _player.exhaustion_component
-	component.current = 19.0
+	component.current = 9.0
 	assert_array(_keys()).is_empty()
+	component.current = 19.0
+	assert_array(_keys()).is_equal(["tiring"])
 	component.current = 20.0
 	assert_array(_keys()).is_equal(["woozy"])
 	component.current = 40.0
@@ -94,6 +99,15 @@ func test_each_exhaustion_checkpoint_is_its_own_entry_deepest_first() -> void:
 	assert_array(_keys()).is_equal(["bodily_harm", "dark_energy", "steeper_odds", "woozy"])
 	component.current = 0.0
 	assert_array(_keys()).is_empty()
+
+
+## #1171: the early cue shows at its threshold and not below it, and gives way to woozy.
+func test_the_early_cue_shows_from_its_threshold_up_to_woozy() -> void:
+	var cases := [[0.0, []], [9.9, []], [10.0, ["tiring"]], [19.9, ["tiring"]], [20.0, ["woozy"]]]
+	cases.append([0.0, []])
+	for row: Array in cases:
+		_player.exhaustion_component.current = float(row[0])
+		assert_array(_keys()).override_failure_message(str(row[0])).is_equal(row[1])
 
 
 func test_heat_and_chill_riders_come_and_go() -> void:
@@ -511,6 +525,47 @@ func test_a_count_down_is_no_callout_and_a_chain_or_regen_begin_is_one() -> void
 	assert_array(StatusReadout.callouts([], chain)).is_equal(
 		[StatusReadout.NAMES["chain"]["begin"] % "strike"]
 	)
+
+
+## R2 (#1171): a callout fires only on an upward move. Meditating from woozy back to
+## tiring (25 to 15) updates the entry silently; a later rise still calls out.
+func test_a_fall_back_into_tiring_is_silent_and_a_rise_still_calls_out() -> void:
+	var component := _player.exhaustion_component
+	component.current = 25.0
+	var at25 := StatusReadout.entries(_player, _view())
+	component.current = 15.0
+	var at15 := StatusReadout.entries(_player, _view())
+	component.current = 85.0
+	var at85 := StatusReadout.entries(_player, _view())
+	assert_array(_ids(at25)).is_equal(["woozy"])
+	assert_array(_ids(at15)).is_equal(["tiring"])
+	assert_array(StatusReadout.callouts(_ids(at25), at15)).is_empty()
+	assert_array(StatusReadout.callouts(_ids(at15), at25)).is_equal(["Woozy: failed red roll"])
+	assert_array(StatusReadout.callouts(_ids(at85), at15)).is_empty()
+	assert_array(StatusReadout.callouts([], at15)).is_equal(["Tiring: failed red roll"])
+
+
+# --- Exhaustion names its cause (#1171) ----------------------------------------
+
+
+func test_every_exhaustion_begin_names_the_failed_red_roll() -> void:
+	for key: String in EXHAUSTION_KEYS:
+		var names: Dictionary = StatusReadout.NAMES[key]
+		assert_str(names["begin"]).is_equal("%s: failed red roll" % names["name"])
+
+
+## A checkpoint detail reads effect, then cause, then recovery; Tiring's is the
+## cause and the recovery alone.
+func test_every_exhaustion_detail_ends_with_the_cause_and_the_recovery() -> void:
+	for key: String in EXHAUSTION_KEYS:
+		var detail := str(StatusReadout.NAMES[key]["detail"])
+		assert_str(detail).override_failure_message(detail).ends_with(CAUSE_AND_RECOVERY)
+		var effect := detail.trim_suffix(CAUSE_AND_RECOVERY).strip_edges()
+		if key == StatusReadout.TIRING_KEY:
+			assert_str(effect).is_empty()
+		else:
+			assert_str(effect).override_failure_message(key).is_not_empty()
+			assert_str(effect).ends_with(".")
 
 
 # --- Plain words and width ----------------------------------------------------

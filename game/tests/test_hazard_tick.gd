@@ -137,20 +137,23 @@ func test_resistance_scales_the_hit_by_one_minus_the_resist() -> void:
 		)
 
 
-func test_exhaustion_is_credited_with_the_damage_after_resistance() -> void:
+## D-EXHAUST (#1171): a hazard tick takes HP, after resistance, from a hostile and
+## the player alike, and adds no exhaustion to either. Each hit is asserted first.
+func test_a_hazard_tick_adds_no_exhaustion_to_a_hostile_or_the_player() -> void:
 	var enemy := _hostile_at("enemy:tired", CELL)
 	enemy.resist = {"heat": 0.5}
-	enemy.exhaustion_component.current = 0.0
+	_player.hp_max = TestSupport.ROOMY_CEILING
+	_player.hp = TestSupport.ROOMY_CEILING
+	_player.global_position = TestSupport.cell_center(CELL + Vector2i.DOWN)
 	_heat_at(CELL, INTENSITY)
-
+	_heat_at(CELL + Vector2i.DOWN, INTENSITY)
 	HazardTick.after_beat(_arena)
-
-	var params := enemy.exhaustion_component.exhaustion_params
-	var expected := RedRoll.damage_exhaustion_gain(
-		_expected(INTENSITY, {"heat": 0.5}), enemy.hp_max, params.gain_per_damage_pct
-	)
-	assert_float(expected).is_greater(0.0)
-	assert_float(enemy.exhaustion_component.current).is_equal_approx(expected, EPSILON)
+	var taken := enemy.hp_max - enemy.hp
+	assert_float(taken).is_greater(0.0)
+	assert_float(taken).is_equal_approx(_expected(INTENSITY, {"heat": 0.5}), EPSILON)
+	assert_float(enemy.exhaustion_component.current).is_equal_approx(0.0, EPSILON)
+	assert_float(TestSupport.ROOMY_CEILING - _player.hp).is_greater(0.0)
+	assert_float(_player.exhaustion_component.current).is_equal_approx(0.0, EPSILON)
 
 
 # --- Beat and cell rules -----------------------------------------------------

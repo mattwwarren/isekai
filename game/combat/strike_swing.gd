@@ -35,8 +35,8 @@ extends RefCounted
 ## times the block column if the target is blocking, times `2 * gap(str, con)`
 ## (D-OPPOSE), times `1 - resist` if typed.
 ##
-## No rounding: `deal` hands the float to `take_damage` and `credit_damage` as it
-## is, and exhaustion is credited with the damage actually dealt, after resistance.
+## No rounding: `deal` hands the float to `take_damage` as it is. Damage taken
+## adds no exhaustion (D-EXHAUST): only a failed red roll does.
 ## The same three factors, times nothing else, are the strength of the rider a
 ## typed blow leaves on its target (`BlowRider`, RFC 0014 B1).
 static func resolve(
@@ -103,7 +103,7 @@ static func opposition_multiplier_in(table: Dictionary, attacker: Actor, target:
 
 ## The one door HP damage goes through once it is decided, for a landed strike and
 ## for a hazard tick (`HazardTick`, RFC 0012 B10) alike: the target takes it,
-## attributed to `killer_id`, and its exhaustion is credited with the same figure
+## attributed to `killer_id`. Damage taken does not move exhaustion
 ## (D-EXHAUST). Resistance is the caller's, already folded into `damage`, so this
 ## has no typed branch. Returns `damage`.
 ##
@@ -113,7 +113,7 @@ static func opposition_multiplier_in(table: Dictionary, attacker: Actor, target:
 ##
 ## `rider_strength` is the blow's final multiplier, worked out by `resolve` and
 ## never recomputed here. Above 0.0 it attaches `blow_type`'s rider to a target
-## still standing, after the damage and the exhaustion credit (a dead hostile or a
+## still standing, after the damage (a dead hostile or a
 ## downed player gets nothing). The default 0.0 attaches nothing; `resolve` and
 ## `HazardTick._tick` pass the blow's or tick's strength. The attach is the
 ## authority's: `request_verb` refuses a non-authority, and
@@ -127,7 +127,6 @@ static func deal(
 	rider_strength := 0.0
 ) -> float:
 	target.take_damage(damage, killer_id, blow_verb, blow_type)
-	target.exhaustion_component.credit_damage(damage, target.hp_max)
 	if rider_strength > 0.0 and target.hp > 0.0:
 		BlowRider.attach(target, blow_type, rider_strength)
 	return damage

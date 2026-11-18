@@ -21,6 +21,15 @@ const TALL_WIDE := Vector2(2640.0, 1600.0)
 const TANGENT_PX := 0.5
 
 
+## Points `component`'s host-log sink (#1171) at a fresh array and returns it, so a suite
+## reads back what the real mutators logged. Here rather than in `TestSupport`, beside
+## `make_exhaustion_component`, only because that file sits at gdlint's `max-file-lines`.
+static func exhaustion_log_into(component: ExhaustionComponent) -> Array[String]:
+	var lines: Array[String] = []
+	component.log_sink = func(line: String) -> void: lines.append(line)
+	return lines
+
+
 ## Three frames: container layout and the panel's per-frame room are deferred, so a case
 ## that measures a rect settles first.
 static func settle(suite: Node) -> void:

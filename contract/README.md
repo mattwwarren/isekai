@@ -2170,10 +2170,9 @@ game validator each write out by hand), and it never appears in `ctx`.
   `enemy_resist`). A typed effect on `verb.persuade.power` or any other target
   stays schema-valid and engine-inert. The wider design, social damage on the
   gap curve and a will resistance axis, is #744's.
-- No damage rounding exists to reuse: `Actor.take_damage` and
-  `ExhaustionComponent.credit_damage` take the float as it is, so a typed
-  strike's damage stays an unrounded float, and exhaustion is credited with
-  the damage after resistance.
+- No damage rounding exists to reuse: `Actor.take_damage` takes the float as
+  it is, so a typed strike's damage stays an unrounded float. Damage taken
+  adds no exhaustion (D-EXHAUST).
 
 Composition order on the strike path: i-frames, then height, then parry, each a
 `fail` before any damage or resistance is read; then, on a blow that lands, the
@@ -2575,7 +2574,7 @@ authority, a peer and the suites share):
 Hazards (`HazardTick`): once per turn-consuming decision (`Arena.on_turn_consumed`,
 after the run clock advances), every targetable body standing on a heat, chill
 or shock cell takes `HAZARD_BASE_DAMAGE * gap(intensity, NEUTRAL) * (1 - resist)`
-HP, with no rounding, and its exhaustion is credited with the same figure.
+HP, with no rounding; damage taken adds no exhaustion (D-EXHAUST).
 `HAZARD_BASE_DAMAGE` is 10.0, a tuning proposal. The floor's `resilience` is not
 an input (it already bounded a shaped cell when it was written), and i-frames,
 height, parry and block do not apply. A body with a non-empty `persona_id` is

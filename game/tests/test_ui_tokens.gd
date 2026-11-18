@@ -344,7 +344,7 @@ func scanned_glyphs() -> Dictionary:
 ## RFC 0018 H2 (#1085): the status strip fits a phone HUD at scale 1.0. Its rows
 ## are compact on purpose (a disclosure, not an action), and the height token is at
 ## least the worst state built from the other tokens: four rows, "+N more" and one
-## two-line callout or detail, each behind a `SPACE_1` gap. The compact tokens keep
+## three-line callout or detail (#1171), each behind a `SPACE_1` gap. The compact tokens keep
 ## their own relations.
 func test_status_strip_tokens_fit_a_phone_hud() -> void:
 	assert_int(UITokens.STATUS_MAX_ENTRIES).is_less_equal(4)
@@ -352,8 +352,8 @@ func test_status_strip_tokens_fit_a_phone_hud() -> void:
 	assert_float(UITokens.STATUS_ROW_HEIGHT).is_less(UITokens.BUTTON_HEIGHT_TOUCH)
 	var line := UITokens.STATUS_CAPTION_LINE_PX
 	var rows := UITokens.STATUS_MAX_ENTRIES
-	# The in-strip worst: a lead gap, four rows and gaps, "+N more", and ONE of a two-line callout
-	# or detail (they are mutually exclusive, and the list is an overlay, not in the strip).
+	# The in-strip worst: a lead gap, four rows and gaps, "+N more", and ONE of a three-line
+	# callout or detail (they are mutually exclusive, and the list is an overlay, not in the strip).
 	var budget := (
 		UITokens.SPACE_1
 		+ rows * UITokens.STATUS_ROW_HEIGHT
@@ -361,7 +361,7 @@ func test_status_strip_tokens_fit_a_phone_hud() -> void:
 		+ (UITokens.SPACE_1 + line)
 		+ (UITokens.SPACE_1 + UITokens.STATUS_DETAIL_LINES * line)
 	)
-	assert_float(budget).is_equal_approx(192.0, 0.001)
+	assert_float(budget).is_equal_approx(208.0, 0.001)
 	assert_float(UITokens.STATUS_STRIP_MAX_HEIGHT).is_greater_equal(budget)
 	assert_float(UITokens.STATUS_CAPTION_LINE_PX).is_less(UITokens.STATUS_COMPACT_ROW_HEIGHT)
 	assert_float(UITokens.STATUS_COMPACT_ROW_HEIGHT).is_less(UITokens.STATUS_ROW_HEIGHT)
