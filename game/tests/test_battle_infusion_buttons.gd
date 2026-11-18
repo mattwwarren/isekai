@@ -197,3 +197,98 @@ func test_four_hinted_buttons_fit_one_line() -> void:
 			BattleInfusionButtons.BUTTON_WIDTH_PX
 		)
 	StatusSupport.assert_infused_line(self, _menu)
+
+
+const LONG_TARGET := "Warden of the Drowned Bell-Tower Stair"
+
+
+## Every bar button's x, keyed as `_buttons` is, plus `hold`: the Hold button is built inside
+## the hold row, which keeps it private, so it is read by its node name.
+func _button_xs() -> Dictionary:
+	var xs: Dictionary = {}
+	for key: String in _menu._buttons.keys():
+		xs[key] = (_menu._buttons[key] as Button).global_position.x
+	xs["hold"] = (_menu._hold_flow.get_node("Hold") as Button).global_position.x
+	return xs
+
+
+## The width of `text` up to and including `through`, in the label's own font, set against the
+## label's slot. Mirrors `BattleActionMenu._text_width` without calling the private method.
+func _label_font_width(label: Label, text: String) -> float:
+	var font := label.get_theme_font("font")
+	var size := label.get_theme_font_size("font_size")
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+
+
+func _prefix_through(text: String, through: String) -> String:
+	return text.substr(0, text.find(through) + through.length())
+
+
+func _prefix_fits(label: Label, text: String, through: String) -> bool:
+	return _label_font_width(label, _prefix_through(text, through)) <= label.size.x
+
+
+## The fixture's enemy is in range, so `begin_battle` leaves one tell pending and the bar reads
+## INCOMING. Pushing its clock past the player's next decision and re-preparing the beat leaves
+## no tell due: the YOUR TURN state the acceptance case is written for.
+func _no_tell_due() -> void:
+	_enemy.next_at = 100000
+	_arena.turn_controller._prepare_attacks(_player)
+
+
+func _arm_heat_and_hold(target_name: String) -> void:
+	TestSupport.grant_to(_player, [TestSupport.make_shape_effect()], "skill:heat")
+	TestSupport.set_pools(_player, 150.0, 100.0)
+	_enemy.persona_name = target_name
+	_menu._selector.cycle(["heat"])
+	_menu._selector.toggle_hold()
+
+
+## #1174 acceptance: at 1024x768 the target is the part that clips, so `infusing: heat` and
+## `holding` stay readable. This is the one fit assertion; a stood-down run measured nothing.
+func test_a_long_target_name_clips_the_target_and_keeps_infusing_and_holding_at_1024() -> void:
+	_menu._fit_to(Vector2(1024.0, 768.0))
+	_arm_heat_and_hold(LONG_TARGET)
+	_no_tell_due()
+	# A minimum size read in the call that sets it is stale in 4.7.2 (`test_card_serif.gd`).
+	await get_tree().process_frame
+	_show()
+	var label: Label = _menu._status
+	if _label_font_width(label, "W") <= 0.0:
+		push_warning("text server cannot measure; the fit case stood down, nothing was measured")
+		return
+	var text := label.text
+	assert_str(text).starts_with("ROUND 1  •  YOUR TURN")
+	assert_str(text).contains("infusing: heat")
+	assert_str(text).contains("holding")
+	assert_bool(_prefix_fits(label, text, "holding")).is_true()
+	assert_float(_label_font_width(label, text)).is_greater(label.size.x)
+	assert_str(text).ends_with("target: " + LONG_TARGET)
+
+
+## #1174 guard: arming, holding and a long name move no button (the status width is never a
+## layout input). Heat is held in the baseline too, so the infused row is in both layouts.
+func test_no_button_moves_when_the_status_is_long_and_state_is_armed() -> void:
+	_menu._fit_to(Vector2(1024.0, 768.0))
+	TestSupport.grant_to(_player, [TestSupport.make_shape_effect()], "skill:heat")
+	TestSupport.set_pools(_player, 150.0, 100.0)
+	_no_tell_due()
+	_show()
+	# `_place` sets the rows' rects now, but each container sorts its children on a deferred
+	# queue_sort, so read the x values a frame later or both reads could be stale.
+	await get_tree().process_frame
+	var baseline := _button_xs()
+	assert_int(baseline.values().size()).is_greater(1)
+	var distinct: Dictionary = {}
+	for x: float in baseline.values():
+		distinct[x] = true
+	assert_int(distinct.size()).is_greater(1)
+	_enemy.persona_name = LONG_TARGET
+	_menu._selector.cycle(["heat"])
+	_menu._selector.toggle_hold()
+	_show()
+	await get_tree().process_frame
+	var armed := _button_xs()
+	assert_array(armed.keys()).contains_exactly_in_any_order(baseline.keys())
+	for key: String in baseline.keys():
+		assert_float(armed[key]).is_equal_approx(baseline[key], 0.01)
