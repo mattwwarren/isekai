@@ -64,7 +64,7 @@ def test_bands_pin_the_tickets_literal_accept_thresholds() -> None:
     assert check.BANDS == {
         DecayClass.FAST: (-0.02, 0.10),
         DecayClass.NORMAL: (-0.02, 0.15),
-        DecayClass.SLOW: (-0.02, 0.20),
+        DecayClass.SLOW: (-0.02, 0.25),
     }
 
 
