@@ -88,6 +88,40 @@ func test_the_preview_is_hidden_on_a_remote_guest_and_shown_on_the_server() -> v
 	assert_bool(FirePreview.available(server_actor)).is_true()
 
 
+## #1172 (D-SELF): the reason reads only the local player's own body. The listen-server host
+## holds every body, so `not is_replica` alone would let it read a guest's held skills.
+func test_the_reason_is_read_only_for_the_hosts_own_body() -> void:
+	var joined := await _join()
+	var server_actor: Actor = joined[0]
+	var client_actor: Actor = joined[1]
+	(
+		assert_bool(
+			EffectSupport.grant_costed(
+				server_actor, "skill:guest", [EffectSupport.range_effect(1.0)]
+			)
+		)
+		. is_true()
+	)
+	var host := _net.server_arena.floor_spawner.spawn_player(1) as PlayerActor
+	(
+		assert_bool(
+			EffectSupport.grant_costed(host, "skill:host", [EffectSupport.range_effect(1.0)])
+		)
+		. is_true()
+	)
+	var boss: Actor = auto_free(Actor.new())
+	boss.actor_id = FloorSpawner.BOSS_ACTOR_ID
+
+	assert_array(FirePreview.why(client_actor)).is_empty()
+	assert_bool(FirePreview.available(server_actor)).is_true()
+	assert_array(FirePreview.why(server_actor)).is_empty()
+	assert_array(FirePreview.why(boss)).is_empty()
+	var rows := FirePreview.why(host)
+	assert_int(rows.size()).is_equal(1)
+	assert_str(rows[0]["id"]).is_equal("skill:host")
+	assert_str(rows[0]["reason"]).is_equal(FirePreview.NOT_YET)
+
+
 func test_a_guest_hold_toggle_still_flips_the_selector() -> void:
 	var joined := await _join()
 	var client_actor: Actor = joined[1]

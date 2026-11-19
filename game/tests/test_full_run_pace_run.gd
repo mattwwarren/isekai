@@ -33,8 +33,12 @@ func after_test() -> void:
 ## One complete bot run on a fresh arena. `seed_doc`, when not empty, is seeded
 ## into the body's ledger before the bot starts (a synthetic doc, never a file).
 ## Returns `{result, enemy_turns, player_id}`; the arena and bot are freed before
-## returning, so two runs in one case cannot share a listener.
-func _run(ledger_path: String = "", seed_doc: Dictionary = {}) -> Dictionary:
+## returning, so two runs in one case cannot share a listener. `armed_ids`, when an Array, is
+## the body's armed hand, set after the ledger is seeded (#1172); null leaves it with no hand.
+## `lines` is the preview line (`line_with_why`) the body would read at each PLAYER phase.
+func _run(
+	ledger_path: String = "", seed_doc: Dictionary = {}, armed_ids: Variant = null
+) -> Dictionary:
 	EventSink.clear()
 	SkillLedger.clear()
 	var arena: Arena = TestSupport.make_arena()
@@ -49,10 +53,17 @@ func _run(ledger_path: String = "", seed_doc: Dictionary = {}) -> Dictionary:
 	player.global_position = arena.floor_state.entry_room_center()
 
 	var enemy_turns := [0]
+	var lines: Array = []
 	arena.turn_controller.phase_changed.connect(
 		func(phase: TurnBasedCombat.Phase, _turn: int) -> void:
 			if phase == TurnBasedCombat.Phase.ENEMY:
 				enemy_turns[0] += 1
+			elif phase == TurnBasedCombat.Phase.PLAYER:
+				lines.append(
+					FirePreview.line_with_why(
+						FirePreview.read(player), false, FirePreview.why(player, false)
+					)
+				)
 	)
 
 	# The player's own turn-action events, counted here independently of the bot's
@@ -68,6 +79,8 @@ func _run(ledger_path: String = "", seed_doc: Dictionary = {}) -> Dictionary:
 
 	if not seed_doc.is_empty():
 		assert_str(FullRunLedger.seed_from_doc(player.actor_id, seed_doc)).is_empty()
+	if armed_ids is Array:
+		arena.run_state.armed_hands[player.actor_id] = armed_ids
 
 	var bot := FullRunBot.new()
 	bot.actor = player
@@ -89,12 +102,43 @@ func _run(ledger_path: String = "", seed_doc: Dictionary = {}) -> Dictionary:
 		"presses_seen": presses_seen[0],
 		"player_id": player.actor_id,
 		"turn_index": arena.turn_controller.turn_index,
+		"lines": lines,
 	}
 	remove_child(bot)
 	bot.free()
 	remove_child(arena)
 	arena.free()
 	return out
+
+
+## The seeded strike skill of #1025: a mined `strike` frequency trigger of count 1, so any
+## strike completes it.
+func _striker_doc() -> Dictionary:
+	var striker := (
+		TestSupport
+		. make_motif(
+			{
+				"id": "mined:pace_striker",
+				"kind": "frequency",
+				"pattern": {"verb": "strike", "count": 1, "span_turns": 1},
+			}
+		)
+	)
+	var skill := TestSupport.make_effect_skill(
+		[EffectSupport.strike_effect("heat", 1.25)],
+		{"id": "skill:pace", "trigger": "mined:pace_striker", "costs": {}, "proficiency": 100.0}
+	)
+	return LedgerSupport.ledger_doc([skill], [striker], {"skill:pace": 100.0})
+
+
+## `ends[].not_fired[skill_id][reason]` summed over every floor and fight.
+func _not_fired_total(report: Dictionary, skill_id: String, reason: String) -> int:
+	var total := 0
+	for key: String in report:
+		for end: Dictionary in report[key]["ends"]:
+			var by_reason: Dictionary = (end["not_fired"] as Dictionary).get(skill_id, {})
+			total += int(by_reason.get(reason, 0))
+	return total
 
 
 func _sum(report: Dictionary, field: String) -> int:
@@ -146,6 +190,9 @@ func test_the_pace_report_is_byte_stable_across_two_runs_with_the_ledger() -> vo
 
 	assert_str(str(first["result"]["status"])).is_equal("passed")
 	assert_int(_sum(first["result"]["pace"], "fights")).is_greater_equal(1)
+	for key: String in first["result"]["pace"]:
+		for end: Dictionary in first["result"]["pace"][key]["ends"]:
+			assert_bool(end.has("not_fired")).is_true()
 	assert_str(JSON.stringify(first["result"]["pace"])).is_equal(
 		JSON.stringify(second["result"]["pace"])
 	)
@@ -175,21 +222,7 @@ func test_every_fight_boundary_matches_the_battles_own_turn_count() -> void:
 
 
 func test_a_seeded_strike_skill_fires_on_presses_and_the_unseeded_run_does_not() -> void:
-	var striker := (
-		TestSupport
-		. make_motif(
-			{
-				"id": "mined:pace_striker",
-				"kind": "frequency",
-				"pattern": {"verb": "strike", "count": 1, "span_turns": 1},
-			}
-		)
-	)
-	var skill := TestSupport.make_effect_skill(
-		[EffectSupport.strike_effect("heat", 1.25)],
-		{"id": "skill:pace", "trigger": "mined:pace_striker", "costs": {}, "proficiency": 100.0}
-	)
-	var doc := LedgerSupport.ledger_doc([skill], [striker], {"skill:pace": 100.0})
+	var doc := _striker_doc()
 
 	var baseline: Dictionary = await _run()
 	var seeded: Dictionary = await _run("", doc)
@@ -200,6 +233,32 @@ func test_a_seeded_strike_skill_fires_on_presses_and_the_unseeded_run_does_not()
 	for key: String in seeded_pace:
 		if int(seeded_pace[key]["presses"]) > 0:
 			assert_float(float(seeded_pace[key]["fires_per_press"])).is_greater(0.0)
+
+
+## #1172, end to end in turn-based play (D-TURN, no wall clock, D-WALL): a seeded skill in the
+## armed hand fires on the bot's presses and is never reported not armed; the same skill held
+## unarmed never fires, the pace says `not_armed` for it on each press, and the preview line
+## the body reads says so.
+func test_an_armed_seeded_skill_fires_in_turn_based_play_and_unarmed_it_does_not() -> void:
+	var doc := _striker_doc()
+
+	var armed: Dictionary = await _run("", doc, ["skill:pace"])
+	var unarmed: Dictionary = await _run("", doc, [])
+
+	var armed_pace: Dictionary = armed["result"]["pace"]
+	assert_int(_sum(armed_pace, "skills_fired")).is_greater(0)
+	assert_int(_not_fired_total(armed_pace, "skill:pace", "not_armed")).is_equal(0)
+	var unarmed_pace: Dictionary = unarmed["result"]["pace"]
+	assert_int(_sum(unarmed_pace, "skills_fired")).is_equal(0)
+	var not_armed := _not_fired_total(unarmed_pace, "skill:pace", "not_armed")
+	assert_int(not_armed).is_greater(0)
+	assert_int(not_armed).is_less_equal(_sum(unarmed_pace, "presses"))
+	var said_so := false
+	for line: String in unarmed["lines"]:
+		said_so = said_so or line.contains("not armed")
+	assert_bool(said_so).is_true()
+	for line: String in armed["lines"]:
+		assert_str(line).not_contains("not armed")
 
 
 ## The bot counts a press only for a `TURN_ACTIONS` verb (the engine's own test
