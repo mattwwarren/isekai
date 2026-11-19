@@ -18,7 +18,9 @@ extends RefCounted
 ## in flight is not spliced into its own trigger's window, because at the point
 ## effects must apply the game has not decided that verb's outcome yet, and
 ## several shipped motifs gate on `outcome`. A pattern that completes on this
-## resolution therefore fires on the next qualifying one.
+## resolution therefore fires on the next qualifying one. `FirePreview.why` (#1172)
+## reads that history through `trigger_matches`, `trigger_matched_before_newest` and
+## `completing_verb`, three read-only views that never write the sink.
 ##
 ## A4: only `verb.<verb>.*` targets are folded into the spec. Since RFC 0012 B6
 ## an `attr.*` effect, and a `resource.hp.max`, `resource.will.max` or
@@ -86,6 +88,8 @@ const TIMED_MODIFIERS_KEY := "timed_modifiers"
 ## default `FeedbackParams.pool_cap`: a fire past it in one sync gap would have
 ## its floating line recycled by the label pool anyway.
 const FIRE_RING_SIZE := 8
+## The outcomes `completing_verb` tries for each verb (`contract/schema/common.json`).
+const PROBE_OUTCOMES := ["success", "fail", "partial"]
 
 
 ## Whether `actor_id` is a body whose granted skills change the game: the boss,
@@ -348,6 +352,80 @@ static func _trigger_matches(actor: Actor, skill: Dictionary) -> bool:
 	return not MotifMatcher.evaluate(motif, window).is_empty()
 
 
+## Whether `skill`'s trigger matches `actor`'s history now: the matcher half of
+## `select_fired`, for `FirePreview.why`. Read-only.
+static func trigger_matches(actor: Actor, skill: Dictionary) -> bool:
+	return _trigger_matches(actor, skill)
+
+
+## Whether `skill`'s trigger already matched before `actor`'s newest own event, so a skill
+## that matches now matched on the move before it too (a steady fire), not on this move
+## (fires next turn). False when the actor has no events or the motif is unknown. Works on
+## a copy of the ring without that event; never writes the sink.
+static func trigger_matched_before_newest(actor: Actor, skill: Dictionary) -> bool:
+	var motif := MotifCatalog.document_for(str(skill.get("trigger", "")))
+	if motif.is_empty():
+		return false
+	var events: Array = EventSink.events()
+	var newest := -1
+	for index in range(events.size() - 1, -1, -1):
+		var event: Dictionary = events[index]
+		if str(event.get(ContractVocabulary.EVENT_ACTOR_FIELD, "")) == actor.actor_id:
+			newest = index
+			break
+	if newest < 0:
+		return false
+	var before: Array = events.duplicate()
+	before.remove_at(newest)
+	var window := _window_in(before, actor.actor_id, MotifMatcher.window_turns(motif))
+	return not MotifMatcher.evaluate(motif, window).is_empty()
+
+
+## The one verb whose next press would complete `skill`'s trigger, or "" when none does,
+## when more than one does, or when the matcher cannot tell. One step deep: for each verb
+## and outcome it appends one hypothetical own event to a copy of the ring and asks
+## `MotifMatcher.evaluate`. The hypothetical carries the actor's own next turn stamp (its
+## turns taken, never below its newest stamped one, D-WALL) and its newest event's target,
+## and an empty ctx, so a context trigger (which reads ctx) names nothing. Never writes the
+## sink.
+static func completing_verb(actor: Actor, skill: Dictionary) -> String:
+	var motif := MotifCatalog.document_for(str(skill.get("trigger", "")))
+	if motif.is_empty():
+		return ""
+	var events: Array = EventSink.events()
+	var turn := maxi(actor.turns_taken, 0)
+	var target: Variant = null
+	var seen_newest := false
+	for index in range(events.size() - 1, -1, -1):
+		var event: Dictionary = events[index]
+		if str(event.get(ContractVocabulary.EVENT_ACTOR_FIELD, "")) != actor.actor_id:
+			continue
+		if not seen_newest:
+			seen_newest = true
+			target = event.get(ContractVocabulary.EVENT_TARGET_FIELD)
+		if MotifMatcher._has_turn(event):
+			turn = maxi(turn, MotifMatcher._turn(event))
+	var window_turns := MotifMatcher.window_turns(motif)
+	var found: Array[String] = []
+	var probe: Array = events.duplicate()
+	probe.append({})
+	for verb: String in VerbParams.VERB_IDS:
+		for outcome: String in PROBE_OUTCOMES:
+			probe[-1] = ({
+				ContractVocabulary.EVENT_ACTOR_FIELD: actor.actor_id,
+				ContractVocabulary.EVENT_ACTOR_TURN_FIELD: turn,
+				ContractVocabulary.EVENT_VERB_FIELD: verb,
+				ContractVocabulary.EVENT_OUTCOME_FIELD: outcome,
+				ContractVocabulary.EVENT_TARGET_FIELD: target,
+				ContractVocabulary.EVENT_OBSERVERS_FIELD: [],
+				ContractVocabulary.EVENT_CTX_FIELD: {},
+			})
+			var window := _window_in(probe, actor.actor_id, window_turns)
+			if not MotifMatcher.evaluate(motif, window).is_empty() and verb not in found:
+				found.append(verb)
+	return found[0] if found.size() == 1 else ""
+
+
 ## This actor's submitted events within `window_turns` of its own turns,
 ## oldest first — the shape `MotifMatcher` expects, and the port of
 ## `motifs/window.py::trim_to_turns` for one body (D-PREDICT). The window is
@@ -363,7 +441,12 @@ static func _trigger_matches(actor: Actor, skill: Dictionary) -> bool:
 ## position that nothing older can be placed behind. The newest event is always
 ## kept, so a context motif's zero-turn window still holds it.
 static func _window_for(actor_id: String, window_turns: int) -> Array:
-	var events: Array = EventSink.events()
+	return _window_in(EventSink.events(), actor_id, window_turns)
+
+
+## `_window_for` over any event array, so a read-only probe can trim a copy of the ring
+## (`completing_verb`, `trigger_matched_before_newest`) by the same turn-counted rule.
+static func _window_in(events: Array, actor_id: String, window_turns: int) -> Array:
 	var window: Array = []
 	var anchor := -1
 	for event: Dictionary in events:
