@@ -156,7 +156,6 @@ func _on_phase_changed(phase: TurnBasedCombat.Phase, turn_number: int) -> void:
 	if phase == TurnBasedCombat.Phase.PLAYER:
 		if turn_number == 1:
 			begin_fight(int(_floor_provider.call()))
-		if _open and _player != null:
-			_snapshot = FirePreview.why(_player, false)
+		_snapshot = FirePreview.why(_player, false)
 	elif phase == TurnBasedCombat.Phase.ENEMY:
 		note_turn()

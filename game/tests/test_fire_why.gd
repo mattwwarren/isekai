@@ -195,6 +195,18 @@ func test_the_verb_probe_names_dodge_after_two_dodges() -> void:
 	)
 
 
+## The hypothetical next move carries the body's own next turn (D-WALL): after a long idle
+## stretch of turns, a dodge would land outside `dodge_burst`'s span, so no verb completes it.
+func test_the_probe_stamps_the_hypothetical_move_with_the_bodys_own_turns() -> void:
+	_grant(A)
+	_dodges(2)
+	assert_str(_row(FirePreview.why(_player, true), A)["verb"]).is_equal("dodge")
+
+	_player.turns_taken += 10
+
+	assert_str(_row(FirePreview.why(_player, true), A)["verb"]).is_empty()
+
+
 func test_a_count_one_mined_frequency_names_its_verb_with_no_history() -> void:
 	_register_striker()
 	_grant(A, STRIKE_MOTIF)
