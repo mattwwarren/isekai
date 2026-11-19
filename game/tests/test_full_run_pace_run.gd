@@ -36,8 +36,10 @@ func after_test() -> void:
 ## returning, so two runs in one case cannot share a listener. `armed_ids`, when an Array, is
 ## the body's armed hand, set after the ledger is seeded (#1172); null leaves it with no hand.
 ## `lines` is the preview line (`line_with_why`) the body would read at each PLAYER phase.
+## `durable` gives the body a roomy hp ceiling: a bot with no firing skill is otherwise downed
+## and dies on the held-skill keep-or-lose panel, which the bot never answers, so it would stall.
 func _run(
-	ledger_path: String = "", seed_doc: Dictionary = {}, armed_ids: Variant = null
+	ledger_path: String = "", seed_doc: Dictionary = {}, armed_ids: Variant = null, durable := false
 ) -> Dictionary:
 	EventSink.clear()
 	SkillLedger.clear()
@@ -81,6 +83,9 @@ func _run(
 		assert_str(FullRunLedger.seed_from_doc(player.actor_id, seed_doc)).is_empty()
 	if armed_ids is Array:
 		arena.run_state.armed_hands[player.actor_id] = armed_ids
+	if durable:
+		player.hp_max = TestSupport.ROOMY_CEILING
+		player.hp = TestSupport.ROOMY_CEILING
 
 	var bot := FullRunBot.new()
 	bot.actor = player
@@ -242,8 +247,8 @@ func test_a_seeded_strike_skill_fires_on_presses_and_the_unseeded_run_does_not()
 func test_an_armed_seeded_skill_fires_in_turn_based_play_and_unarmed_it_does_not() -> void:
 	var doc := _striker_doc()
 
-	var armed: Dictionary = await _run("", doc, ["skill:pace"])
-	var unarmed: Dictionary = await _run("", doc, [])
+	var armed: Dictionary = await _run("", doc, ["skill:pace"], true)
+	var unarmed: Dictionary = await _run("", doc, [], true)
 
 	var armed_pace: Dictionary = armed["result"]["pace"]
 	assert_int(_sum(armed_pace, "skills_fired")).is_greater(0)
