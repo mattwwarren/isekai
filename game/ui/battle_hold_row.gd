@@ -20,6 +20,10 @@ const TOGGLE_TEXT := "Hold [H]"
 var _selector: InfusionSelector
 var _button: Button
 var _preview: Label
+## The reason rows (#1172) and the state key they were read for. The verb probe is the costly
+## part, and `refresh` runs every frame, so the rows are rebuilt only when the key moves.
+var _why_rows: Array = []
+var _why_key := ""
 
 
 ## Builds the toggle into `row` and the preview label beside it, unparented: `preview()`
@@ -39,6 +43,9 @@ func _init(row: HBoxContainer, selector: InfusionSelector, on_toggled: Callable)
 	_preview.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_preview.clip_text = true
 	_preview.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# A Label ignores the mouse by default, which would never show the tooltip. PASS shows it
+	# and still lets a click reach the bar.
+	_preview.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
 ## The preview label. The panel parents it; it is not in the toggle's row.
@@ -52,8 +59,48 @@ func refresh(player: PlayerActor, enabled: bool) -> void:
 	_button.disabled = not enabled
 	var preview_on := FirePreview.available(player)
 	_preview.visible = preview_on
-	if preview_on:
-		_preview.text = FirePreview.line(FirePreview.read(player), _selector.is_holding())
+	if not preview_on:
+		return
+	var holding := _selector.is_holding()
+	var rows: Array = [] if holding else _rows_for(player)
+	_preview.text = FirePreview.line_with_why(FirePreview.read(player), holding, rows)
+	_preview.tooltip_text = FirePreview.why_tooltip(rows)
+
+
+## The reason rows for `player`, with the verb probe, rebuilt only when `_state_key` moves.
+func _rows_for(player: PlayerActor) -> Array:
+	var key := _state_key(player)
+	if key != _why_key:
+		_why_key = key
+		_why_rows = FirePreview.why(player, true)
+	return _why_rows
+
+
+## What the rows depend on: the newest event (its id, and the ring's size), the mana pool, the
+## body's turns, the held skills and their triggers, the armed hand and the body itself.
+## The ring stops growing once full, so the newest id is what keeps the key moving then.
+func _state_key(player: PlayerActor) -> String:
+	var events := EventSink.events()
+	var last_id := ""
+	if not events.is_empty():
+		last_id = str((events[-1] as Dictionary).get(ContractVocabulary.EVENT_ID_FIELD, ""))
+	var held := PackedStringArray()
+	for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
+		held.append("%s:%s" % [skill["id"], skill.get("trigger", "")])
+	var armed: Variant = ArmedHand.armed_ids_for(player)
+	var armed_text := "-" if armed == null else ",".join(PackedStringArray(armed))
+	return (
+		"%s|%d|%s|%d|%s|%s|%d"
+		% [
+			last_id,
+			events.size(),
+			player.mana_component.current,
+			player.turns_taken,
+			",".join(held),
+			armed_text,
+			player.get_instance_id(),
+		]
+	)
 
 
 func _on_pressed(on_toggled: Callable) -> void:
