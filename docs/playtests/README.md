@@ -199,6 +199,12 @@ body to hold the 2026-11-12 run's skills:
   rounded to three decimals. A fight belongs to the floor current when it opens.
   Only completed fights are reported. A press outside a fight is not counted, and
   a zero-press fight still counts with `fires_per_press` 0.0.
+- Each `ends` entry also carries `not_fired` (#1172): `{skill_id: {reason: presses}}`,
+  `{}` when none. At each of the body's turns the bot snapshots why each held skill
+  will not fire (`FirePreview.why`: `not_armed`, `no_mana`, `next_turn`, `not_yet`), and
+  the next press tallies each snapshot row whose skill the Event did not list in
+  `skills_fired`. A second press in one turn is not tallied again. It is measured, never
+  gated, and sits outside the determinism signature.
 - Counts are the source of truth, so any ratio can be recomputed under another
   denominator. A "turn" is a battle turn (`phase_changed(ENEMY)`), so approach
   steps count too; `presses` shows the exchange on its own.

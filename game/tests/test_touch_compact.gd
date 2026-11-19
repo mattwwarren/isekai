@@ -651,7 +651,11 @@ func test_the_strip_with_the_social_menu_open_misses_the_social_discs() -> void:
 func _assert_strip_is_the_old_rect(viewport: Vector2) -> void:
 	await _rig(viewport, true)
 	await _fight()
-	var width := _line_width(_controls.turn_status_text())
+	# The line without the fire-preview suffix (a null selector adds none): this case is about the
+	# natural rect of a line that fits. With the rig's three held skills the suffix now carries
+	# the first reason (#1172), a line wide enough to run under the pool panel at 1152x648, which
+	# `status_rect_for` rightly relocates; the table cases above pin that path.
+	var width := _line_width(TurnStatus.touch_text(_player, true, "", null))
 	var rect := TouchLayout.status_rect(_controls, width)
 	var expected_x := viewport.x * 0.5 - width * 0.5 - STRIP_PAD
 	assert_vector(rect.position).is_equal(

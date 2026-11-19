@@ -422,6 +422,13 @@ func _measure_items() -> Array:
 	var status_floor := _text_width(
 		_status, TurnStatus.battle_line(10, TurnStatus.INTENT_INCOMING % 1, "Enemy", "", false)
 	)
+	# #1172: the preview is not the last trail item, so the packer would give it `w` before the
+	# status. A long reason would then squeeze the status (#1174 order: the target clips last)
+	# instead of clipping itself. Cap `w` at what is left beside Hold and the status's floor
+	# (exact when Hold leads the preview's line); only `w` moves, never a height or the structure.
+	var hold_w := _hold_flow.get_combined_minimum_size().x
+	var room := float(_pack_spec()["avail"]) - hold_w - 2.0 * UITokens.SPACE_3 - status_floor
+	preview_w = minf(preview_w, maxf(preview_floor, room))
 	return [
 		{
 			"w": BattleBarLayout.natural_width(verb_widths, UITokens.SPACE_2),
@@ -430,7 +437,7 @@ func _measure_items() -> Array:
 			"widths": verb_widths,
 		},
 		{
-			"w": _hold_flow.get_combined_minimum_size().x,
+			"w": hold_w,
 			"h": BUTTON_HEIGHT_PX,
 			"lead": true,
 		},

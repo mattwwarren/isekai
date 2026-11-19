@@ -30,8 +30,20 @@ func test_one_fight_reports_its_exact_counts_and_end() -> void:
 	assert_int(floor_report["turns"]).is_equal(3)
 	assert_int(floor_report["presses"]).is_equal(2)
 	assert_int(floor_report["skills_fired"]).is_equal(4)
-	assert_array(floor_report["ends"]).is_equal(
-		[{"turns": 3, "presses": 2, "skills_fired": 4, "mana": 12.5, "body": -4.0}]
+	(
+		assert_array(floor_report["ends"])
+		. is_equal(
+			[
+				{
+					"turns": 3,
+					"presses": 2,
+					"skills_fired": 4,
+					"not_fired": {},
+					"mana": 12.5,
+					"body": -4.0,
+				}
+			]
+		)
 	)
 
 
@@ -134,8 +146,20 @@ func test_signals_open_count_and_close_a_fight_through_poll() -> void:
 	assert_int(floor_report["fights"]).is_equal(1)
 	assert_int(floor_report["turns"]).is_equal(2)
 	assert_int(floor_report["presses"]).is_equal(1)
-	assert_array(floor_report["ends"]).is_equal(
-		[{"turns": 2, "presses": 1, "skills_fired": 1, "mana": 7.0, "body": 8.0}]
+	(
+		assert_array(floor_report["ends"])
+		. is_equal(
+			[
+				{
+					"turns": 2,
+					"presses": 1,
+					"skills_fired": 1,
+					"not_fired": {},
+					"mana": 7.0,
+					"body": 8.0,
+				}
+			]
+		)
 	)
 	pace.detach()
 
@@ -148,3 +172,58 @@ func test_detach_stops_counting() -> void:
 	_turns.phase_changed.emit(TurnBasedCombat.Phase.ENEMY, 1)
 	pace.poll(0, 0.0, 0.0)
 	assert_dict(pace.report()).is_empty()
+
+
+## #1172: at each PLAYER phase the pace snapshots the player's reasons, and the next press
+## tallies every row whose skill did not fire, once. A fired id is left out.
+func test_a_press_tallies_each_skill_that_did_not_fire_by_reason() -> void:
+	EventSink.clear()
+	SkillLedger.clear()
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var fight := TestSupport.make_combat_arena(arena)
+	var player: PlayerActor = auto_free(fight["player"])
+	assert_bool(EffectSupport.seed_hand(arena, player, 1)).is_true()
+	for skill_id: String in ["skill:pa", "skill:pb", "skill:pc"]:
+		(
+			assert_bool(
+				EffectSupport.grant_costed(player, skill_id, [EffectSupport.range_effect(1.0)])
+			)
+			. is_true()
+		)
+	var pace := FullRunPace.new()
+	pace.attach(_turns, func() -> int: return 0, player)
+
+	_turns.phase_changed.emit(TurnBasedCombat.Phase.PLAYER, 1)
+	pace.note_press(0, [])
+	pace.note_press(0, [])
+	_turns.phase_changed.emit(TurnBasedCombat.Phase.PLAYER, 2)
+	pace.note_press(1, ["skill:pa"])
+	pace.end_fight(0.0, 0.0)
+
+	var ends: Array = pace.report()["0"]["ends"]
+	(
+		assert_dict(ends[0]["not_fired"])
+		. is_equal(
+			{
+				"skill:pa": {"not_yet": 1},
+				"skill:pb": {"not_yet": 2},
+				"skill:pc": {"not_armed": 2},
+			}
+		)
+	)
+	pace.detach()
+	EventSink.clear()
+	SkillLedger.clear()
+
+
+func test_a_player_less_attach_takes_no_snapshot() -> void:
+	var pace := FullRunPace.new()
+	pace.attach(_turns, func() -> int: return 0)
+
+	_turns.phase_changed.emit(TurnBasedCombat.Phase.PLAYER, 1)
+	pace.note_press(0, [])
+	pace.end_fight(0.0, 0.0)
+
+	assert_dict(pace.report()["0"]["ends"][0]["not_fired"]).is_empty()
+	pace.detach()

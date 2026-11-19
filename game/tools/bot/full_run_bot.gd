@@ -279,7 +279,7 @@ func _attach_pace(arena: Arena) -> void:
 	if arena == null or arena.turn_controller == _pace_turns:
 		return
 	_arena = arena
-	_pace.attach(arena.turn_controller, Callable(self, "_floor_now"))
+	_pace.attach(arena.turn_controller, Callable(self, "_floor_now"), actor)
 	_pace_turns = arena.turn_controller
 
 
@@ -625,9 +625,8 @@ func _on_event_submitted(event: Dictionary) -> void:
 		String(event.get("actor", "")) == me
 		and TurnBasedCombat.TURN_ACTIONS.has(String(event.get("verb", "")))
 	):
-		_pace.note_press(
-			(event.get(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, []) as Array).size()
-		)
+		var fired: Array = event.get(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, [])
+		_pace.note_press(fired.size(), fired)
 
 
 func _on_meditate_submitted(payload: Dictionary) -> void:

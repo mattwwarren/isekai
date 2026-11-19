@@ -24,6 +24,9 @@ var _open_floor := 0
 var _open_turns := 0
 var _open_presses := 0
 var _open_fires := 0
+var _open_not_fired: Dictionary = {}
+var _player: Actor = null
+var _snapshot: Array = []
 var _last_mana := 0.0
 var _last_body := 0.0
 var _turns: TurnBasedCombat = null
@@ -31,11 +34,13 @@ var _floor_provider: Callable = Callable()
 
 
 ## Connects to a battle controller. `floor_provider` returns the floor index a
-## fight belongs to when it opens.
-func attach(turns: TurnBasedCombat, floor_provider: Callable) -> void:
+## fight belongs to when it opens. `player`, when given, is the body whose reasons are
+## tallied; null takes no snapshot.
+func attach(turns: TurnBasedCombat, floor_provider: Callable, player: Actor = null) -> void:
 	detach()
 	_turns = turns
 	_floor_provider = floor_provider
+	_player = player
 	turns.phase_changed.connect(_on_phase_changed)
 
 
@@ -44,6 +49,8 @@ func detach() -> void:
 		_turns.phase_changed.disconnect(_on_phase_changed)
 	_turns = null
 	_floor_provider = Callable()
+	_player = null
+	_snapshot = []
 
 
 ## Opens a fight on `floor`. A fight already open is a restart: it closes first,
@@ -56,6 +63,8 @@ func begin_fight(floor: int) -> void:
 	_open_turns = 0
 	_open_presses = 0
 	_open_fires = 0
+	_open_not_fired = {}
+	_snapshot = []
 
 
 func note_turn() -> void:
@@ -63,12 +72,21 @@ func note_turn() -> void:
 		_open_turns += 1
 
 
-## A press by the player. A press outside any fight is not counted.
-func note_press(fired_count: int) -> void:
+## A press by the player. A press outside any fight is not counted. `fired_ids` are the
+## skills the press fired: every snapshot row outside it is tallied once under its reason,
+## then the snapshot is cleared, so a second press in one phase cannot double count.
+func note_press(fired_count: int, fired_ids: Array = []) -> void:
 	if not _open:
 		return
 	_open_presses += 1
 	_open_fires += fired_count
+	var fired := fired_ids.map(func(id: Variant) -> String: return str(id))
+	for row: Dictionary in _snapshot:
+		if str(row["id"]) in fired:
+			continue
+		var by_reason: Dictionary = _open_not_fired.get_or_add(str(row["id"]), {})
+		by_reason[row["reason"]] = int(by_reason.get(row["reason"], 0)) + 1
+	_snapshot = []
 
 
 ## Closes the open fight with the pools read at its end. Does nothing when no
@@ -91,6 +109,7 @@ func end_fight(mana: float, body: float) -> void:
 				"turns": _open_turns,
 				"presses": _open_presses,
 				"skills_fired": _open_fires,
+				"not_fired": _open_not_fired.duplicate(true),
 				"mana": snappedf(mana, RATIO_DECIMALS),
 				"body": snappedf(body, RATIO_DECIMALS),
 			}
@@ -134,7 +153,9 @@ func report() -> Dictionary:
 
 
 func _on_phase_changed(phase: TurnBasedCombat.Phase, turn_number: int) -> void:
-	if phase == TurnBasedCombat.Phase.PLAYER and turn_number == 1:
-		begin_fight(int(_floor_provider.call()))
+	if phase == TurnBasedCombat.Phase.PLAYER:
+		if turn_number == 1:
+			begin_fight(int(_floor_provider.call()))
+		_snapshot = FirePreview.why(_player, false)
 	elif phase == TurnBasedCombat.Phase.ENEMY:
 		note_turn()

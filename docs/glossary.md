@@ -416,6 +416,28 @@ bar adds `ROUND n` and the target; the touch line does not, for phone width.
 | round | ROUND %d |
 | separator | • |
 
+## Fire preview wording
+
+#1172. The battle bar's one preview line says why a held skill did not fire, for the local
+player's own skills only (D-SELF). The first skill that will not fire shows as
+`name: reason`, then `+N more` when others follow; the tooltip lists every one. The touch status
+line carries the same first reason and count, without the verb. Hold hides all of it.
+
+"pattern" and "motif" stay retired, so the screen says "trigger". A reason that names a verb adds
+`, needs <verb>` after `trigger not met yet`, only when exactly one verb would complete the
+trigger. It never says the skill fires at once.
+
+| Key | Say |
+| --- | --- |
+| not_armed | not armed |
+| no_mana | not enough mana |
+| next_turn | fires next turn |
+| not_yet | trigger not met yet |
+| needs | , needs %s |
+| row | %s: %s |
+| more | +%d more |
+| separator | • |
+
 ## The status strip
 
 > **PROPOSED**, with the rest of this file: the operator approves these words on

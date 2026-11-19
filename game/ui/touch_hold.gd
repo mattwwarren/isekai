@@ -36,10 +36,13 @@ static func lit(action: String, selector: InfusionSelector) -> bool:
 
 
 ## The fire-preview suffix for the turn status line: the one-line prediction while it
-## can be shown on the player's turn, "" otherwise.
+## can be shown on the player's turn, "" otherwise. It carries the first non-firing skill's
+## reason and a count of the rest (#1172), with no verb probe: the line is redrawn per frame.
 static func status_suffix(
 	player: PlayerActor, selector: InfusionSelector, can_choose: bool
 ) -> String:
 	if selector == null or not can_choose or not FirePreview.available(player):
 		return ""
-	return "  •  " + FirePreview.line(FirePreview.read(player), selector.is_holding())
+	var holding := selector.is_holding()
+	var rows: Array = [] if holding else FirePreview.why(player, false)
+	return "  •  " + FirePreview.line_with_why(FirePreview.read(player), holding, rows)

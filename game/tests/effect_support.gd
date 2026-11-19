@@ -55,22 +55,41 @@ static func range_effect(value: float) -> Dictionary:
 	return effect("verb.dodge.range", "add", value)
 
 
-## Grants a full-proficiency skill with `costs.mana` when `mana > 0`. Returns the
-## `apply_grant` result; the caller asserts it.
-static func grant_costed(actor: Actor, skill_id: String, effects: Array, mana := 0.0) -> bool:
+## Grants a full-proficiency skill with `costs.mana` when `mana > 0`, and the motif
+## `trigger` when it is not empty (the default `make_skill` trigger otherwise). Returns
+## the `apply_grant` result; the caller asserts it.
+static func grant_costed(
+	actor: Actor, skill_id: String, effects: Array, mana := 0.0, trigger := ""
+) -> bool:
 	var overrides := {"id": skill_id, "proficiency": 100.0}
 	if mana > 0.0:
 		overrides["costs"] = {"mana": mana}
+	if trigger != "":
+		overrides["trigger"] = trigger
 	return SkillLedger.apply_grant(
 		actor.actor_id, TestSupport.make_effect_skill(effects, overrides)
 	)
 
 
+## Sets the run level and seeds `player`'s armed hand from what it holds, with no priming
+## dodges. The armed cap is `ArmedCap.BASE` 2 plus one per five levels past the first.
+static func seed_hand(arena: Arena, player: PlayerActor, level: int) -> bool:
+	arena.run_state.level = level
+	return arena.run_state._seed_armed_for(player)
+
+
 ## Primes `dodge_burst` on `player`, then sets the run level and seeds the armed hand.
 static func prime_and_seed(arena: Arena, player: PlayerActor, level: int) -> bool:
 	TestSupport.prime_dodge_burst(player)
-	arena.run_state.level = level
-	return arena.run_state._seed_armed_for(player)
+	return seed_hand(arena, player, level)
+
+
+## One press of `verb` on `actor` with its cooldowns cleared first, so the gate cannot
+## refuse it. Returns the Event. A dodge that needs the pools reset too is
+## `TestSupport.resolve_dodge`.
+static func press(actor: Actor, verb: String, aim := {}) -> Dictionary:
+	actor.cooldowns.clear()
+	return actor.verb_controller.resolve(verb, aim)
 
 
 ## `effective_spec` for a plain, unheld resolution of `verb` on `actor`.
