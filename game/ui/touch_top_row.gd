@@ -19,7 +19,9 @@ const POOL_CELL_MIN_PX := UITokens.POOL_LABEL_WIDTH + UITokens.POOL_NUMBER_WIDTH
 ## Compact pool cells use the short labels and the shortest value width that still holds a
 ## value such as `100/100`. The saved width lets the skill group keep all four compact chips
 ## visible at the 576 px row floor.
-const COMPACT_POOL_CELL_PX := UITokens.SPACE_4 + UITokens.POOL_NUMBER_WIDTH - UITokens.SPACE_5
+const COMPACT_POOL_CELL_PX := (
+	UITokens.SPACE_4 + UITokens.SPACE_1 + UITokens.POOL_NUMBER_WIDTH - UITokens.SPACE_5
+)
 const CELL_GAP_PX := float(UITokens.SPACE_1)
 const SKILL_ARMED_W_PX := UITokens.SKILL_ROW_ARMED_WIDTH
 const SKILL_GROUP_MAX_PX := 300.0

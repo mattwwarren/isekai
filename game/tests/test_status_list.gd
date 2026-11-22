@@ -702,16 +702,19 @@ func test_at_844x390_headless_the_list_takes_the_column_and_every_line_fits() ->
 
 
 func test_at_844x390_on_a_phone_the_list_takes_the_column_and_every_line_fits() -> void:
-	# The guard rig (s = 212 / 448): the pad's chord bottom (y 281.4 plus the 18 px hit margin) leaves
-	# the run under the pad, 299.4 to the viewport's bottom, as the tallest one in the column.
+	# The guard rig (s = 212 / 448): the free span between the pad and the action grid is wide
+	# enough, so the list opens under the band (y 86) and ends at the gesture guard (390 - 84).
 	await _placed(PHONE, true)
 	var list := _list()
 	var rect := list.list_rect()
-	assert_str(String(_slot_kind())).is_equal("gap")
-	assert_float(rect.position.x).is_equal_approx(8.0, 1.0)
-	assert_float(rect.position.y).is_equal_approx(299.4, 1.0)
-	assert_float(rect.end.y).is_equal_approx(390.0, 1.0)
-	assert_float(list.scroll_max()).is_greater(0.0)
+	assert_str(String(_slot_kind())).is_equal("middle")
+	assert_float(rect.position.x).is_greater(8.0)
+	assert_float(rect.size.x).is_equal_approx(UITokens.PANEL_POOLS.x, 0.5)
+	assert_float(rect.position.y).is_equal_approx(86.0, 1.0)
+	# The list is as tall as its content up to the room: the six lines fit, so no scroll and no
+	# line runs past the guard.
+	assert_float(rect.end.y).is_less_equal(306.0 + 0.5)
+	assert_float(list.scroll_max()).is_equal(0.0)
 	_assert_clear_and_reachable(PHONE, "rig B")
 
 
@@ -723,14 +726,12 @@ func test_at_640x360_the_list_meets_no_disc_in_either_rig() -> void:
 		await _placed(SMALL, phone)
 		var rect := _list().list_rect()
 		var label := "640x360 phone=%s" % phone
-		if phone:
-			assert_float(rect.position.y).override_failure_message(label).is_equal_approx(
-				272.8, 1.0
-			)
-			assert_float(rect.end.y).is_equal_approx(360.0, 1.0)
-		else:
-			assert_float(rect.position.y).override_failure_message(label).is_equal_approx(86.0, 1.0)
-			assert_float(rect.end.y).is_equal_approx(135.4, 1.0)
+		# Under the band in both rigs (the list never drops to the bottom), and above the gesture
+		# guard on a phone. The bottom is the free span's (middle) or the run's (gap) end.
+		assert_float(rect.position.y).override_failure_message(label).is_equal_approx(86.0, 1.0)
+		assert_float(rect.end.y).override_failure_message(label).is_less_equal(
+			360.0 - (84.0 if phone else 0.0) + 0.5
+		)
 		_assert_clear_and_reachable(SMALL, label)
 		_strip().activate(StatusStrip.TARGET_MORE)
 		_controls.get_parent().queue_free()

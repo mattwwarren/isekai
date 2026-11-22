@@ -190,6 +190,9 @@ func _set_row_mode(on: bool) -> void:
 	_ui_scale = 1.0 if on else _scale_for(_fit_size)
 	_panel.reset_size()
 	if not on:
+		var turn := _turn_strip_node()
+		if turn != null:
+			turn.set_band(Rect2())
 		_dispose_row_nodes()
 
 
@@ -218,7 +221,9 @@ func _arrange_cell(id: StringName, on: bool) -> void:
 	var number := row["number"] as Label
 	if on:
 		label.text = PoolReadout.COMPACT_LABELS[id]
-		label.custom_minimum_size.x = UITokens.SPACE_4
+		# A fixed column start for the value: two letters ("HP") clear it, so the value never
+		# runs into the label.
+		label.custom_minimum_size.x = UITokens.SPACE_4 + UITokens.SPACE_1
 		number.custom_minimum_size.x = UITokens.POOL_NUMBER_WIDTH - UITokens.SPACE_5
 	else:
 		label.text = PoolReadout.LABELS[id]
@@ -321,6 +326,12 @@ func _apply_row_room() -> void:
 	var row := TouchTopRow.row_rect(_fit_size, inset)
 	_skill_row.custom_minimum_size.x = TouchTopRow.split(row.size.x).y
 	_strip.set_room(UITokens.STATUS_COMPACT_UNIT_PX)
+	# An empty strip leaves no box in the band: the state slot's background goes with it.
+	_state_panel.visible = _strip.visible
+	# The turn strip's line takes the band right of the state slot, never the pool row (#1192).
+	var turn := _turn_strip_node()
+	if turn != null:
+		turn.set_band(TouchTopRow.status_limits(_fit_size, inset))
 	var slot := list_slot(_fit_size, pool_block_height(), inset, _bar_top(), _touch_controls())
 	var rect: Rect2 = slot["rect"]
 	if slot["kind"] == &"none":
@@ -384,21 +395,34 @@ static func list_slot(
 static func _row_list_slot(
 	viewport_size: Vector2, inset: Vector4, bar: float, controls: TouchControls
 ) -> Dictionary:
-	var x := TouchTopRow.row_rect(viewport_size, inset).position.x
+	# The list opens directly under the band, never lower. First choice: the free span between the
+	# stick pad and the action grid, down to the gesture guard. `middle_span` bounds every circle's
+	# column, so the list meets no control at any height there.
 	var top := TouchTopRow.band_rect(viewport_size, inset).end.y
-	var bottom := minf(viewport_size.y - maxf(0.0, inset.w), bar)
-	var width := TouchTopRow.STATE_SLOT_W_PX
-	var tallest := Vector2.ZERO
-	# The gap keeps the touch hit margin from every circle: a press just outside a drawn circle still
-	# reaches the D-pad or the stick, so the list must stay out of that reach too.
+	var bottom := minf(viewport_size.y - controls.safe_bottom_margin(), bar)
+	var width := UITokens.PANEL_POOLS.x
+	if bottom - top < UITokens.STATUS_COMPACT_UNIT_PX:
+		return {"kind": &"none", "rect": Rect2()}
+	var span := TouchCluster.middle_span(controls, UITokens.SPACE_3)
+	if span.y - span.x >= width:
+		var left := (span.x + span.y - width) / 2.0
+		return {"kind": &"middle", "rect": Rect2(left, top, width, bottom - top)}
+	# No free middle (a narrow phone): the list stays in the state column and scrolls in the run
+	# the pad leaves right under the band. A run that starts lower is not a placement here.
+	var x := TouchTopRow.row_rect(viewport_size, inset).position.x
 	for gap: Vector2 in TouchCluster.free_gaps(
 		controls, x, x + width, top, bottom, TouchControls.BUTTON_HIT_MARGIN_PX
 	):
-		if gap.y - gap.x > tallest.y - tallest.x:
-			tallest = gap
-	if tallest.y - tallest.x >= UITokens.STATUS_COMPACT_UNIT_PX:
-		return {"kind": &"gap", "rect": Rect2(x, tallest.x, width, tallest.y - tallest.x)}
+		if absf(gap.x - top) < 0.5 and gap.y - gap.x >= UITokens.STATUS_COMPACT_UNIT_PX:
+			return {"kind": &"gap", "rect": Rect2(x, top, width, gap.y - top)}
 	return {"kind": &"none", "rect": Rect2()}
+
+
+## The turn strip node under the local body, or null on a bare fixture.
+func _turn_strip_node() -> TurnStrip:
+	if player == null:
+		return null
+	return player.get_node_or_null(PlayerLocalSurfaces.TURN_STRIP_LAYER + "/TurnStrip") as TurnStrip
 
 
 ## The box's top-left in viewport pixels, as `_place` puts it.

@@ -378,9 +378,51 @@ func test_the_open_list_drops_under_the_band_and_meets_no_circle() -> void:
 	var list := _panel().get_node("StatusList") as StatusList
 	assert_bool(list.is_open()).is_true()
 	var rect := list.list_rect()
-	assert_float(rect.position.y).is_greater_equal(86.0 - TANGENT)
+	# Opens directly under the band, above the gesture guard, inside the screen, meets no circle.
+	var band := TouchTopRow.band_rect(PHONE, _controls.safe_insets())
+	assert_float(rect.position.y).is_equal_approx(band.end.y, TANGENT)
+	assert_float(rect.end.y).is_less_equal(PHONE.y - GUARD + TANGENT)
 	assert_array(StatusSupport.discs_touching(_controls, rect)).is_empty()
 	assert_bool(Rect2(Vector2.ZERO, PHONE).encloses(rect)).is_true()
+
+
+func test_844x390_fight_turn_strip_is_one_line_in_the_band_clear_of_the_row() -> void:
+	await _rig(PHONE, true)
+	await _fight()
+	var turn := _player.get_node(PlayerLocalSurfaces.TURN_STRIP_LAYER + "/TurnStrip") as TurnStrip
+	turn._process(0.0)
+	turn.refresh()
+	var rect := turn.panel_rect()
+	assert_float(rect.size.x).is_greater(0.0)
+	assert_int(turn.rows().size()).is_equal(1)
+	var insets := _controls.safe_insets()
+	var band := TouchTopRow.band_rect(PHONE, insets)
+	var row := TouchTopRow.row_rect(PHONE, insets)
+	assert_bool(row.intersects(rect)).is_false()
+	assert_bool(TouchTopRow.state_slot_rect(PHONE, insets).intersects(rect)).is_false()
+	assert_float(rect.position.y).is_greater_equal(band.position.y - TANGENT)
+	assert_float(rect.end.y).is_less_equal(band.end.y + TANGENT)
+	assert_float(rect.end.y).is_less_equal(TouchTopRow.cluster_top(PHONE, insets) + TANGENT)
+
+
+func test_leaving_the_top_row_returns_the_turn_strip_to_the_top_centre() -> void:
+	await _rig(PHONE, true)
+	await _fight()
+	var turn := _player.get_node(PlayerLocalSurfaces.TURN_STRIP_LAYER + "/TurnStrip") as TurnStrip
+	turn._process(0.0)
+	turn.refresh()
+	assert_float(turn.panel_rect().size.x).is_greater(0.0)
+	_panel()._fit_to(DESKTOP)
+	turn._process(0.0)
+	turn.refresh()
+	assert_float(turn.panel_rect().position.y).is_equal_approx(TurnStrip.PANEL_MARGIN_PX, 0.5)
+
+
+func test_an_empty_top_row_state_slot_draws_no_box() -> void:
+	await _rig(PHONE, true, "none")
+	var panel := _panel()
+	assert_bool(panel.status_strip().visible).is_false()
+	assert_bool((panel._state_panel as Control).visible).is_false()
 
 
 # --- Narrow widths and wide screens --------------------------------------------
