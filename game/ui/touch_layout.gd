@@ -229,6 +229,22 @@ static func status_rect(controls: TouchControls, text_width: float, social_open 
 	return status_rect_for(controls.size, controls.safe_insets(), text_width, discs)
 
 
+## #1190: the most text the strip can show, given the viewport, insets and discs: the widest
+## strip's width less its padding, never more than the viewport (a span under the minimum keeps
+## the natural rect, which a huge text would make huge). Pure, for a table test.
+static func status_avail_for(viewport: Vector2, insets: Vector4, discs: Array[Dictionary]) -> float:
+	return _avail_in(status_rect_for(viewport, insets, 1.0e6, discs), viewport)
+
+
+## `status_avail_for` for `controls`' live size, insets and discs, as `status_rect` reads them.
+static func status_avail(controls: TouchControls, social_open := false) -> float:
+	return _avail_in(status_rect(controls, 1.0e6, social_open), controls.size)
+
+
+static func _avail_in(widest: Rect2, viewport: Vector2) -> float:
+	return clampf(widest.size.x - STATUS_PAD_PX * 2.0, 0.0, viewport.x)
+
+
 ## `text` clipped with an ellipsis so it measures no wider than `avail`: the longest prefix that
 ## fits, trailing spaces dropped before the ellipsis. `measure` maps a string to its width.
 static func status_text(text: String, avail: float, measure: Callable) -> String:

@@ -16,6 +16,10 @@ extends RefCounted
 ## `why` (#1172) says why a held skill did not fire, for the local player's own body only
 ## (D-SELF): a read-only classifier over `select_fired`'s own inputs, never a second copy of
 ## its loop. The wording is in `docs/glossary.md` under "Fire preview wording" (D-PLAIN).
+##
+## `fit_line` (#1190) keeps that full wording wherever it fits, and on a tight line falls back
+## to a short word per reason with the count leading, so the reason is never the part a clip
+## cuts. It changes only the words shown, never what fires (D-PREDICT).
 
 ## The reason codes a row carries, in `REASON_TEXT`'s order.
 const NOT_ARMED := "not_armed"
@@ -38,6 +42,19 @@ const ROW_FORMAT := "%s: %s"
 const MORE_FORMAT := "+%d more"
 ## Between the preview and the first reason; the status line's separator.
 const WHY_SEP := "  •  "
+## #1190: the short word for each reason, for a line too tight for `REASON_TEXT` (D-PLAIN).
+const SHORT_TEXT := {
+	NOT_ARMED: "unarmed",
+	NO_MANA: "no mana",
+	NEXT_TURN: "next turn",
+	NOT_YET: "not yet",
+}
+## The short not-yet text when the row names the one verb that completes the trigger.
+const SHORT_NEEDS_FORMAT := "needs %s"
+## The count of rows past the first, leading the short segment.
+const COUNT_FORMAT := "+%d"
+## Between the count and the first short row.
+const COUNT_SEP := " · "
 
 
 ## Reads the set the next unheld press would fire for `actor`:
@@ -109,6 +126,43 @@ static func line_with_why(preview: Dictionary, holding: bool, rows: Array) -> St
 	if rows.size() > 1:
 		out += " " + MORE_FORMAT % (rows.size() - 1)
 	return out
+
+
+## #1190: one row in its short form, `name: short`. A not-yet row with a verb reads
+## `needs <verb>`. A row with no known reason keeps its own `text`.
+static func short_text(row: Dictionary) -> String:
+	var reason := str(row.get("reason", ""))
+	if not SHORT_TEXT.has(reason):
+		return str(row.get("text", ""))
+	var verb := str(row.get("verb", ""))
+	var said: String = SHORT_TEXT[reason]
+	if reason == NOT_YET and verb != "":
+		said = SHORT_NEEDS_FORMAT % verb
+	return ROW_FORMAT % [str(row.get("name", "")), said]
+
+
+## #1190 (D-PLAIN, D-PREDICT): the preview line fitted to `avail` pixels, where `measure` maps a
+## string to its width. The first that fits of: the full `line_with_why`; the line, then the
+## count and the first short row (`fires: …  •  +N · name: short`); then that segment first
+## (`+N · name: short  •  fires: …`), returned even when it does not fit, so a tail clip eats
+## the `fires:` part and never the count or the reason. One row carries no count. While
+## holding, with no row, or with no valid `measure` it is exactly `line_with_why`.
+static func fit_line(
+	preview: Dictionary, holding: bool, rows: Array, avail: float, measure: Callable
+) -> String:
+	var full := line_with_why(preview, holding, rows)
+	if holding or rows.is_empty() or not measure.is_valid():
+		return full
+	if float(measure.call(full)) <= avail:
+		return full
+	var segment := short_text(rows[0] as Dictionary)
+	if rows.size() > 1:
+		segment = COUNT_FORMAT % (rows.size() - 1) + COUNT_SEP + segment
+	var base := line(preview, holding)
+	var count_first := base + WHY_SEP + segment
+	if float(measure.call(count_first)) <= avail:
+		return count_first
+	return segment + WHY_SEP + base
 
 
 ## Every row's text, one per line, for the preview's tooltip; "" with no row.

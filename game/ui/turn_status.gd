@@ -60,13 +60,22 @@ static func battle_line(
 
 ## The touch status line: the intent, then any feedback, then the fire preview.
 ## It carries no round and no target (R4). Pending strikes come from the arena
-## when there is one.
+## when there is one. With `avail` pixels and a `measure` (#1190) the fire preview is fitted to
+## what the intent and feedback leave of `avail`; without them it is the full form.
 static func touch_text(
-	player: PlayerActor, can_choose: bool, feedback: String, infusion: InfusionSelector
+	player: PlayerActor,
+	can_choose: bool,
+	feedback: String,
+	infusion: InfusionSelector,
+	avail := -1.0,
+	measure := Callable()
 ) -> String:
 	var arena := Arena.containing(player) if player != null else null
 	var pending := 0 if arena == null else arena.turn_controller.pending_attack_count(player)
 	var status := intent_text(state_for(player, can_choose, pending), pending)
 	if not feedback.is_empty():
 		status += SEP + feedback
-	return status + TouchHold.status_suffix(player, infusion, can_choose)
+	if avail < 0.0 or not measure.is_valid():
+		return status + TouchHold.status_suffix(player, infusion, can_choose)
+	var room := avail - float(measure.call(status))
+	return status + TouchHold.status_suffix(player, infusion, can_choose, room, measure)

@@ -28,6 +28,9 @@ func before_test() -> void:
 	_arena.turn_controller.enabled = true
 	_menu = TestSupport.make_battle_menu(_arena, _player)
 	add_child(_menu)
+	# #1190: the bar fits its line to the preview cap, and an unsized 64x64 menu's cap is only
+	# "fires: none" wide. Every case reads the bar at the width the game ships at.
+	_menu._fit_to(SIZES[0])
 	_arena.turn_controller.begin_battle(_player)
 
 
@@ -37,15 +40,97 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
-func _grant(skill_id: String, trigger := "dodge_burst") -> void:
+func _grant(skill_id: String, trigger := "dodge_burst", mana := 0.0) -> void:
 	(
 		assert_bool(
 			EffectSupport.grant_costed(
-				_player, skill_id, [EffectSupport.range_effect(1.0)], 0.0, trigger
+				_player, skill_id, [EffectSupport.range_effect(1.0)], mana, trigger
 			)
 		)
 		. is_true()
 	)
+
+
+## Grants one skill per `specs` entry `[name, trigger, mana]`, ids `skill:b<index>`, then names
+## them in ledger order, the way the #1172 captures were staged.
+func _grant_named(specs: Array) -> void:
+	for index in specs.size():
+		var spec: Array = specs[index]
+		_grant("skill:b%d" % index, spec[1], spec[2])
+	var names := {}
+	for index in specs.size():
+		names["skill:b%d" % index] = specs[index][0]
+	for entry: Dictionary in SkillLedger.skills_for(_player.actor_id):
+		entry["name"] = names[str(entry["id"])]
+
+
+## The #1172 playtest's states, by name (`docs/playtests/2026-11-18-1172-fire-why.md`).
+func _stage(state: String) -> void:
+	match state:
+		"not_armed":
+			for _index in 4:
+				TestSupport.resolve_dodge(_player)
+			assert_bool(EffectSupport.seed_hand(_arena, _player, 1)).is_true()
+			_grant_named(
+				[
+					["Ember Step", "dodge_burst", 0.0],
+					["Cold Snap", "dodge_burst", 0.0],
+					["Gale Veil", "dodge_burst", 0.0],
+					["Stone Hide", "dodge_burst", 0.0],
+				]
+			)
+		"no_mana":
+			for _index in 4:
+				TestSupport.resolve_dodge(_player)
+			assert_bool(EffectSupport.seed_hand(_arena, _player, 16)).is_true()
+			_grant_named(
+				[
+					["Ember Step", "dodge_burst", 60.0],
+					["Cold Snap", "dodge_burst", 60.0],
+					["Gale Veil", "dodge_burst", 10.0],
+				]
+			)
+			TestSupport.set_pools(_player, 100.0, 100.0)
+		"next_turn":
+			assert_bool(EffectSupport.seed_hand(_arena, _player, 6)).is_true()
+			_grant_named([["Ember Step", "dodge_burst", 0.0]])
+			for _index in 3:
+				TestSupport.resolve_dodge(_player)
+		"not_yet":
+			assert_bool(EffectSupport.seed_hand(_arena, _player, 6)).is_true()
+			_grant_named(
+				[["Ember Step", "dodge_then_strike", 0.0], ["Cold Snap", "dodge_burst", 0.0]]
+			)
+			TestSupport.resolve_dodge(_player)
+		"many":
+			for _index in 4:
+				TestSupport.resolve_dodge(_player)
+			assert_bool(EffectSupport.seed_hand(_arena, _player, 16)).is_true()
+			TestSupport.set_pools(_player, 100.0, 100.0)
+			_grant_named(
+				[
+					["Ember Step", "dodge_burst", 60.0],
+					["Cold Snap", "dodge_burst", 60.0],
+					["Gale Veil", "dodge_then_strike", 0.0],
+					["Stone Hide", "dodge_burst", 0.0],
+					["Iron Lung", "dodge_burst", 0.0],
+					["Fox Breath", "dodge_burst", 0.0],
+					["Moth Wing", "dodge_burst", 0.0],
+				]
+			)
+
+
+## The bar label's own font measure, or an invalid Callable when the text server cannot measure.
+func _label_measure() -> Callable:
+	var measure := func(s: String) -> float: return _menu._text_width(_preview(), s)
+	if float(measure.call("W")) <= 0.0:
+		return Callable()
+	return measure
+
+
+## What the label shows: its text clipped to the preview cap the way the label tail-clips it.
+func _visible(measure: Callable) -> String:
+	return TouchLayout.status_text(_text(), _menu._preview_room(), measure)
 
 
 func _show() -> void:
@@ -240,4 +325,112 @@ func test_the_touch_suffix_is_empty_when_it_cannot_show_and_plain_while_holding(
 
 	assert_str(TouchHold.status_suffix(_player, selector, true)).is_equal(
 		"  •  " + FirePreview.line(FirePreview.read(_player), true)
+	)
+
+
+## #1190: at 1152x648 every #1172 line still fits, so each is today's full form, byte for byte,
+## and the tooltip is the full list.
+func _assert_full_form_at_1152(state: String) -> void:
+	_stage(state)
+	_show()
+	var rows := FirePreview.why(_player, true)
+	assert_array(rows).is_not_empty()
+	assert_str(_text()).is_equal(FirePreview.line_with_why(FirePreview.read(_player), false, rows))
+	assert_str(_preview().tooltip_text).is_equal(FirePreview.why_tooltip(rows))
+
+
+func test_the_not_armed_line_keeps_its_full_form_at_1152x648() -> void:
+	_assert_full_form_at_1152("not_armed")
+
+
+func test_the_no_mana_line_keeps_its_full_form_at_1152x648() -> void:
+	_assert_full_form_at_1152("no_mana")
+
+
+func test_the_next_turn_line_keeps_its_full_form_at_1152x648() -> void:
+	_assert_full_form_at_1152("next_turn")
+
+
+func test_the_not_yet_line_keeps_its_full_form_at_1152x648() -> void:
+	_assert_full_form_at_1152("not_yet")
+	assert_str(_text()).contains("needs strike")
+
+
+func test_the_six_reason_line_keeps_its_full_form_at_1152x648() -> void:
+	_assert_full_form_at_1152("many")
+	assert_int(FirePreview.why(_player, true).size()).is_equal(6)
+
+
+## `visible` holds `segment` whole: nothing of the reason word is cut after it.
+func _assert_whole(visible: String, segment: String) -> void:
+	var at := visible.find(segment)
+	assert_int(at).override_failure_message("%s not whole in %s" % [segment, visible]).is_not_equal(
+		-1
+	)
+	var tail := visible.substr(at + segment.length())
+	assert_bool(tail.is_empty() or tail.begins_with(FirePreview.WHY_SEP)).is_true()
+
+
+## #1190: at 1024x768 the six-reason line no longer fits, so the count and the first short
+## reason lead and survive the clip. The tooltip keeps the full six lines.
+func test_the_six_reason_line_keeps_its_count_and_short_reason_whole_at_1024x768() -> void:
+	_menu._fit_to(SIZES[1])
+	_stage("many")
+	_show()
+	var measure := _label_measure()
+	if not measure.is_valid():
+		push_warning("text server cannot measure; the fit case stood down, nothing was measured")
+		return
+	var rows := FirePreview.why(_player, true)
+	assert_int(rows.size()).is_equal(6)
+
+	_assert_whole(_visible(measure), "+5 · " + FirePreview.short_text(rows[0]))
+	assert_str(_preview().tooltip_text).is_equal(FirePreview.why_tooltip(rows))
+	assert_int(_preview().tooltip_text.split("\n").size()).is_equal(6)
+
+
+## #1190: the 1024x768 capture where "Gale Veil:…" clipped: the reason now reads whole.
+func test_the_not_armed_reason_reads_whole_beside_two_firing_skills_at_1024x768() -> void:
+	_menu._fit_to(SIZES[1])
+	_stage("not_armed")
+	_show()
+	var measure := _label_measure()
+	if not measure.is_valid():
+		push_warning("text server cannot measure; the fit case stood down, nothing was measured")
+		return
+	var rows := FirePreview.why(_player, true)
+	assert_str(str(rows[0]["name"])).is_equal("Gale Veil")
+
+	_assert_whole(_visible(measure), "+1 · Gale Veil: unarmed")
+
+
+## #1190: given a room and a measure, the touch suffix fits its line too: count-first while it
+## fits, reason-first when it does not, and the old strings when it gets neither.
+func test_the_touch_suffix_fits_its_line_to_the_room_it_is_given() -> void:
+	var measure: Callable = func(s: String) -> float: return float(s.length()) * 8.0
+	var selector := InfusionSelector.new()
+	_grant(A)
+	_grant(B)
+	TestSupport.resolve_dodge(_player)
+	TestSupport.resolve_dodge(_player)
+	var base := FirePreview.line(FirePreview.read(_player), false)
+	var segment := "+1 · Tide Step: not yet"
+	var tier_two := base + FirePreview.WHY_SEP + segment
+	var room: float = measure.call(FirePreview.WHY_SEP + tier_two)
+
+	assert_str(TouchHold.status_suffix(_player, selector, true, room, measure)).is_equal(
+		FirePreview.WHY_SEP + tier_two
+	)
+	assert_str(TouchHold.status_suffix(_player, selector, true, room - 1.0, measure)).is_equal(
+		FirePreview.WHY_SEP + segment + FirePreview.WHY_SEP + base
+	)
+	# Less room than the leader itself still fits: reason-first, never the widest form.
+	assert_str(TouchHold.status_suffix(_player, selector, true, 8.0, measure)).is_equal(
+		FirePreview.WHY_SEP + segment + FirePreview.WHY_SEP + base
+	)
+	assert_str(TouchHold.status_suffix(_player, selector, true)).ends_with(
+		"trigger not met yet +1 more"
+	)
+	assert_str(TouchHold.status_suffix(_player, selector, true, 1.0e6, measure)).ends_with(
+		"trigger not met yet +1 more"
 	)

@@ -647,6 +647,49 @@ func test_the_strip_with_the_social_menu_open_misses_the_social_discs() -> void:
 	assert_bool(rect.end.x <= 828.5).is_true()
 
 
+## #1190: the room the strip's text gets is the widest strip's, less its padding, and never more
+## than the viewport (a span under the minimum keeps the huge natural rect).
+func test_the_status_room_is_the_widest_strip_less_its_padding() -> void:
+	assert_float(TouchLayout.status_avail_for(PHONE, Vector4.ZERO, _no_discs())).is_equal(
+		572.0 - 2.0 * STRIP_PAD
+	)
+	for viewport: Vector2 in [PHONE, DESKTOP, WIDE]:
+		var widest := TouchLayout.status_rect_for(viewport, Vector4.ZERO, 1.0e6, _no_discs())
+		assert_float(TouchLayout.status_avail_for(viewport, Vector4.ZERO, _no_discs())).is_equal(
+			widest.size.x - 2.0 * STRIP_PAD
+		)
+	var blocker := {"center": Vector2(540.0, 35.0), "radius": 300.0}
+	var discs: Array[Dictionary] = [blocker]
+	assert_float(TouchLayout.status_avail_for(PHONE, Vector4.ZERO, discs)).is_equal(PHONE.x)
+
+
+## #1190: at 844x390 the strip keeps the INCOMING intent and the first short reason whole: the
+## line is fitted to the strip's room before the strip clips it.
+func test_the_phone_strip_keeps_the_intent_and_the_short_reason_whole() -> void:
+	await _rig(PHONE, true)
+	await _fight()
+	if _line_width("W") <= 0.0:
+		push_warning("no font metrics headless; the fit ladder's table cases carry the logic")
+		return
+	var measure := func(s: String) -> float: return _line_width(s)
+	var pending := _arena.turn_controller.pending_attack_count(_player)
+	assert_int(pending).is_equal(1)
+	var rows := FirePreview.why(_player, false)
+	assert_array(rows).is_not_empty()
+	var short := FirePreview.short_text(rows[0])
+
+	var clipped := TouchLayout.status_text(
+		_controls.turn_status_text(), TouchLayout.status_avail(_controls), measure
+	)
+
+	assert_str(clipped).starts_with(TurnStatus.INTENT_INCOMING % 1)
+	assert_str(clipped).contains(short)
+	# Negative control: the old, unfitted line clipped to the same room loses the reason.
+	var old := TurnStatus.touch_text(_player, true, "", _controls._infusion)
+	var old_clipped := TouchLayout.status_text(old, TouchLayout.status_avail(_controls), measure)
+	assert_str(old_clipped).not_contains(str(rows[0]["text"]))
+
+
 ## One rig per test: a second `phone_rig` in the same test trips the ledger's grant guard.
 func _assert_strip_is_the_old_rect(viewport: Vector2) -> void:
 	await _rig(viewport, true)

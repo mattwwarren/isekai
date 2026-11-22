@@ -427,6 +427,13 @@ line carries the same first reason and count, without the verb. Hold hides all o
 `, needs <verb>` after `trigger not met yet`, only when exactly one verb would complete the
 trigger. It never says the skill fires at once.
 
+#1190. The full form above stays wherever the whole line fits. When it would not, the line
+switches to the short words below, and the count leads its segment: `+N · name: short`. If that
+still does not fit after `fires:`, the segment moves to the front, so a clip can only cut the
+`fires:` part, never the count or the reason. One reason carries no count. The tooltip always
+lists every reason in the full form. Touch has no tooltip and no verb, so its not-yet reason
+reads `not yet`, never `needs <verb>`.
+
 | Key | Say |
 | --- | --- |
 | not_armed | not armed |
@@ -437,6 +444,13 @@ trigger. It never says the skill fires at once.
 | row | %s: %s |
 | more | +%d more |
 | separator | • |
+| short_not_armed | unarmed |
+| short_no_mana | no mana |
+| short_next_turn | next turn |
+| short_not_yet | not yet |
+| short_needs | needs %s |
+| count | +%d |
+| count_sep | · |
 
 ## The status strip
 

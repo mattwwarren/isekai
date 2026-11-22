@@ -924,7 +924,12 @@ func _draw_turn_move_pad(font: Font) -> void:
 func turn_status_text() -> String:
 	var fresh := Time.get_ticks_msec() < _turn_feedback_until_ms  # wall-clock: presentation
 	var feedback := _turn_feedback if fresh else ""
-	return TurnStatus.touch_text(player, _can_choose_turn_action(), feedback, _infusion)
+	var font := ThemeDB.fallback_font
+	var measure := func(line: String) -> float:
+		return font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE).x
+	var avail := TouchLayout.status_avail(self, _social_menu_open)
+	var can_choose := _can_choose_turn_action()
+	return TurnStatus.touch_text(player, can_choose, feedback, _infusion, avail, measure)
 
 
 func _draw_turn_status(font: Font) -> void:
