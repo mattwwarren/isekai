@@ -16,6 +16,10 @@ const BAND_GAP_PX := float(UITokens.SPACE_1)
 const CLUSTER_GAP_PX := float(UITokens.SPACE_2)
 ## One pool cell at least this wide: the label (44) and the value (76), the existing widths.
 const POOL_CELL_MIN_PX := UITokens.POOL_LABEL_WIDTH + UITokens.POOL_NUMBER_WIDTH
+## Compact pool cells use the short labels and the shortest value width that still holds a
+## value such as `100/100`. The saved width lets the skill group keep all four compact chips
+## visible at the 576 px row floor.
+const COMPACT_POOL_CELL_PX := UITokens.SPACE_4 + UITokens.POOL_NUMBER_WIDTH - UITokens.SPACE_5
 const CELL_GAP_PX := float(UITokens.SPACE_1)
 const SKILL_ARMED_W_PX := UITokens.SKILL_ROW_ARMED_WIDTH
 const SKILL_GROUP_MAX_PX := 300.0
@@ -80,7 +84,9 @@ static func status_limits(viewport: Vector2, insets: Vector4) -> Rect2:
 ## Returns `Vector2(cell_width, group_width)`.
 static func split(row_width: float) -> Vector2:
 	var group := clampf(
-		row_width - 4.0 * POOL_CELL_MIN_PX - 4.0 * CELL_GAP_PX, SKILL_ARMED_W_PX, SKILL_GROUP_MAX_PX
+		row_width - 4.0 * COMPACT_POOL_CELL_PX - 4.0 * CELL_GAP_PX,
+		SKILL_ARMED_W_PX + UITokens.SKILL_ROW_CHIP_WIDTH * UITokens.SKILL_ROW_MAX_SHOWN,
+		SKILL_GROUP_MAX_PX
 	)
 	var cell := (row_width - group - 4.0 * CELL_GAP_PX) / 4.0
 	return Vector2(cell, group)

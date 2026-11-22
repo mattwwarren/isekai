@@ -172,6 +172,8 @@ func _row_mode_now() -> bool:
 ## Moves the pools, the skill row and the strip between the column and the top row. The scale
 ## follows the mode: the row is always 1.0, the column returns to its height fit.
 func _set_row_mode(on: bool) -> void:
+	if on:
+		_ensure_row_nodes()
 	_row_mode = on
 	var pool_parent: Node = _row_box if on else _stack
 	for id: StringName in PoolReadout.POOLS:
@@ -187,6 +189,8 @@ func _set_row_mode(on: bool) -> void:
 	_panel.visible = not on
 	_ui_scale = 1.0 if on else _scale_for(_fit_size)
 	_panel.reset_size()
+	if not on:
+		_dispose_row_nodes()
 
 
 ## Lays one pool cell out for the mode: the bar moves to the cell's second line in the top row
@@ -210,6 +214,16 @@ func _arrange_cell(id: StringName, on: bool) -> void:
 	(row["red"] as Label).custom_minimum_size.x = (
 		0.0 if on else UITokens.PANEL_POOLS.x - UITokens.SPACE_2 * 2.0
 	)
+	var label := row["label"] as Label
+	var number := row["number"] as Label
+	if on:
+		label.text = PoolReadout.COMPACT_LABELS[id]
+		label.custom_minimum_size.x = UITokens.SPACE_4
+		number.custom_minimum_size.x = UITokens.POOL_NUMBER_WIDTH - UITokens.SPACE_5
+	else:
+		label.text = PoolReadout.LABELS[id]
+		label.custom_minimum_size.x = UITokens.POOL_LABEL_WIDTH
+		number.custom_minimum_size.x = UITokens.POOL_NUMBER_WIDTH
 
 
 ## The scale `_fit_to` gives `viewport_size`: H3's design fit, the pools and the skill row.
@@ -518,8 +532,18 @@ func _build() -> void:
 	_strip.layout_changed.connect(_panel.reset_size)
 	_stack.add_child(_strip)
 	_panel.reset_size()
-	# The top row (#1192): the pools and the skill row across the top, the strip in the band under
-	# them. Hidden until the touch controls need the row (`_sync_mode`).
+	# The open list overlays the panel, so it sits beside the box and never in its stack.
+	_list = StatusList.new()
+	_list.name = "StatusList"
+	add_child(_list)
+	_strip.attach_list(_list)
+
+
+## Build the alternate containers only when a phone actually enters row mode. A desktop panel's
+## child tree therefore remains the original column, not a column plus hidden phone scaffolding.
+func _ensure_row_nodes() -> void:
+	if _row_panel != null:
+		return
 	_row_box = HBoxContainer.new()
 	_row_box.add_theme_constant_override("separation", UITokens.SPACE_1)
 	_row_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -528,11 +552,18 @@ func _build() -> void:
 	add_child(_row_panel)
 	_state_panel = _ground_panel("StatePanel")
 	add_child(_state_panel)
-	# The open list overlays the panel, so it sits beside the box and never in its stack.
-	_list = StatusList.new()
-	_list.name = "StatusList"
-	add_child(_list)
-	_strip.attach_list(_list)
+
+
+## Drop the alternate containers again after returning to the column form. This keeps a later
+## desktop fit as node-for-node as the initial desktop fit.
+func _dispose_row_nodes() -> void:
+	if _row_panel == null:
+		return
+	_row_panel.free()
+	_state_panel.free()
+	_row_panel = null
+	_row_box = null
+	_state_panel = null
 
 
 ## The skill row (RFC 0018 H3), or null before the panel is built.

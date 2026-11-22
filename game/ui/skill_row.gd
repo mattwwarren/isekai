@@ -231,6 +231,12 @@ func set_compact(on: bool) -> void:
 	_compact = on
 	_stack.vertical = not on
 	_cells_box.vertical = not on
+	_stack.custom_minimum_size = Vector2.ZERO if on else _rect_size()
+	_cells_box.custom_minimum_size = (
+		Vector2.ZERO
+		if on
+		else Vector2(0.0, UITokens.SKILL_ROW_LINE_HEIGHT * UITokens.SKILL_ROW_MAX_SHOWN)
+	)
 	custom_minimum_size = (
 		Vector2(0.0, UITokens.SKILL_ROW_LINE_HEIGHT)
 		if on

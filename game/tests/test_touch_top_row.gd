@@ -300,13 +300,24 @@ func test_the_social_menu_in_a_fight_sits_inside_the_cluster_budget() -> void:
 	assert_bool(band.position.y >= 52.0).is_true()
 
 
-## A third row above the grid (a nine-button fight) is a transient overlay: arithmetic only.
+## A third row above the grid uses the row-mode overflow slot, below the band and beside the pad.
 func test_a_row_three_overlay_stays_on_screen() -> void:
 	var centre := TouchLayout.above_grid_center(0, 3, PHONE, Vector4.ZERO, GUARD)
-	assert_float(centre.y).is_equal_approx(54.25, 0.05)
+	assert_float(centre.y).is_equal_approx(122.39, 0.05)
 	var radius := TouchControls.BUTTON_RADIUS_PX * S844
-	assert_float(centre.y - radius).is_greater_equal(0.0)
+	assert_float(centre.y - radius).is_greater_equal(94.0 - TANGENT)
 	assert_float(radius * 2.0).is_greater_equal(UITokens.BUTTON_HEIGHT_TOUCH)
+	var row := TouchTopRow.row_rect(PHONE, Vector4.ZERO)
+	var band := TouchTopRow.band_rect(PHONE, Vector4.ZERO)
+	var centres: Array[Vector2] = []
+	for index: int in 4:
+		var item := TouchLayout.above_grid_center(index, 3, PHONE, Vector4.ZERO, GUARD)
+		centres.append(item)
+		assert_bool(StatusSupport.circle_misses_rect(item, radius, row)).is_true()
+		assert_bool(StatusSupport.circle_misses_rect(item, radius, band)).is_true()
+	for first: int in centres.size():
+		for second: int in range(first + 1, centres.size()):
+			assert_float(centres[first].distance_to(centres[second])).is_greater(2.0 * radius)
 
 
 # --- The red line and the open list --------------------------------------------
@@ -343,6 +354,14 @@ func test_the_open_list_drops_under_the_band_and_meets_no_circle() -> void:
 func test_the_576_row_is_still_all_four_pools() -> void:
 	await _rig(Vector2(576.0, 390.0), true)
 	_assert_four_pools_in_row(Vector2(576.0, 390.0))
+	var row := StatusSupport.top_row_rect(_panel())
+	var chips := StatusSupport.skill_chip_rects(_panel())
+	assert_int(chips.size()).is_equal(3)
+	for chip: Rect2 in chips:
+		assert_bool(row.encloses(chip)).is_true()
+	assert_float(_panel().skill_row()._stack.get_combined_minimum_size().y).is_equal(
+		UITokens.SKILL_ROW_LINE_HEIGHT
+	)
 
 
 func test_the_726_row_is_still_all_four_pools() -> void:
@@ -368,14 +387,14 @@ func test_the_desktop_cluster_is_node_for_node_unchanged() -> void:
 	await _rig(DESKTOP, false)
 	assert_float(TouchLayout.scale_of(_controls)).is_equal(1.0)
 	assert_vector(_controls.stick_center()).is_equal(Vector2(200.0, 448.0))
-	assert_bool(_panel().get_node("TopRow").visible).is_false()
+	assert_object(_panel().get_node_or_null("TopRow")).is_null()
 
 
 func test_the_wide_cluster_is_node_for_node_unchanged() -> void:
 	await _rig(WIDE, true)
 	assert_float(TouchLayout.scale_of(_controls)).is_equal(1.0)
 	assert_vector(_controls.stick_center()).is_equal(Vector2(200.0, 796.0))
-	assert_bool(_panel().get_node("TopRow").visible).is_false()
+	assert_object(_panel().get_node_or_null("TopRow")).is_null()
 
 
 # --- Input at the row-mode scale -------------------------------------------------

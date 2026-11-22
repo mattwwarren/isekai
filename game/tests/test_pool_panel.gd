@@ -446,7 +446,7 @@ func test_a_body_short_refusal_lights_only_the_body_row() -> void:
 func test_1152x648_without_touch_controls_is_unmoved() -> void:
 	var panel := _panel()
 	panel._fit_to(Vector2(1152.0, 648.0))
-	assert_bool(panel.get_node("TopRow").visible).is_false()
+	assert_object(panel.get_node_or_null("TopRow")).is_null()
 	assert_vector(panel.panel_rect().position).is_equal_approx(
 		Vector2(16.0, 16.0), Vector2(0.01, 0.01)
 	)
@@ -468,7 +468,7 @@ func test_the_panel_leaves_row_mode_when_the_viewport_widens() -> void:
 	assert_bool(panel.get_node("TopRow").visible).is_true()
 	assert_object(panel.status_strip().get_parent()).is_same(panel.get_node("StatePanel"))
 	panel._fit_to(Vector2(1152.0, 648.0))
-	assert_bool(panel.get_node("TopRow").visible).is_false()
+	assert_object(panel.get_node_or_null("TopRow")).is_null()
 	var stack := panel._stack
 	assert_object(stack.get_child(0)).is_same(panel._rows[&"hp"]["column"])
 	assert_object(stack.get_child(4)).is_same(panel.skill_row())
@@ -487,6 +487,6 @@ func test_the_panel_leaves_row_mode_on_the_frame_the_touch_controls_go() -> void
 	_player.get_node("TouchControlsLayer").queue_free()
 	await StatusSupport.settle(self)
 	panel._process(0.0)
-	assert_bool(panel.get_node("TopRow").visible).is_false()
+	assert_object(panel.get_node_or_null("TopRow")).is_null()
 	assert_float(panel.scale.x).is_equal_approx(PoolPanel._scale_for(viewport), 0.0001)
 	assert_object(panel._stack.get_child(4)).is_same(panel.skill_row())

@@ -123,10 +123,34 @@ static func button_center(
 static func above_grid_center(
 	index: int, button_rows: int, viewport: Vector2, insets: Vector4, bottom_margin: float
 ) -> Vector2:
+	if TouchTopRow.applies(viewport, insets) and button_rows >= GRID_ROWS:
+		return _overflow_center(index, viewport, insets, bottom_margin)
 	var row := button_rows + index / TouchControls.BUTTON_COLUMNS
 	return stacked_center(
 		index % TouchControls.BUTTON_COLUMNS, row, viewport, insets, bottom_margin
 	)
+
+
+## A fourth grid row would cross the pool row at the minimum scale. Overflow entries instead use
+## the free strip between the movement pad and the action grid, in two columns, still below the
+## status band and above the gesture guard.
+static func _overflow_center(
+	index: int, viewport: Vector2, insets: Vector4, bottom_margin: float
+) -> Vector2:
+	var scale := scale_for(viewport, insets, bottom_margin)
+	var radius := TouchControls.BUTTON_RADIUS_PX * scale
+	var pad := _pad_radius_for(viewport, insets, bottom_margin)
+	var stick := stick_center(viewport, insets, bottom_margin)
+	var x := stick.x + pad + radius + UITokens.SPACE_2
+	var y := TouchTopRow.cluster_top(viewport, insets) + radius
+	return Vector2(
+		x + float(index % 2) * _step() * scale,
+		y + float(index / 2) * _step() * scale
+	)
+
+
+static func _pad_radius_for(viewport: Vector2, insets: Vector4, bottom_margin: float) -> float:
+	return TouchCluster.PAD_DRAWN_RADIUS_PX * scale_for(viewport, insets, bottom_margin)
 
 
 ## The circle at `column` of grid row `row` (row 0 is the bottom one).
