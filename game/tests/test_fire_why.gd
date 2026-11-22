@@ -373,6 +373,88 @@ func test_the_line_with_why_is_the_plain_line_when_holding_or_with_no_rows() -> 
 	)
 
 
+## #1190: the short word for each reason, `name: short`; `needs <verb>` when the row has one.
+func test_the_short_text_is_the_row_name_and_its_short_word() -> void:
+	var cases := [
+		[{"name": "One", "reason": FirePreview.NOT_ARMED, "verb": ""}, "One: unarmed"],
+		[{"name": "One", "reason": FirePreview.NO_MANA, "verb": ""}, "One: no mana"],
+		[{"name": "One", "reason": FirePreview.NEXT_TURN, "verb": ""}, "One: next turn"],
+		[{"name": "One", "reason": FirePreview.NOT_YET, "verb": ""}, "One: not yet"],
+		[{"name": "One", "reason": FirePreview.NOT_YET, "verb": "strike"}, "One: needs strike"],
+		[{"name": "One", "text": "One: SENTINEL"}, "One: SENTINEL"],
+		[{"name": "One", "reason": "unknown", "text": "One: odd"}, "One: odd"],
+	]
+	for case: Array in cases:
+		assert_str(FirePreview.short_text(case[0])).is_equal(case[1])
+
+
+## #1190: the fit ladder. Full form where it fits, then count-first after `fires:`, then
+## reason-first. Measured at 8 px a character.
+func test_fit_line_walks_full_then_count_first_then_reason_first() -> void:
+	var measure: Callable = func(s: String) -> float: return float(s.length()) * 8.0
+	var preview := {"ids": [], "names": [], "mana": 0.0}
+	var base := FirePreview.line(preview, false)
+	var rows := [
+		{"name": "One", "reason": FirePreview.NOT_ARMED, "verb": "", "text": "One: not armed"},
+		{"name": "Two", "reason": FirePreview.NO_MANA, "verb": "", "text": "Two: not enough mana"},
+		{"name": "Six", "reason": FirePreview.NEXT_TURN, "verb": "", "text": "Six: fires next turn"},
+	]
+	var one := rows.slice(0, 1)
+	for group: Array in [rows, one]:
+		var full := FirePreview.line_with_why(preview, false, group)
+		assert_str(FirePreview.fit_line(preview, false, group, 1.0e6, measure)).is_equal(full)
+		assert_str(FirePreview.fit_line(preview, false, group, measure.call(full), measure)).is_equal(
+			full
+		)
+
+	var segment := "+2 · One: unarmed"
+	var tier_two := base + "  •  " + segment
+	var full_w: float = measure.call(FirePreview.line_with_why(preview, false, rows))
+	assert_float(measure.call(tier_two)).is_less(full_w)
+	assert_str(FirePreview.fit_line(preview, false, rows, full_w - 1.0, measure)).is_equal(
+		tier_two
+	)
+	assert_str(
+		FirePreview.fit_line(preview, false, rows, measure.call(tier_two), measure)
+	).is_equal(tier_two)
+	var tier_three := segment + "  •  " + base
+	var tight: float = measure.call(tier_two) - 1.0
+	assert_str(FirePreview.fit_line(preview, false, rows, tight, measure)).is_equal(tier_three)
+	# A zero or negative budget with a valid measure is the tightest case: reason-first.
+	assert_str(FirePreview.fit_line(preview, false, rows, 0.0, measure)).is_equal(tier_three)
+	assert_str(FirePreview.fit_line(preview, false, rows, -1.0, measure)).is_equal(tier_three)
+	for text: String in [tier_two, tier_three]:
+		assert_str(text).contains(segment)
+	assert_str(tier_three.left(segment.length())).is_equal(segment)
+
+	# One row has no count in any tier.
+	assert_str(FirePreview.fit_line(preview, false, one, 0.0, measure)).is_equal(
+		"One: unarmed  •  " + base
+	)
+	var one_two := base + "  •  One: unarmed"
+	assert_str(FirePreview.fit_line(preview, false, one, measure.call(one_two), measure)).is_equal(
+		one_two
+	)
+
+
+func test_fit_line_stands_down_while_holding_with_no_rows_or_no_measure() -> void:
+	var measure: Callable = func(s: String) -> float: return float(s.length()) * 8.0
+	var preview := {"ids": [], "names": [], "mana": 0.0}
+	var rows := [
+		{"name": "One", "reason": FirePreview.NOT_ARMED, "verb": "", "text": "One: not armed"},
+		{"name": "Two", "reason": FirePreview.NO_MANA, "verb": "", "text": "Two: not enough mana"},
+	]
+	assert_str(FirePreview.fit_line(preview, true, rows, 0.0, measure)).is_equal(
+		FirePreview.line(preview, true)
+	)
+	assert_str(FirePreview.fit_line(preview, false, [], 0.0, measure)).is_equal(
+		FirePreview.line(preview, false)
+	)
+	assert_str(FirePreview.fit_line(preview, false, rows, 0.0, Callable())).is_equal(
+		FirePreview.line_with_why(preview, false, rows)
+	)
+
+
 func test_the_tooltip_has_one_line_per_row() -> void:
 	var rows := [{"text": "One: not armed"}, {"text": "Two: trigger not met yet, needs dodge"}]
 
@@ -392,8 +474,31 @@ func test_glossary_fire_preview_wording_matches_the_code() -> void:
 			for row: Array in table["rows"]:
 				say[row[0]] = row[1]
 	assert_array(say.keys()).is_equal(
-		["not_armed", "no_mana", "next_turn", "not_yet", "needs", "row", "more", "separator"]
+		[
+			"not_armed",
+			"no_mana",
+			"next_turn",
+			"not_yet",
+			"needs",
+			"row",
+			"more",
+			"separator",
+			"short_not_armed",
+			"short_no_mana",
+			"short_next_turn",
+			"short_not_yet",
+			"short_needs",
+			"count",
+			"count_sep",
+		]
 	)
+	assert_str(say["short_not_armed"]).is_equal(FirePreview.SHORT_TEXT[FirePreview.NOT_ARMED])
+	assert_str(say["short_no_mana"]).is_equal(FirePreview.SHORT_TEXT[FirePreview.NO_MANA])
+	assert_str(say["short_next_turn"]).is_equal(FirePreview.SHORT_TEXT[FirePreview.NEXT_TURN])
+	assert_str(say["short_not_yet"]).is_equal(FirePreview.SHORT_TEXT[FirePreview.NOT_YET])
+	assert_str(say["short_needs"]).is_equal(FirePreview.SHORT_NEEDS_FORMAT)
+	assert_str(say["count"]).is_equal(FirePreview.COUNT_FORMAT)
+	assert_str(" %s " % say["count_sep"]).is_equal(FirePreview.COUNT_SEP)
 	assert_str(say["not_armed"]).is_equal(FirePreview.REASON_TEXT[FirePreview.NOT_ARMED])
 	assert_str(say["no_mana"]).is_equal(FirePreview.REASON_TEXT[FirePreview.NO_MANA])
 	assert_str(say["next_turn"]).is_equal(FirePreview.REASON_TEXT[FirePreview.NEXT_TURN])
