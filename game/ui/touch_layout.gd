@@ -125,7 +125,11 @@ static func above_grid_center(
 ) -> Vector2:
 	var row := button_rows + index / TouchControls.BUTTON_COLUMNS
 	if TouchTopRow.applies(viewport, insets) and row >= GRID_ROWS:
-		return _overflow_center(index, viewport, insets, bottom_margin)
+		# The overflow slot counts from its own first entry, not from the first
+		# item of the list: a downed payer's fifth entry (index 4 with two button
+		# rows) is overflow entry 0.
+		var first_overflow := maxi(0, GRID_ROWS - button_rows) * TouchControls.BUTTON_COLUMNS
+		return _overflow_center(index - first_overflow, viewport, insets, bottom_margin)
 	return stacked_center(
 		index % TouchControls.BUTTON_COLUMNS, row, viewport, insets, bottom_margin
 	)
@@ -143,10 +147,7 @@ static func _overflow_center(
 	var stick := stick_center(viewport, insets, bottom_margin)
 	var x := stick.x + pad + radius + UITokens.SPACE_2
 	var y := TouchTopRow.cluster_top(viewport, insets) + radius
-	return Vector2(
-		x + float(index % 2) * _step() * scale,
-		y + float(index / 2) * _step() * scale
-	)
+	return Vector2(x + float(index % 2) * _step() * scale, y + float(index / 2) * _step() * scale)
 
 
 static func _pad_radius_for(viewport: Vector2, insets: Vector4, bottom_margin: float) -> float:
