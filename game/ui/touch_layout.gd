@@ -102,6 +102,7 @@ static func grid_column_x(
 		- insets.z
 		- (TouchControls.BUTTON_EDGE_MARGIN_PX + radius) * scale
 		- float(TouchControls.BUTTON_COLUMNS - 1 - column) * _step() * scale
+		+ _row_centre_clearance(viewport, insets, scale)
 	)
 
 
@@ -173,6 +174,26 @@ static func stacked_center(
 ## The distance between two neighbouring grid circles' centres at full size.
 static func _step() -> float:
 	return TouchControls.BUTTON_RADIUS_PX * 2.0 + TouchControls.BUTTON_GAP_PX
+
+
+## At the narrow row floor the leftmost action circle can reach the viewport midpoint. Move the
+## whole right-hand grid just enough to leave the middle clear; the row's right margin has room for
+## this shift and the full-size layout remains byte for byte unchanged.
+static func _row_centre_clearance(viewport: Vector2, insets: Vector4, scale: float) -> float:
+	if not TouchTopRow.applies(viewport, insets):
+		return 0.0
+	var leftmost := (
+		viewport.x
+		- insets.z
+		- (TouchControls.BUTTON_EDGE_MARGIN_PX + TouchControls.BUTTON_RADIUS_PX) * scale
+		- float(TouchControls.BUTTON_COLUMNS - 1) * _step() * scale
+		- TouchControls.BUTTON_RADIUS_PX * scale
+	)
+	return clampf(
+		viewport.x * 0.5 + UITokens.SPACE_1 - leftmost,
+		0.0,
+		TouchControls.BUTTON_EDGE_MARGIN_PX * scale
+	)
 
 
 ## The grid's full-size width plus its right margin: 612.

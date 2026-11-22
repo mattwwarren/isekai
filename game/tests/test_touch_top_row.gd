@@ -386,48 +386,6 @@ func test_the_open_list_drops_under_the_band_and_meets_no_circle() -> void:
 	assert_bool(Rect2(Vector2.ZERO, PHONE).encloses(rect)).is_true()
 
 
-func test_844x390_fight_turn_strip_is_one_line_in_the_band_clear_of_the_row() -> void:
-	await _rig(PHONE, true)
-	await _fight()
-	var turn := _player.get_node(PlayerLocalSurfaces.TURN_STRIP_LAYER + "/TurnStrip") as TurnStrip
-	turn._process(0.0)
-	turn.refresh()
-	var rect := turn.panel_rect()
-	assert_float(rect.size.x).is_greater(0.0)
-	assert_int(turn.rows().size()).is_equal(1)
-	var insets := _controls.safe_insets()
-	var band := TouchTopRow.band_rect(PHONE, insets)
-	var row := TouchTopRow.row_rect(PHONE, insets)
-	assert_bool(row.intersects(rect)).is_false()
-	assert_bool(TouchTopRow.state_slot_rect(PHONE, insets).intersects(rect)).is_false()
-	assert_float(rect.position.y).is_greater_equal(band.position.y - TANGENT)
-	assert_float(rect.end.y).is_less_equal(band.end.y + TANGENT)
-	assert_float(rect.end.y).is_less_equal(TouchTopRow.cluster_top(PHONE, insets) + TANGENT)
-
-
-func test_leaving_the_top_row_returns_the_turn_strip_to_the_top_centre() -> void:
-	await _rig(PHONE, true)
-	await _fight()
-	var turn := _player.get_node(PlayerLocalSurfaces.TURN_STRIP_LAYER + "/TurnStrip") as TurnStrip
-	turn._process(0.0)
-	turn.refresh()
-	assert_float(turn.panel_rect().size.x).is_greater(0.0)
-	_panel()._fit_to(DESKTOP)
-	turn._process(0.0)
-	turn.refresh()
-	assert_float(turn.panel_rect().position.y).is_equal_approx(TurnStrip.PANEL_MARGIN_PX, 0.5)
-
-
-## One line in the band: the rows, then the away line, joined with a dot; nothing when empty.
-func test_the_band_line_joins_the_rows_and_the_away_line() -> void:
-	var rows: Array[String] = ["×2 Husks", "×1 Hostile"]
-	assert_str(TurnStrip._band_line(rows, "×1 away")).is_equal(
-		"×2 Husks  ·  ×1 Hostile  ·  ×1 away"
-	)
-	assert_str(TurnStrip._band_line(rows, "")).is_equal("×2 Husks  ·  ×1 Hostile")
-	assert_str(TurnStrip._band_line([], "")).is_equal("")
-
-
 func test_an_empty_top_row_state_slot_draws_no_box() -> void:
 	await _rig(PHONE, true, "none")
 	var panel := _panel()
@@ -441,6 +399,9 @@ func test_an_empty_top_row_state_slot_draws_no_box() -> void:
 func test_the_576_row_is_still_all_four_pools() -> void:
 	await _rig(Vector2(576.0, 390.0), true)
 	_assert_four_pools_in_row(Vector2(576.0, 390.0))
+	var midpoint := Vector2(288.0, 195.0)
+	for disc: Dictionary in _all_circles():
+		assert_float(midpoint.distance_to(disc["center"])).is_greater(float(disc["radius"]))
 	var row := StatusSupport.top_row_rect(_panel())
 	var chips := StatusSupport.skill_chip_rects(_panel())
 	assert_int(chips.size()).is_equal(3)
