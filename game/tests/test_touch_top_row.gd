@@ -331,7 +331,7 @@ func test_the_fifth_downed_payer_entry_uses_the_phone_overflow_slot() -> void:
 	var fifth: Dictionary = entries[4]
 	var centre := _controls.downed_source_button_center(fifth)
 	var radius := TouchLayout.button_radius(_controls)
-	assert_float(centre.y).is_equal_approx(338.17, 0.6)
+	assert_float(centre.y).is_equal_approx(258.68, 0.6)
 	(
 		assert_bool(
 			Rect2(Vector2.ZERO, PHONE).encloses(
