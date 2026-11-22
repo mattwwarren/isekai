@@ -13,6 +13,8 @@ const POOLS: Array[StringName] = [&"hp", &"will", &"mana", &"body"]
 const LABELS := {&"hp": "HP", &"will": "Will", &"mana": "Mana", &"body": "Body"}
 ## Plain words only (D-PLAIN). "red" is already on-screen vocabulary.
 const RED_LINE := "%s is in the red: %d below empty. Verbs can fail."
+## The short red word for a pool cell in the phone top row (#1192), in place of its bar.
+const RED_SHORT := "in the red"
 
 
 ## One row per pool on the local body, read off the replicated fields.

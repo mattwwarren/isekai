@@ -31,15 +31,23 @@ var player: PlayerActor = null
 
 var _ui_scale := 1.0
 var _panel: PanelContainer = null
+var _stack: VBoxContainer = null
 var _strip: StatusStrip = null
 var _list: StatusList = null
 ## The viewport the last `_fit_to` fitted, so the per-frame room uses it and not a test's 64x64.
 var _fit_size := Vector2.ZERO
 ## pool id -> { "label": Label, "bar": ProgressBar, "number": Label, "red": Label,
-## "column": Control }
+## "column": Control, "line": Control }
 var _rows: Dictionary = {}
 ## The skill row under the pool rows (RFC 0018 H3, #1087). Local body only, as the panel is.
 var _skill_row: SkillRow = null
+## The phone top-row mode (#1192): the same nodes, re-parented into `_row_panel` (the four pools
+## and the skill row across the top) and `_state_panel` (the strip in the band). Entered while the
+## touch controls need the top of the screen; see `TouchTopRow.applies`.
+var _row_mode := false
+var _row_panel: PanelContainer = null
+var _row_box: HBoxContainer = null
+var _state_panel: PanelContainer = null
 
 
 func _ready() -> void:
@@ -92,7 +100,13 @@ func refresh() -> void:
 		var was_shown := red.visible
 		red.visible = PoolReadout.is_red_pool(id) and deficit > 0
 		if red.visible:
-			red.text = PoolReadout.red_line(entry["label"], deficit)
+			red.text = (
+				PoolReadout.RED_SHORT
+				if _row_mode
+				else PoolReadout.red_line(entry["label"], deficit)
+			)
+		# In the top row a red pool's short word takes the bar's place, so the row never grows.
+		(row["bar"] as ProgressBar).visible = not (_row_mode and red.visible)
 		if red.visible != was_shown:
 			_panel.reset_size()
 	_refresh_flash()
@@ -130,8 +144,72 @@ func _fit_to(viewport_size: Vector2) -> void:
 	# The fit reserves the skill row's fixed design height, so the scale never moves as skills
 	# come and go (RFC 0018 H3). The strip is not in it (R-FIT): it takes the room left.
 	_ui_scale = _scale_for(viewport_size)
+	_sync_mode()
+	if _row_mode:
+		_ui_scale = 1.0
 	_apply_room()
 	_place()
+
+
+## Enters or leaves the top-row mode when the touch controls and the viewport say so. Runs at
+## every fit and every frame, so a touch node that appears, goes or changes insets flips the mode
+## on that frame, not only at the next fit.
+func _sync_mode() -> void:
+	if _panel == null:
+		return
+	var on := _row_mode_now()
+	if on != _row_mode:
+		_set_row_mode(on)
+
+
+## True while the touch controls need the top row: they exist and `TouchTopRow.applies` at the
+## viewport the panel last fitted, with the controls' own safe insets.
+func _row_mode_now() -> bool:
+	var touch := _touch_controls()
+	return touch != null and TouchTopRow.applies(_fit_size, touch.safe_insets())
+
+
+## Moves the pools, the skill row and the strip between the column and the top row. The scale
+## follows the mode: the row is always 1.0, the column returns to its height fit.
+func _set_row_mode(on: bool) -> void:
+	_row_mode = on
+	var pool_parent: Node = _row_box if on else _stack
+	for id: StringName in PoolReadout.POOLS:
+		var column := _rows[id]["column"] as Control
+		column.reparent(pool_parent, false)
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
+		_arrange_cell(id, on)
+	_skill_row.reparent(pool_parent, false)
+	_skill_row.set_compact(on)
+	_strip.reparent(_state_panel if on else _stack, false)
+	_row_panel.visible = on
+	_state_panel.visible = on
+	_panel.visible = not on
+	_ui_scale = 1.0 if on else _scale_for(_fit_size)
+	_panel.reset_size()
+
+
+## Lays one pool cell out for the mode: the bar moves to the cell's second line in the top row
+## (label and value on the first), and the red word may take the cell's full width there.
+func _arrange_cell(id: StringName, on: bool) -> void:
+	var row: Dictionary = _rows[id]
+	var bar := row["bar"] as ProgressBar
+	var line := row["line"] as Control
+	var column := row["column"] as Control
+	if on:
+		bar.reparent(column, false)
+		column.move_child(bar, 1)
+	else:
+		bar.reparent(line, false)
+		line.move_child(bar, 1)
+	# The value line is label and number only in the top row: no separation, so a cell is 120 px.
+	if on:
+		line.add_theme_constant_override("separation", 0)
+	else:
+		line.remove_theme_constant_override("separation")
+	(row["red"] as Label).custom_minimum_size.x = (
+		0.0 if on else UITokens.PANEL_POOLS.x - UITokens.SPACE_2 * 2.0
+	)
 
 
 ## The scale `_fit_to` gives `viewport_size`: H3's design fit, the pools and the skill row.
@@ -184,13 +262,12 @@ static func strip_room(
 func _apply_room() -> void:
 	if _strip == null or _list == null or _fit_size.y <= 0.0:
 		return
+	if _row_mode:
+		_apply_row_room()
+		return
 	var block := pool_block_height()
 	var inset := _touch_safe_inset()
-	var bar := INF
-	if player != null and player.screens != null:
-		var menu := player.screens.battle_action_menu()
-		if menu != null and menu.visible:
-			bar = menu.bar_top()
+	var bar := _bar_top()
 	var touch := _touch_controls()
 	var scale_now := _scale_for(_fit_size)
 	_strip.set_room(
@@ -214,6 +291,30 @@ func _apply_room() -> void:
 		)
 
 
+## The battle action bar's top in viewport pixels while that menu is up, else `INF`.
+func _bar_top() -> float:
+	if player != null and player.screens != null:
+		var menu := player.screens.battle_action_menu()
+		if menu != null and menu.visible:
+			return menu.bar_top()
+	return INF
+
+
+## The top row's room (#1192): the strip takes one compact unit of the band, the skill chips take
+## the group's width, and the open list takes the tallest control-free run under the band.
+func _apply_row_room() -> void:
+	var inset := _touch_safe_inset()
+	var row := TouchTopRow.row_rect(_fit_size, inset)
+	_skill_row.custom_minimum_size.x = TouchTopRow.split(row.size.x).y
+	_strip.set_room(UITokens.STATUS_COMPACT_UNIT_PX)
+	var slot := list_slot(_fit_size, pool_block_height(), inset, _bar_top(), _touch_controls())
+	var rect: Rect2 = slot["rect"]
+	if slot["kind"] == &"none":
+		_list.set_extent(0.0, 0.0, 0.0)
+	else:
+		_list.set_extent(rect.position.y, rect.size.y, 0.0, rect.position.x)
+
+
 ## Where the strip must end, in viewport pixels, so it stays above the touch controls on the
 ## panel's side (R2′): its start plus the clear run below it. `INF` with no touch controls.
 func _strip_bound(block: float, inset: Vector4, scale_now: float, touch: TouchControls) -> float:
@@ -231,6 +332,8 @@ func _strip_bound(block: float, inset: Vector4, scale_now: float, touch: TouchCo
 static func list_slot(
 	viewport_size: Vector2, pool_block: float, inset: Vector4, bar: float, controls: TouchControls
 ) -> Dictionary:
+	if controls != null and TouchTopRow.applies(viewport_size, controls.safe_insets()):
+		return _row_list_slot(viewport_size, inset, bar, controls)
 	var scale_now := _scale_for(viewport_size)
 	var origin := _origin(scale_now, inset)
 	var width := UITokens.PANEL_POOLS.x * scale_now
@@ -261,6 +364,29 @@ static func list_slot(
 	return {"kind": &"none", "rect": Rect2()}
 
 
+## The open list in the top-row mode (#1192): the state slot's column, under the band, in the
+## tallest run no control's touch reach comes within `BUTTON_HIT_MARGIN_PX` of. `&"gap"`, or
+## `&"none"` when no run is a compact unit tall.
+static func _row_list_slot(
+	viewport_size: Vector2, inset: Vector4, bar: float, controls: TouchControls
+) -> Dictionary:
+	var x := TouchTopRow.row_rect(viewport_size, inset).position.x
+	var top := TouchTopRow.band_rect(viewport_size, inset).end.y
+	var bottom := minf(viewport_size.y - maxf(0.0, inset.w), bar)
+	var width := TouchTopRow.STATE_SLOT_W_PX
+	var tallest := Vector2.ZERO
+	# The gap keeps the touch hit margin from every circle: a press just outside a drawn circle still
+	# reaches the D-pad or the stick, so the list must stay out of that reach too.
+	for gap: Vector2 in TouchCluster.free_gaps(
+		controls, x, x + width, top, bottom, TouchControls.BUTTON_HIT_MARGIN_PX
+	):
+		if gap.y - gap.x > tallest.y - tallest.x:
+			tallest = gap
+	if tallest.y - tallest.x >= UITokens.STATUS_COMPACT_UNIT_PX:
+		return {"kind": &"gap", "rect": Rect2(x, tallest.x, width, tallest.y - tallest.x)}
+	return {"kind": &"none", "rect": Rect2()}
+
+
 ## The box's top-left in viewport pixels, as `_place` puts it.
 static func _origin(scale_now: float, inset: Vector4) -> Vector2:
 	return (
@@ -283,6 +409,10 @@ func right_edge(viewport_size: Vector2) -> float:
 
 ## The scaled box at SPACE_4 from the top-left, clear of the touch safe area.
 func _place() -> void:
+	_sync_mode()
+	if _row_mode:
+		_place_row()
+		return
 	scale = Vector2.ONE * _ui_scale
 	var inset := _touch_safe_inset()
 	# A safe-area inset is never negative; a negative one would push the box off screen.
@@ -290,6 +420,20 @@ func _place() -> void:
 		Vector2(UITokens.SPACE_4, UITokens.SPACE_4) * _ui_scale
 		+ Vector2(maxf(0.0, inset.x), maxf(0.0, inset.y))
 	)
+
+
+## The top row's placement (#1192): the box is the whole viewport at scale 1, and the row and the
+## state slot sit inside it at their rects.
+func _place_row() -> void:
+	scale = Vector2.ONE
+	position = Vector2.ZERO
+	var inset := _touch_safe_inset()
+	var row := TouchTopRow.row_rect(_fit_size, inset)
+	_row_panel.position = row.position
+	_row_panel.size = row.size
+	var slot := TouchTopRow.state_slot_rect(_fit_size, inset)
+	_state_panel.position = slot.position
+	_state_panel.size = slot.size
 
 
 func _touch_safe_inset() -> Vector4:
@@ -307,6 +451,8 @@ func _touch_controls() -> TouchControls:
 ## The panel's rect in viewport coordinates, the way `TurnStrip.panel_bottom_px`
 ## reports its own.
 func panel_rect() -> Rect2:
+	if _row_mode:
+		return TouchTopRow.row_rect(_fit_size, _touch_safe_inset())
 	return Rect2(position, _panel.get_combined_minimum_size() * scale.x)
 
 
@@ -357,21 +503,31 @@ func _build() -> void:
 	_panel.add_theme_stylebox_override("panel", ground)
 	add_child(_panel)
 
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", UITokens.SPACE_1)
-	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.add_child(stack)
+	_stack = VBoxContainer.new()
+	_stack.add_theme_constant_override("separation", UITokens.SPACE_1)
+	_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.add_child(_stack)
 
 	for id: StringName in PoolReadout.POOLS:
-		stack.add_child(_build_row(id))
+		_stack.add_child(_build_row(id))
 	_skill_row = SkillRow.new()
 	_skill_row.name = SkillRow.NODE_NAME
-	stack.add_child(_skill_row)
+	_stack.add_child(_skill_row)
 	_strip = StatusStrip.new()
 	_strip.name = "StatusStrip"
 	_strip.layout_changed.connect(_panel.reset_size)
-	stack.add_child(_strip)
+	_stack.add_child(_strip)
 	_panel.reset_size()
+	# The top row (#1192): the pools and the skill row across the top, the strip in the band under
+	# them. Hidden until the touch controls need the row (`_sync_mode`).
+	_row_box = HBoxContainer.new()
+	_row_box.add_theme_constant_override("separation", UITokens.SPACE_1)
+	_row_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_row_panel = _ground_panel("TopRow")
+	_row_panel.add_child(_row_box)
+	add_child(_row_panel)
+	_state_panel = _ground_panel("StatePanel")
+	add_child(_state_panel)
 	# The open list overlays the panel, so it sits beside the box and never in its stack.
 	_list = StatusList.new()
 	_list.name = "StatusList"
@@ -421,8 +577,25 @@ func _build_row(id: StringName) -> Control:
 	red.visible = false
 	column.add_child(red)
 
-	_rows[id] = {"label": label, "bar": bar, "number": number, "red": red, "column": column}
+	_rows[id] = {
+		"label": label, "bar": bar, "number": number, "red": red, "column": column, "line": line
+	}
 	return column
+
+
+## A hidden ground panel for the top row's two boxes, with the column's ground and no inner margin.
+func _ground_panel(panel_name: String) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.name = panel_name
+	panel.visible = false
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ground := StyleBoxFlat.new()
+	ground.bg_color = UITokens.GROUND_PANEL
+	# No inner margin: the 576 px floor's four cells fill the row exactly (`TouchTopRow`), and a red
+	# pool's value line and caption (35 px) fit the 40 px row without one.
+	ground.set_content_margin_all(0.0)
+	panel.add_theme_stylebox_override("panel", ground)
+	return panel
 
 
 func _text_label(text: String, size: int, color: Color) -> Label:

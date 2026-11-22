@@ -1,11 +1,10 @@
 class_name TouchLayout
 extends RefCounted
 
-## Where the touch cluster goes when the screen is too narrow for it to sit beside the pool panel
-## (#1166). At 844x390 the right-hand action grid reaches back over the pool panel and the stick
-## pad covers its numbers, so below the width where the grid fits right of the panel the whole
-## cluster scales down and the pad starts right of the panel instead. Wide viewports keep today's
-## layout exactly (scale 1.0, the full-size margins), node for node.
+## Where the touch cluster goes on a touch screen (#1166, #1192). Where the full-size grid fits
+## right of the pool column the layout is full size, node for node. Below that width the pools run
+## across the top as one row (`TouchTopRow`, #1192), and the cluster sits under the band at a scale
+## that fits the height left below it, never under `TouchTopRow.MIN_SCALE`.
 ##
 ## Static and value-taking, like `TouchKeepLayout`, so the geometry is testable without a node and
 ## `touch_controls.gd` stays under its line ceiling. The scale is a pure function of the viewport,
@@ -13,14 +12,10 @@ extends RefCounted
 ## number. `TouchControls`, `PoolPanel` and `TouchCluster` are read by class name inside function
 ## bodies, never folded into a const here, so the classes never form a load cycle.
 ##
-## Insets are `Vector4(left, top, right, bottom)`. Below `MIN_SCALE` nothing changes (the layout
-## stays full size), so a pinned tiny or headless viewport keeps the geometry it always had.
+## Insets are `Vector4(left, top, right, bottom)`.
 
-## The smallest scale: the action button then has a 60 px diameter and the D-pad button 54, both
-## above `UITokens.BUTTON_HEIGHT_TOUCH`.
-const MIN_SCALE := 0.5
 ## The gap kept between the pool panel's right edge and the pad's left edge, and between the pad
-## and the grid.
+## and the grid. Used by the column layout only.
 const CLEAR_GAP_PX := float(UITokens.SPACE_4)
 ## The grid's design height: its bottom margin and three rows of circles, so the third row stays
 ## on screen.
@@ -37,23 +32,23 @@ const STATUS_MIN_WIDTH_PX := 120.0
 const STATUS_ELLIPSIS := "…"
 
 
-## The cluster scale for a viewport: 1.0 where the full-size grid fits right of the pool panel and
-## where even `MIN_SCALE` would not clear it, else the largest scale at which the pad, the grid and
-## their gap fit between the pool panel and the right edge, kept under what the height allows
-## (`bottom_margin` is the gesture guard or bottom inset).
+## The cluster scale for a viewport: 1.0 wherever `TouchTopRow` does not apply (the full-size grid
+## fits right of the pool column, or the usable width is under the row floor), else the largest
+## scale at which the grid's full height fits between the row's band and the bottom margin, kept
+## at or above `TouchTopRow.MIN_SCALE` (`bottom_margin` is the gesture guard or bottom inset).
 static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin := 0.0) -> float:
-	if viewport.x <= 0.0:
+	if viewport.x <= 0.0 or not TouchTopRow.applies(viewport, insets):
 		return 1.0
-	var clear_x := clear_x_for(viewport, insets)
-	var grid_span := _grid_span()
-	if viewport.x - insets.z - grid_span >= clear_x:
-		return 1.0
-	var pad_diameter := TouchCluster.PAD_DRAWN_RADIUS_PX * 2.0
-	var fit_x := (viewport.x - insets.z - clear_x - CLEAR_GAP_PX) / (pad_diameter + grid_span)
-	if fit_x < MIN_SCALE:
-		return 1.0
-	var fit_y := (viewport.y - bottom_margin - insets.y) / _grid_height()
-	return clampf(minf(fit_x, fit_y), MIN_SCALE, 1.0)
+	var fit_y := (
+		(viewport.y - bottom_margin - TouchTopRow.cluster_top(viewport, insets)) / _grid_height()
+	)
+	return clampf(fit_y, TouchTopRow.MIN_SCALE, 1.0)
+
+
+## True when the full-size grid fits right of the pool column: today's #1166 trigger, which the
+## row layout applies to every viewport where it does not hold.
+static func full_fits(viewport: Vector2, insets: Vector4) -> bool:
+	return viewport.x - insets.z - _grid_span() >= clear_x_for(viewport, insets)
 
 
 ## The scale for `controls`' live size and insets, so a test that sets either sees it at once.
@@ -88,19 +83,12 @@ static func clear_x_for(viewport: Vector2, insets: Vector4) -> float:
 	return PoolPanel.right_edge_for(viewport, insets) + CLEAR_GAP_PX
 
 
-## The stick and D-pad centre. Full size it is where it always was; compact, it sits so the pad's
-## left edge is `clear_x_for` and its bottom at the grid's bottom row, never left of the safe
-## inset.
+## The stick and D-pad centre: at the left safe inset and the bottom margin, at the cluster's scale
+## (1.0 full size, so wide viewports are where they always were).
 static func stick_center(viewport: Vector2, insets: Vector4, bottom_margin: float) -> Vector2:
 	var scale := scale_for(viewport, insets, bottom_margin)
 	var edge := TouchControls.STICK_EDGE_MARGIN_PX + TouchControls.STICK_RADIUS_PX
-	var x := insets.x + edge
-	if scale < 1.0:
-		x = maxf(
-			insets.x + edge * scale,
-			clear_x_for(viewport, insets) + TouchCluster.PAD_DRAWN_RADIUS_PX * scale
-		)
-	return Vector2(x, viewport.y - bottom_margin - edge * scale)
+	return Vector2(insets.x + edge * scale, viewport.y - bottom_margin - edge * scale)
 
 
 ## The shared x for the right-hand grid's columns.
@@ -194,13 +182,20 @@ static func status_rect_for(
 	viewport: Vector2, insets: Vector4, text_width: float, discs: Array[Dictionary]
 ) -> Rect2:
 	var top := insets.y + STATUS_TOP_PX
-	var width := text_width + STATUS_PAD_PX * 2.0
-	var natural := Rect2(
-		Vector2(viewport.x * 0.5 - text_width * 0.5 - STATUS_PAD_PX, top),
-		Vector2(width, STATUS_HEIGHT_PX)
-	)
 	var left_limit := clear_x_for(viewport, insets)
 	var right_limit := viewport.x - insets.z - CLEAR_GAP_PX
+	var centre_x := viewport.x * 0.5
+	if TouchTopRow.applies(viewport, insets):
+		# The row layout: the strip lives in the band under the pool row, right of the state slot.
+		var limits := TouchTopRow.status_limits(viewport, insets)
+		top = limits.position.y
+		left_limit = limits.position.x
+		right_limit = limits.end.x
+		centre_x = limits.get_center().x
+	var width := text_width + STATUS_PAD_PX * 2.0
+	var natural := Rect2(
+		Vector2(centre_x - text_width * 0.5 - STATUS_PAD_PX, top), Vector2(width, STATUS_HEIGHT_PX)
+	)
 	if (
 		natural.position.x >= left_limit
 		and natural.end.x <= right_limit

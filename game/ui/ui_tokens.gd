@@ -130,6 +130,8 @@ const SKILL_ROW_LINE_HEIGHT := 24.0
 const SKILL_ROW_MAX_SHOWN := 4
 const SKILL_ROW_REASON_HEIGHT := 32.0
 const SKILL_ROW_ARMED_WIDTH := 64.0
+## One skill chip in the phone top row (#1192): its sigil and cost chip, the name left off.
+const SKILL_ROW_CHIP_WIDTH := 48.0
 
 ## Heights a screen sets on its own buttons; the theme does not enforce them
 ## (a stylebox margin pads text, it is not a minimum size).
