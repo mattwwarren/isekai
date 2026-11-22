@@ -123,9 +123,9 @@ static func button_center(
 static func above_grid_center(
 	index: int, button_rows: int, viewport: Vector2, insets: Vector4, bottom_margin: float
 ) -> Vector2:
-	if TouchTopRow.applies(viewport, insets) and button_rows >= GRID_ROWS:
-		return _overflow_center(index, viewport, insets, bottom_margin)
 	var row := button_rows + index / TouchControls.BUTTON_COLUMNS
+	if TouchTopRow.applies(viewport, insets) and row >= GRID_ROWS:
+		return _overflow_center(index, viewport, insets, bottom_margin)
 	return stacked_center(
 		index % TouchControls.BUTTON_COLUMNS, row, viewport, insets, bottom_margin
 	)

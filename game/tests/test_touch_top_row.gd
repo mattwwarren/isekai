@@ -320,6 +320,41 @@ func test_a_row_three_overlay_stays_on_screen() -> void:
 			assert_float(centres[first].distance_to(centres[second])).is_greater(2.0 * radius)
 
 
+## A downed body has five payer entries: the fifth reaches row three and uses the same
+## overflow slot as a social entry, then remains reachable through the real touch path.
+func test_the_fifth_downed_payer_entry_uses_the_phone_overflow_slot() -> void:
+	await _rig(PHONE, true)
+	_player.is_downed = true
+	await StatusSupport.settle(self)
+	var entries := _controls._downed_source_actions()
+	assert_int(entries.size()).is_equal(5)
+	var fifth: Dictionary = entries[4]
+	var centre := _controls.downed_source_button_center(fifth)
+	var radius := TouchLayout.button_radius(_controls)
+	assert_float(centre.y).is_equal_approx(258.68, 0.6)
+	(
+		assert_bool(
+			Rect2(Vector2.ZERO, PHONE).encloses(
+				Rect2(centre - Vector2.ONE * radius, Vector2.ONE * 2.0 * radius)
+			)
+		)
+		. is_true()
+	)
+	assert_float(radius * 2.0).is_greater_equal(UITokens.BUTTON_HEIGHT_TOUCH)
+	(
+		assert_bool(
+			(
+				centre.distance_to(_controls.stick_center())
+				> radius + TouchLayout.pad_radius(_controls)
+			)
+		)
+		. is_true()
+	)
+	StatusSupport.send_touch(self, 4, centre, true)
+	StatusSupport.send_touch(self, 4, centre, false)
+	assert_str(_controls._downed_source).is_equal(DownedResolver.source_of_entry(fifth))
+
+
 # --- The red line and the open list --------------------------------------------
 
 
