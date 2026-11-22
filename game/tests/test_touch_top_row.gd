@@ -506,7 +506,11 @@ func _layout_circles(
 ## the screen inside the safe insets and at least 44 px across, and no two circles overlap.
 func test_the_middle_is_free_at_every_width_the_row_applies() -> void:
 	var insets_cases: Array[Vector4] = [
-		Vector4.ZERO, Vector4(47.0, 0.0, 47.0, 0.0), Vector4(47.0, 32.0, 47.0, 0.0)
+		Vector4.ZERO,
+		Vector4(47.0, 0.0, 47.0, 0.0),
+		Vector4(47.0, 32.0, 47.0, 0.0),
+		Vector4(0.0, 0.0, 47.0, 0.0),
+		Vector4(47.0, 0.0, 0.0, 0.0),
 	]
 	var checked := 0
 	for insets: Vector4 in insets_cases:
