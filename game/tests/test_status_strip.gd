@@ -408,16 +408,18 @@ func test_the_safe_inset_is_in_the_room() -> void:
 	layer.add_child(touch)
 	touch.player = _player
 	touch._safe_insets = Vector4(40.0, 24.0, 0.0, 34.0)
-	await _fit(PHONE)
+	# Below the top-row floor (#1192): usable 520 is under 576, so the column layout keeps the
+	# legacy room this case pins. The top row's own safe-inset geometry is in test_touch_top_row.
+	await _fit(StatusSupport.NARROW)
 	var panel := _panel()
 	var block := panel.pool_block_height()
 	var inset := Vector4(40.0, 24.0, 0.0, 34.0)
-	var open := PoolPanel.strip_room(PHONE, block)
-	assert_float(PoolPanel.strip_room(PHONE, block, inset)).is_equal_approx(
+	var open := PoolPanel.strip_room(StatusSupport.NARROW, block)
+	assert_float(PoolPanel.strip_room(StatusSupport.NARROW, block, inset)).is_equal_approx(
 		open - 24.0 - 34.0, 0.001
 	)
 	assert_float(_strip()._room).is_equal_approx(open - 24.0 - 34.0, 0.001)
-	assert_float(panel.panel_rect().end.y).is_less_equal(PHONE.y - 34.0)
+	assert_float(panel.panel_rect().end.y).is_less_equal(StatusSupport.NARROW.y - 34.0)
 
 
 func test_a_fight_with_the_bar_docked_bounds_the_room_by_the_bars_top() -> void:

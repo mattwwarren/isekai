@@ -644,10 +644,11 @@ func test_layout_columns_drop_under_the_side_insets_so_the_band_never_reaches_th
 		[Vector4(48.0, 0.0, 48.0, 0.0), 5, true],
 		[Vector4(80.0, 0.0, 0.0, 0.0), 6, true],
 		[Vector4(100.0, 0.0, 0.0, 0.0), 5, true],
-		# 852 px of width leaves no room for the full-size grid beside the pool panel, so the
-		# cluster is compact here (#1166): its grid is 0.64 of its size and its first column
-		# sits at x 499, which leaves the band five columns instead of two.
-		[Vector4(0.0, 0.0, 300.0, 0.0), 5, true],
+		# 852 px of usable width is the phone top row (#1192): the full-size grid stands at its
+		# first column x 1152 - 300 - 60 - 3 * 144 = 300, which leaves the band two columns (94 px
+		# of span, 72 px a column). The compact grid of #1166 left five. The keep row's own top
+		# edge still overlaps the top row at this width: recorded as a follow-up, not changed here.
+		[Vector4(0.0, 0.0, 300.0, 0.0), 2, true],
 		[Vector4(0.0, 0.0, 500.0, 0.0), 1, false],
 	]
 	for case: Array in table:

@@ -436,3 +436,57 @@ func test_a_body_short_refusal_lights_only_the_body_row() -> void:
 		TestSupport.assert_color(
 			self, panel.bar_track_color(id), PoolReadout.track(id), "%s is back to its track" % id
 		)
+
+
+# --- The phone top row (#1192) -------------------------------------------------
+
+
+## Without touch controls the column is unmoved at 1152x648: its box at (16, 16), 224 wide, and
+## its children in the column's order, HP, Will, Mana, Body, the skill row, the strip.
+func test_1152x648_without_touch_controls_is_unmoved() -> void:
+	var panel := _panel()
+	panel._fit_to(Vector2(1152.0, 648.0))
+	assert_bool(panel.get_node("TopRow").visible).is_false()
+	assert_vector(panel.panel_rect().position).is_equal_approx(
+		Vector2(16.0, 16.0), Vector2(0.01, 0.01)
+	)
+	assert_float(panel.panel_rect().size.x).is_equal_approx(224.0, 0.01)
+	var stack := panel._stack
+	assert_object(stack.get_child(0)).is_same(panel._rows[&"hp"]["column"])
+	assert_object(stack.get_child(1)).is_same(panel._rows[&"will"]["column"])
+	assert_object(stack.get_child(2)).is_same(panel._rows[&"mana"]["column"])
+	assert_object(stack.get_child(3)).is_same(panel._rows[&"body"]["column"])
+	assert_object(stack.get_child(4)).is_same(panel.skill_row())
+	assert_object(stack.get_child(5)).is_same(panel.status_strip())
+
+
+## A touch rig at 844x390 takes the top row; widening the viewport puts every node back in the
+## column, in its order. The reparent round trip keeps the pools and the strip whole.
+func test_the_panel_leaves_row_mode_when_the_viewport_widens() -> void:
+	var panel := _panel()
+	StatusSupport.touch_rig(_player, panel, StatusSupport.PHONE, true)
+	assert_bool(panel.get_node("TopRow").visible).is_true()
+	assert_object(panel.status_strip().get_parent()).is_same(panel.get_node("StatePanel"))
+	panel._fit_to(Vector2(1152.0, 648.0))
+	assert_bool(panel.get_node("TopRow").visible).is_false()
+	var stack := panel._stack
+	assert_object(stack.get_child(0)).is_same(panel._rows[&"hp"]["column"])
+	assert_object(stack.get_child(4)).is_same(panel.skill_row())
+	assert_object(stack.get_child(5)).is_same(panel.status_strip())
+	assert_float(panel.scale.x).is_equal(PoolPanel._scale_for(Vector2(1152.0, 648.0)))
+
+
+## The per-frame path, which has no `_fit_to`: the touch node going away at a height under 288
+## must bring the column back at its own height scale, not at the row's 1.0.
+func test_the_panel_leaves_row_mode_on_the_frame_the_touch_controls_go() -> void:
+	var panel := _panel()
+	var viewport := Vector2(576.0, 260.0)
+	StatusSupport.touch_rig(_player, panel, viewport, true)
+	assert_bool(panel.get_node("TopRow").visible).is_true()
+	assert_float(PoolPanel._scale_for(viewport)).is_less(1.0)
+	_player.get_node("TouchControlsLayer").queue_free()
+	await StatusSupport.settle(self)
+	panel._process(0.0)
+	assert_bool(panel.get_node("TopRow").visible).is_false()
+	assert_float(panel.scale.x).is_equal_approx(PoolPanel._scale_for(viewport), 0.0001)
+	assert_object(panel._stack.get_child(4)).is_same(panel.skill_row())

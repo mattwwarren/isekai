@@ -580,3 +580,19 @@ func test_wide_rows_are_node_for_node_as_they_were() -> void:
 		assert_vector(_panel_of(screen).size.floor()).is_equal(
 			Vector2(780.0, _panel_of(screen).size.y)
 		)
+
+
+## The build screen keeps its column placement in the phone top row (#1192): it overlaps the right
+## of the row while open, and the touch cluster is not drawn under it. Pinned so a later change is
+## a visible diff.
+func test_at_844x390_with_touch_controls_the_build_panel_keeps_its_column_placement() -> void:
+	var viewport := Vector2(844.0, 390.0)
+	StatusSupport.touch_rig(_player, _pool(), viewport, true)
+	var screen := await _fitted(viewport)
+	assert_bool(screen.visible).is_true()
+	var panel := _panel_of(screen)
+	assert_float(panel.position.x).is_equal_approx(256.0, 0.5)
+	assert_float(panel.size.x).is_equal_approx(572.0, 0.5)
+	assert_float(panel.size.y).is_equal_approx(374.0, 0.5)
+	assert_bool(_pool().get_node("TopRow").visible).is_true()
+	assert_float(_pool().panel_rect().size.x).is_equal_approx(828.0, 0.5)
