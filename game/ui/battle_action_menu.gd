@@ -151,7 +151,10 @@ func refresh() -> void:
 	if answer != null:
 		answer.visible = answer_target() != null
 	_refresh_social_labels()
-	_hold_row.refresh(player, enabled)
+	var preview := _hold_row.preview()
+	_hold_row.refresh(
+		player, enabled, _preview_room(), func(s: String) -> float: return _text_width(preview, s)
+	)
 	var items := _measure_items()
 	if _key_of(items) != _layout_key:
 		_layout_panel()
@@ -417,18 +420,10 @@ func _measure_items() -> Array:
 	var verb_widths := _row_widths(verbs)
 	var infused_widths := _row_widths(_infused_flow)
 	var preview := _hold_row.preview()
-	var preview_w := _text_width(preview, preview.text)
-	var preview_floor := _text_width(preview, FirePreview.line({}, false))
-	var status_floor := _text_width(
-		_status, TurnStatus.battle_line(10, TurnStatus.INTENT_INCOMING % 1, "Enemy", "", false)
-	)
-	# #1172: the preview is not the last trail item, so the packer would give it `w` before the
-	# status. A long reason would then squeeze the status (#1174 order: the target clips last)
-	# instead of clipping itself. Cap `w` at what is left beside Hold and the status's floor
-	# (exact when Hold leads the preview's line); only `w` moves, never a height or the structure.
+	var preview_w := minf(_text_width(preview, preview.text), _preview_room())
+	var preview_floor := _preview_floor()
+	var status_floor := _status_floor()
 	var hold_w := _hold_flow.get_combined_minimum_size().x
-	var room := float(_pack_spec()["avail"]) - hold_w - 2.0 * UITokens.SPACE_3 - status_floor
-	preview_w = minf(preview_w, maxf(preview_floor, room))
 	return [
 		{
 			"w": BattleBarLayout.natural_width(verb_widths, UITokens.SPACE_2),
@@ -519,6 +514,29 @@ func _row_widths(row: Container) -> Array:
 		if control != null and control.visible:
 			widths.append(control.get_combined_minimum_size().x)
 	return widths
+
+
+## The preview's width cap. #1172: the preview is not the last trail item, so the packer would
+## give it `w` before the status. A long reason would then squeeze the status (#1174 order: the
+## target clips last) instead of clipping itself. Cap `w` at what is left beside Hold and the
+## status's floor (exact when Hold leads the preview's line); only `w` moves, never a height or
+## the structure. It reads no live text, so #1190 fits the preview line to it with no cycle.
+func _preview_room() -> float:
+	var hold_w := _hold_flow.get_combined_minimum_size().x
+	var room := float(_pack_spec()["avail"]) - hold_w - 2.0 * UITokens.SPACE_3 - _status_floor()
+	return maxf(_preview_floor(), room)
+
+
+## The preview's text floor: "fires: none", a constant sample string.
+func _preview_floor() -> float:
+	return _text_width(_hold_row.preview(), FirePreview.line({}, false))
+
+
+## The status's text floor, from a constant sample line.
+func _status_floor() -> float:
+	return _text_width(
+		_status, TurnStatus.battle_line(10, TurnStatus.INTENT_INCOMING % 1, "Enemy", "", false)
+	)
 
 
 ## The width `text` takes on `label`, in the label's own font and size.

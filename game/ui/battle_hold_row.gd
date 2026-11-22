@@ -53,8 +53,9 @@ func preview() -> Label:
 	return _preview
 
 
-## Syncs the toggle to the selector, the enable state to the turn, and the preview line.
-func refresh(player: PlayerActor, enabled: bool) -> void:
+## Syncs the toggle to the selector, the enable state to the turn, and the preview line. With
+## `room` and a `measure` (#1190) the line is fitted to `room` pixels; the tooltip stays full.
+func refresh(player: PlayerActor, enabled: bool, room := -1.0, measure := Callable()) -> void:
 	_button.set_pressed_no_signal(_selector.is_holding())
 	_button.disabled = not enabled
 	var preview_on := FirePreview.available(player)
@@ -63,7 +64,7 @@ func refresh(player: PlayerActor, enabled: bool) -> void:
 		return
 	var holding := _selector.is_holding()
 	var rows: Array = [] if holding else _rows_for(player)
-	_preview.text = FirePreview.line_with_why(FirePreview.read(player), holding, rows)
+	_preview.text = FirePreview.fit_line(FirePreview.read(player), holding, rows, room, measure)
 	_preview.tooltip_text = FirePreview.why_tooltip(rows)
 
 
