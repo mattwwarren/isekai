@@ -418,6 +418,16 @@ func test_leaving_the_top_row_returns_the_turn_strip_to_the_top_centre() -> void
 	assert_float(turn.panel_rect().position.y).is_equal_approx(TurnStrip.PANEL_MARGIN_PX, 0.5)
 
 
+## One line in the band: the rows, then the away line, joined with a dot; nothing when empty.
+func test_the_band_line_joins_the_rows_and_the_away_line() -> void:
+	var rows: Array[String] = ["×2 Husks", "×1 Hostile"]
+	assert_str(TurnStrip._band_line(rows, "×1 away")).is_equal(
+		"×2 Husks  ·  ×1 Hostile  ·  ×1 away"
+	)
+	assert_str(TurnStrip._band_line(rows, "")).is_equal("×2 Husks  ·  ×1 Hostile")
+	assert_str(TurnStrip._band_line([], "")).is_equal("")
+
+
 func test_an_empty_top_row_state_slot_draws_no_box() -> void:
 	await _rig(PHONE, true, "none")
 	var panel := _panel()
