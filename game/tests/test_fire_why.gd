@@ -397,26 +397,31 @@ func test_fit_line_walks_full_then_count_first_then_reason_first() -> void:
 	var rows := [
 		{"name": "One", "reason": FirePreview.NOT_ARMED, "verb": "", "text": "One: not armed"},
 		{"name": "Two", "reason": FirePreview.NO_MANA, "verb": "", "text": "Two: not enough mana"},
-		{"name": "Six", "reason": FirePreview.NEXT_TURN, "verb": "", "text": "Six: fires next turn"},
+		{
+			"name": "Six",
+			"reason": FirePreview.NEXT_TURN,
+			"verb": "",
+			"text": "Six: fires next turn"
+		},
 	]
 	var one := rows.slice(0, 1)
 	for group: Array in [rows, one]:
 		var full := FirePreview.line_with_why(preview, false, group)
 		assert_str(FirePreview.fit_line(preview, false, group, 1.0e6, measure)).is_equal(full)
-		assert_str(FirePreview.fit_line(preview, false, group, measure.call(full), measure)).is_equal(
-			full
+		(
+			assert_str(FirePreview.fit_line(preview, false, group, measure.call(full), measure))
+			. is_equal(full)
 		)
 
 	var segment := "+2 · One: unarmed"
 	var tier_two := base + "  •  " + segment
 	var full_w: float = measure.call(FirePreview.line_with_why(preview, false, rows))
 	assert_float(measure.call(tier_two)).is_less(full_w)
-	assert_str(FirePreview.fit_line(preview, false, rows, full_w - 1.0, measure)).is_equal(
-		tier_two
+	assert_str(FirePreview.fit_line(preview, false, rows, full_w - 1.0, measure)).is_equal(tier_two)
+	(
+		assert_str(FirePreview.fit_line(preview, false, rows, measure.call(tier_two), measure))
+		. is_equal(tier_two)
 	)
-	assert_str(
-		FirePreview.fit_line(preview, false, rows, measure.call(tier_two), measure)
-	).is_equal(tier_two)
 	var tier_three := segment + "  •  " + base
 	var tight: float = measure.call(tier_two) - 1.0
 	assert_str(FirePreview.fit_line(preview, false, rows, tight, measure)).is_equal(tier_three)
@@ -473,24 +478,27 @@ func test_glossary_fire_preview_wording_matches_the_code() -> void:
 		if cells.size() >= 2 and cells.slice(0, 2) == ["Key", "Say"]:
 			for row: Array in table["rows"]:
 				say[row[0]] = row[1]
-	assert_array(say.keys()).is_equal(
-		[
-			"not_armed",
-			"no_mana",
-			"next_turn",
-			"not_yet",
-			"needs",
-			"row",
-			"more",
-			"separator",
-			"short_not_armed",
-			"short_no_mana",
-			"short_next_turn",
-			"short_not_yet",
-			"short_needs",
-			"count",
-			"count_sep",
-		]
+	(
+		assert_array(say.keys())
+		. is_equal(
+			[
+				"not_armed",
+				"no_mana",
+				"next_turn",
+				"not_yet",
+				"needs",
+				"row",
+				"more",
+				"separator",
+				"short_not_armed",
+				"short_no_mana",
+				"short_next_turn",
+				"short_not_yet",
+				"short_needs",
+				"count",
+				"count_sep",
+			]
+		)
 	)
 	assert_str(say["short_not_armed"]).is_equal(FirePreview.SHORT_TEXT[FirePreview.NOT_ARMED])
 	assert_str(say["short_no_mana"]).is_equal(FirePreview.SHORT_TEXT[FirePreview.NO_MANA])
