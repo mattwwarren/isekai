@@ -220,7 +220,8 @@ func test_the_strip_with_the_social_menu_open_misses_the_social_discs() -> void:
 
 
 ## #1190: the room the strip's text gets is the widest strip's, less its padding, and never more
-## than the viewport (a span under the minimum keeps the huge natural rect).
+## than the band's free part in the top row, nor than the viewport elsewhere (a span under the
+## minimum keeps the natural rect, which a huge text would make huge).
 func test_the_status_room_is_the_widest_strip_less_its_padding() -> void:
 	assert_float(TouchLayout.status_avail_for(PHONE, Vector4.ZERO, _no_discs())).is_equal(
 		(BAND_RIGHT - BAND_LEFT) - 2.0 * STRIP_PAD
@@ -232,7 +233,10 @@ func test_the_status_room_is_the_widest_strip_less_its_padding() -> void:
 		)
 	var blocker := {"center": Vector2(540.0, 35.0), "radius": 300.0}
 	var discs: Array[Dictionary] = [blocker]
-	assert_float(TouchLayout.status_avail_for(PHONE, Vector4.ZERO, discs)).is_equal(PHONE.x)
+	# The top row clips the natural rect to the band's free part, so it cannot reach the state slot.
+	assert_float(TouchLayout.status_avail_for(PHONE, Vector4.ZERO, discs)).is_equal(
+		(BAND_RIGHT - BAND_LEFT) - 2.0 * STRIP_PAD
+	)
 
 
 ## #1190: at 844x390 the strip keeps the INCOMING intent and the first short reason whole: the

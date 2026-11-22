@@ -20,6 +20,10 @@ const CLEAR_GAP_PX := float(UITokens.SPACE_4)
 ## The grid's design height: its bottom margin and three rows of circles, so the third row stays
 ## on screen.
 const GRID_ROWS := 3
+## The room kept between the viewport's middle and the nearest circle on either side.
+const CENTRE_CLEAR_PX := float(UITokens.SPACE_1)
+## The gap between the pad and the overflow row's first column.
+const OVERFLOW_GAP_PX := float(UITokens.SPACE_2)
 ## The status strip (#1184): its top inset below the safe area, its height, and its horizontal
 ## text padding.
 const STATUS_TOP_PX := 18.0
@@ -34,15 +38,28 @@ const STATUS_ELLIPSIS := "…"
 
 ## The cluster scale for a viewport: 1.0 wherever `TouchTopRow` does not apply (the full-size grid
 ## fits right of the pool column, or the usable width is under the row floor), else the largest
-## scale at which the grid's full height fits between the row's band and the bottom margin, kept
-## at or above `TouchTopRow.MIN_SCALE` (`bottom_margin` is the gesture guard or bottom inset).
+## scale at which the grid's full height fits between the row's band and the bottom margin and
+## both halves of the cluster stay out of the middle of the screen, kept at or above
+## `TouchTopRow.MIN_SCALE` (`bottom_margin` is the gesture guard or bottom inset). Every circle's
+## place is a function of this one number, so the sub-menu rows, the overflow row and the payer
+## row cannot disagree with the grid about where the middle is.
 static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin := 0.0) -> float:
 	if viewport.x <= 0.0 or not TouchTopRow.applies(viewport, insets):
 		return 1.0
 	var fit_y := (
 		(viewport.y - bottom_margin - TouchTopRow.cluster_top(viewport, insets)) / _grid_height()
 	)
-	return clampf(fit_y, TouchTopRow.MIN_SCALE, 1.0)
+	return clampf(minf(fit_y, _centre_fit(viewport, insets)), TouchTopRow.MIN_SCALE, 1.0)
+
+
+## The largest scale at which the action grid (right of the viewport's middle) and the overflow
+## row (left of it) both clear the middle by `CENTRE_CLEAR_PX`. Under `TouchTopRow.MIN_SCALE` the
+## 44 px floor wins over the middle, which only a safe inset wider than a notch can reach.
+static func _centre_fit(viewport: Vector2, insets: Vector4) -> float:
+	var half := viewport.x * 0.5 - CENTRE_CLEAR_PX
+	return minf(
+		(half - insets.z) / _grid_span(), (half - insets.x - OVERFLOW_GAP_PX) / _overflow_extent()
+	)
 
 
 ## True when the full-size grid fits right of the pool column: today's #1166 trigger, which the
@@ -102,7 +119,6 @@ static func grid_column_x(
 		- insets.z
 		- (TouchControls.BUTTON_EDGE_MARGIN_PX + radius) * scale
 		- float(TouchControls.BUTTON_COLUMNS - 1 - column) * _step() * scale
-		+ _row_centre_clearance(viewport, insets, scale)
 	)
 
 
@@ -146,7 +162,7 @@ static func _overflow_center(
 	var radius := TouchControls.BUTTON_RADIUS_PX * scale
 	var pad := _pad_radius_for(viewport, insets, bottom_margin)
 	var stick := stick_center(viewport, insets, bottom_margin)
-	var x := stick.x + pad + radius + UITokens.SPACE_2
+	var x := stick.x + pad + radius + OVERFLOW_GAP_PX
 	var y := TouchTopRow.cluster_top(viewport, insets) + radius
 	return Vector2(x + float(index % 2) * _step() * scale, y + float(index / 2) * _step() * scale)
 
@@ -176,23 +192,15 @@ static func _step() -> float:
 	return TouchControls.BUTTON_RADIUS_PX * 2.0 + TouchControls.BUTTON_GAP_PX
 
 
-## At the narrow row floor the leftmost action circle can reach the viewport midpoint. Move the
-## whole right-hand grid just enough to leave the middle clear; the row's right margin has room for
-## this shift and the full-size layout remains byte for byte unchanged.
-static func _row_centre_clearance(viewport: Vector2, insets: Vector4, scale: float) -> float:
-	if not TouchTopRow.applies(viewport, insets):
-		return 0.0
-	var leftmost := (
-		viewport.x
-		- insets.z
-		- (TouchControls.BUTTON_EDGE_MARGIN_PX + TouchControls.BUTTON_RADIUS_PX) * scale
-		- float(TouchControls.BUTTON_COLUMNS - 1) * _step() * scale
-		- TouchControls.BUTTON_RADIUS_PX * scale
-	)
-	return clampf(
-		viewport.x * 0.5 + UITokens.SPACE_1 - leftmost,
-		0.0,
-		TouchControls.BUTTON_EDGE_MARGIN_PX * scale
+## The overflow row's full-size width from the left safe inset: the stick's edge and radius, the
+## pad, the gap, then two columns of circles.
+static func _overflow_extent() -> float:
+	return (
+		TouchControls.STICK_EDGE_MARGIN_PX
+		+ TouchControls.STICK_RADIUS_PX
+		+ TouchCluster.PAD_DRAWN_RADIUS_PX
+		+ TouchControls.BUTTON_RADIUS_PX * 2.0
+		+ _step()
 	)
 
 
@@ -224,8 +232,14 @@ static func _grid_height() -> float:
 
 ## The strip's rect for a line `text_width` wide, given the viewport, the safe insets and the
 ## control discs (`{center, radius}` dictionaries). Pure, so a table test can drive it directly.
+## In the top row `turn_shown` gives the band's right end to the turn line (#1192): the status
+## line keeps the rest and never reaches into the turn line's slot.
 static func status_rect_for(
-	viewport: Vector2, insets: Vector4, text_width: float, discs: Array[Dictionary]
+	viewport: Vector2,
+	insets: Vector4,
+	text_width: float,
+	discs: Array[Dictionary],
+	turn_shown := false
 ) -> Rect2:
 	var top := insets.y + STATUS_TOP_PX
 	var left_limit := clear_x_for(viewport, insets)
@@ -233,7 +247,7 @@ static func status_rect_for(
 	var centre_x := viewport.x * 0.5
 	if TouchTopRow.applies(viewport, insets):
 		# The row layout: the strip lives in the band under the pool row, right of the state slot.
-		var limits := TouchTopRow.status_limits(viewport, insets)
+		var limits := TouchTopRow.status_limits(viewport, insets, turn_shown)
 		top = limits.position.y
 		left_limit = limits.position.x
 		right_limit = limits.end.x
@@ -250,6 +264,11 @@ static func status_rect_for(
 		return natural
 	var span := _widest_free_span(discs, top, top + STATUS_HEIGHT_PX, left_limit, right_limit)
 	if span.y - span.x < STATUS_MIN_WIDTH_PX:
+		if TouchTopRow.applies(viewport, insets):
+			# No span is wide enough: the natural rect, but never past the band's free part, so it
+			# cannot reach the state slot or the turn line.
+			var free := Rect2(left_limit, top, right_limit - left_limit, STATUS_HEIGHT_PX)
+			return natural.intersection(free)
 		return natural
 	var span_width := span.y - span.x
 	if width <= span_width:
@@ -267,19 +286,31 @@ static func status_rect(controls: TouchControls, text_width: float, social_open 
 		var radius := button_radius(controls)
 		for action: String in TouchControls.SOCIAL_ACTIONS:
 			discs.append({"center": controls.social_button_center(action), "radius": radius})
-	return status_rect_for(controls.size, controls.safe_insets(), text_width, discs)
+	return status_rect_for(
+		controls.size, controls.safe_insets(), text_width, discs, _turn_line_shown(controls)
+	)
 
 
 ## #1190: the most text the strip can show, given the viewport, insets and discs: the widest
 ## strip's width less its padding, never more than the viewport (a span under the minimum keeps
 ## the natural rect, which a huge text would make huge). Pure, for a table test.
-static func status_avail_for(viewport: Vector2, insets: Vector4, discs: Array[Dictionary]) -> float:
-	return _avail_in(status_rect_for(viewport, insets, 1.0e6, discs), viewport)
+static func status_avail_for(
+	viewport: Vector2, insets: Vector4, discs: Array[Dictionary], turn_shown := false
+) -> float:
+	return _avail_in(status_rect_for(viewport, insets, 1.0e6, discs, turn_shown), viewport)
 
 
 ## `status_avail_for` for `controls`' live size, insets and discs, as `status_rect` reads them.
 static func status_avail(controls: TouchControls, social_open := false) -> float:
 	return _avail_in(status_rect(controls, 1.0e6, social_open), controls.size)
+
+
+## True while the turn strip's line is up in the top row's band: the status line gives it room.
+static func _turn_line_shown(controls: TouchControls) -> bool:
+	var player := controls.player
+	if player == null or not TouchTopRow.applies(controls.size, controls.safe_insets()):
+		return false
+	return TurnStrip.is_active(Arena.containing(player), player)
 
 
 static func _avail_in(widest: Rect2, viewport: Vector2) -> float:

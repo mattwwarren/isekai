@@ -27,6 +27,13 @@ const SKILL_ARMED_W_PX := UITokens.SKILL_ROW_ARMED_WIDTH
 const SKILL_GROUP_MAX_PX := 300.0
 ## The body-state slot: the column's width, so the strip's summary keeps the column's measure.
 const STATE_SLOT_W_PX := UITokens.PANEL_POOLS.x
+## The turn line's slot at the band's right end, wide enough for "×12 Husks" (59 px at the caption
+## size, plus the panel's padding) and clipped with an ellipsis past it. It is as narrow as that so
+## the status line keeps, at 844 px, the 495 px its INCOMING intent and first short reason need
+## with the ellipsis the fit leaves after them (#1190).
+## The status line gives up exactly this much (and a gap) while the turn line is up, so the two
+## never share a pixel of the band.
+const TURN_SLOT_W_PX := float(UITokens.SPACE_6 * 2 + UITokens.SPACE_1)
 ## The narrowest usable width the row fits: the two margins, four pool cells, the gaps between
 ## the five items, and the Armed entry. 576 at its defaults.
 const MIN_USABLE_WIDTH_PX := (
@@ -72,13 +79,24 @@ static func cluster_top(viewport: Vector2, insets: Vector4) -> float:
 	return band_rect(viewport, insets).end.y + CLUSTER_GAP_PX
 
 
-## The band's free part, right of the state slot: where the strip may take its text. Discs are
-## dodged by `TouchLayout.status_rect_for`, not here.
-static func status_limits(viewport: Vector2, insets: Vector4) -> Rect2:
+## The band's free part, right of the state slot: where the status line may take its text, less the
+## turn line's slot while `turn_shown`. Discs are dodged by `TouchLayout.status_rect_for`, not here.
+static func status_limits(viewport: Vector2, insets: Vector4, turn_shown := false) -> Rect2:
 	var band := band_rect(viewport, insets)
 	var slot := state_slot_rect(viewport, insets)
 	var left := slot.end.x + BAND_GAP_PX
-	return Rect2(Vector2(left, band.position.y), Vector2(band.end.x - left, band.size.y))
+	var right := (
+		turn_slot_rect(viewport, insets).position.x - BAND_GAP_PX if turn_shown else band.end.x
+	)
+	return Rect2(Vector2(left, band.position.y), Vector2(right - left, band.size.y))
+
+
+## The turn line's slot: the band's right end, the band's height.
+static func turn_slot_rect(viewport: Vector2, insets: Vector4) -> Rect2:
+	var band := band_rect(viewport, insets)
+	return Rect2(
+		Vector2(band.end.x - TURN_SLOT_W_PX, band.position.y), Vector2(TURN_SLOT_W_PX, band.size.y)
+	)
 
 
 ## The pool cell width and the skill group width across a row `row_width` wide: the group takes

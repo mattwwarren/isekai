@@ -190,6 +190,9 @@ func _set_row_mode(on: bool) -> void:
 	_ui_scale = 1.0 if on else _scale_for(_fit_size)
 	_panel.reset_size()
 	if not on:
+		var turn := _turn_strip_node()
+		if turn != null:
+			turn.set_band(Rect2())
 		_dispose_row_nodes()
 
 
@@ -325,6 +328,11 @@ func _apply_row_room() -> void:
 	_strip.set_room(UITokens.STATUS_COMPACT_UNIT_PX)
 	# An empty strip leaves no box in the band: the state slot's background goes with it.
 	_state_panel.visible = _strip.visible
+	# The turn strip's line takes the band's right end, which the status line gives up while it is
+	# up; it never reaches the pool row or the state slot (#1192).
+	var turn := _turn_strip_node()
+	if turn != null:
+		turn.set_band(TouchTopRow.turn_slot_rect(_fit_size, inset))
 	var slot := list_slot(_fit_size, pool_block_height(), inset, _bar_top(), _touch_controls())
 	var rect: Rect2 = slot["rect"]
 	if slot["kind"] == &"none":
@@ -409,6 +417,13 @@ static func _row_list_slot(
 		if absf(gap.x - top) < 0.5 and gap.y - gap.x >= UITokens.STATUS_COMPACT_UNIT_PX:
 			return {"kind": &"gap", "rect": Rect2(x, top, width, gap.y - top)}
 	return {"kind": &"none", "rect": Rect2()}
+
+
+## The turn strip node under the local body, or null on a bare fixture.
+func _turn_strip_node() -> TurnStrip:
+	if player == null:
+		return null
+	return player.get_node_or_null(PlayerLocalSurfaces.TURN_STRIP_LAYER + "/TurnStrip") as TurnStrip
 
 
 ## The box's top-left in viewport pixels, as `_place` puts it.

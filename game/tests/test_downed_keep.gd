@@ -644,12 +644,14 @@ func test_layout_columns_drop_under_the_side_insets_so_the_band_never_reaches_th
 		[Vector4(48.0, 0.0, 48.0, 0.0), 5, true],
 		[Vector4(80.0, 0.0, 0.0, 0.0), 6, true],
 		[Vector4(100.0, 0.0, 0.0, 0.0), 5, true],
-		# 852 px of usable width is the phone top row (#1192): the full-size grid stands at its
-		# first column x 1152 - 300 - 60 - 3 * 144 = 300, which leaves the band two columns (94 px
-		# of span, 72 px a column). The compact grid of #1166 left five. The keep row's own top
-		# edge still overlaps the top row at this width: recorded as a follow-up, not changed here.
-		[Vector4(0.0, 0.0, 300.0, 0.0), 2, true],
-		[Vector4(0.0, 0.0, 500.0, 0.0), 1, false],
+		# 852 px of usable width is the phone top row (#1192): the cluster scales so the grid
+		# stays right of the viewport's middle, (576 - 4 - 300) / 612 = 0.444, and its first
+		# column sits at x 852 - 120 * 0.444 - 432 * 0.444 = 606.7, which leaves the band six
+		# columns. The keep row's own top edge still overlaps the top row at this width:
+		# recorded as a follow-up, not changed here.
+		[Vector4(0.0, 0.0, 300.0, 0.0), 6, true],
+		# 652 px of usable width is the 44 px floor (0.407): the first column sits at x 427.1.
+		[Vector4(0.0, 0.0, 500.0, 0.0), 4, false],
 	]
 	for case: Array in table:
 		var insets: Vector4 = case[0]

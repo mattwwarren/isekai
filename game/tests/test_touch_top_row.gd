@@ -386,6 +386,212 @@ func test_the_open_list_drops_under_the_band_and_meets_no_circle() -> void:
 	assert_bool(Rect2(Vector2.ZERO, PHONE).encloses(rect)).is_true()
 
 
+func _turn_strip() -> TurnStrip:
+	var turn := _player.get_node(PlayerLocalSurfaces.TURN_STRIP_LAYER + "/TurnStrip") as TurnStrip
+	turn._process(0.0)
+	turn.refresh()
+	return turn
+
+
+## The status line's rect as `TouchControls` draws it, from the real text's width.
+func _status_rect(social_open := false) -> Rect2:
+	var font := ThemeDB.fallback_font
+	var text := _controls.turn_status_text()
+	var width := (
+		font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, TouchControls.LABEL_FONT_SIZE).x
+	)
+	return TouchLayout.status_rect(_controls, width, social_open)
+
+
+## In a fight with an INCOMING tell the turn line and the status line share the band, each in its
+## own span: the turn line misses the pool row, the state slot, the status line and every circle.
+func _assert_the_turn_line_has_its_own_span(viewport: Vector2) -> void:
+	await _rig(viewport, true)
+	await _fight()
+	var turn := _turn_strip()
+	var rect := turn.panel_rect()
+	assert_float(rect.size.x).is_greater(0.0)
+	assert_int(turn.rows().size()).is_equal(1)
+	assert_str(_controls.turn_status_text()).starts_with(TurnStatus.INTENT_INCOMING % 1)
+	var insets := _controls.safe_insets()
+	var band := TouchTopRow.band_rect(viewport, insets)
+	assert_bool(Rect2(Vector2.ZERO, viewport).encloses(rect)).is_true()
+	assert_bool(TouchTopRow.row_rect(viewport, insets).intersects(rect)).is_false()
+	assert_bool(TouchTopRow.state_slot_rect(viewport, insets).intersects(rect)).is_false()
+	assert_float(rect.position.y).is_greater_equal(band.position.y - TANGENT)
+	assert_float(rect.end.y).is_less_equal(band.end.y + TANGENT)
+	for social: bool in [false, true]:
+		var status := _status_rect(social)
+		assert_float(status.size.x).is_greater(0.0)
+		(
+			assert_bool(status.intersects(rect))
+			. override_failure_message("%s: status %s meets turn %s" % [viewport, status, rect])
+			. is_false()
+		)
+		assert_bool(TouchTopRow.state_slot_rect(viewport, insets).intersects(status)).is_false()
+	for disc: Dictionary in _all_circles():
+		(
+			assert_bool(StatusSupport.circle_misses_rect(disc["center"], disc["radius"], rect))
+			. is_true()
+		)
+
+
+func test_844x390_fight_turn_strip_is_one_line_in_the_band_clear_of_the_row() -> void:
+	await _assert_the_turn_line_has_its_own_span(PHONE)
+
+
+func test_576_fight_turn_strip_keeps_off_the_status_line_and_the_circles() -> void:
+	await _assert_the_turn_line_has_its_own_span(Vector2(576.0, 390.0))
+
+
+## At the floor the INCOMING intent is wider than the band's free part, so the status line takes
+## every pixel the turn slot leaves and the turn line (clipped in its own slot) gives way.
+func test_the_status_line_takes_every_pixel_the_turn_slot_leaves_at_576() -> void:
+	var viewport := Vector2(576.0, 390.0)
+	await _rig(viewport, true)
+	await _fight()
+	_turn_strip()
+	var free := TouchTopRow.status_limits(viewport, _controls.safe_insets(), true)
+	var status := _status_rect()
+	assert_float(status.position.x).is_equal_approx(free.position.x, 0.5)
+	assert_float(status.end.x).is_equal_approx(free.end.x, 0.5)
+
+
+func test_leaving_the_top_row_returns_the_turn_strip_to_the_top_centre() -> void:
+	await _rig(PHONE, true)
+	await _fight()
+	var turn := _turn_strip()
+	assert_float(turn.panel_rect().size.x).is_greater(0.0)
+	assert_float(turn.panel_rect().position.y).is_greater_equal(
+		TouchTopRow.band_rect(PHONE, Vector4.ZERO).position.y
+	)
+	_panel()._fit_to(DESKTOP)
+	turn = _turn_strip()
+	assert_float(turn.panel_rect().position.y).is_equal_approx(TurnStrip.PANEL_MARGIN_PX, 0.5)
+
+
+## One layout's circles: the pad, the four D-pad buttons, `buttons` grid buttons and `subs`
+## sub-menu items above them (the social row, a downed body's payer row).
+func _layout_circles(
+	viewport: Vector2, insets: Vector4, bottom: float, buttons: int, subs: int
+) -> Array[Dictionary]:
+	var scale := TouchLayout.scale_for(viewport, insets, bottom)
+	var stick := TouchLayout.stick_center(viewport, insets, bottom)
+	var out: Array[Dictionary] = [
+		{
+			"name": "pad",
+			"center": stick,
+			"radius": TouchCluster.PAD_DRAWN_RADIUS_PX * scale,
+			"pair": true
+		}
+	]
+	var radius := TouchControls.BUTTON_RADIUS_PX * scale
+	for index: int in buttons:
+		var centre := TouchLayout.button_center(index, viewport, insets, bottom)
+		out.append({"name": "button %d" % index, "center": centre, "radius": radius, "pair": true})
+	var rows := ceili(float(buttons) / float(TouchControls.BUTTON_COLUMNS))
+	for index: int in subs:
+		var centre := TouchLayout.above_grid_center(index, rows, viewport, insets, bottom)
+		out.append({"name": "sub %d" % index, "center": centre, "radius": radius, "pair": true})
+	var offset := TouchControls.TURN_MOVE_BUTTON_OFFSET_PX * scale
+	for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		var centre := stick + direction * offset
+		var d_radius := TouchControls.TURN_MOVE_BUTTON_RADIUS_PX * scale
+		out.append({"name": "dpad", "center": centre, "radius": d_radius, "pair": false})
+	return out
+
+
+## Every viewport width from the row's floor to where it stops applying, at the heights a phone has:
+## no circle (grid, pad, D-pad, the sub-menu rows) holds the viewport's middle, every circle is on
+## the screen inside the safe insets and at least 44 px across, and no two circles overlap.
+func test_the_middle_is_free_at_every_width_the_row_applies() -> void:
+	var insets_cases: Array[Vector4] = [
+		Vector4.ZERO, Vector4(47.0, 0.0, 47.0, 0.0), Vector4(47.0, 32.0, 47.0, 0.0)
+	]
+	var checked := 0
+	for insets: Vector4 in insets_cases:
+		for height: float in [360.0, 390.0, 430.0]:
+			for bottom: float in [0.0, GUARD]:
+				for width_step: int in range(0, 20):
+					var viewport := Vector2(
+						(
+							TouchTopRow.MIN_USABLE_WIDTH_PX
+							+ insets.x
+							+ insets.z
+							+ float(width_step) * 16.0
+						),
+						height
+					)
+					if not TouchTopRow.applies(viewport, insets):
+						continue
+					checked += 1
+					for shape: Vector2i in [
+						Vector2i(12, 0),
+						Vector2i(6, 4),
+						Vector2i(9, 4),
+						Vector2i(5, 8),
+						Vector2i(12, 4)
+					]:
+						_assert_layout_clear(viewport, insets, bottom, shape.x, shape.y)
+	assert_int(checked).is_greater(100)
+
+
+func _assert_layout_clear(
+	viewport: Vector2, insets: Vector4, bottom: float, buttons: int, subs: int
+) -> void:
+	var label := (
+		"%s insets %s bottom %s buttons %d subs %d" % [viewport, insets, bottom, buttons, subs]
+	)
+	var circles := _layout_circles(viewport, insets, bottom, buttons, subs)
+	var screen := Rect2(
+		Vector2(insets.x, 0.0), Vector2(viewport.x - insets.x - insets.z, viewport.y - bottom)
+	)
+	var middle := viewport * 0.5
+	var top := TouchTopRow.cluster_top(viewport, insets)
+	for first: int in circles.size():
+		var disc: Dictionary = circles[first]
+		var centre: Vector2 = disc["center"]
+		var radius: float = disc["radius"]
+		var box := Rect2(centre - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
+		(
+			assert_bool(screen.grow(0.01).encloses(box))
+			. override_failure_message(
+				"%s: %s %s off the screen %s" % [label, disc["name"], box, screen]
+			)
+			. is_true()
+		)
+		# At the 44 px floor the circles win over the band (a short viewport), by design.
+		if TouchLayout.scale_for(viewport, insets, bottom) > TouchTopRow.MIN_SCALE + 0.0001:
+			(
+				assert_float(centre.y - radius)
+				. override_failure_message("%s: %s rises into the band" % [label, disc["name"]])
+				. is_greater_equal(top - TANGENT)
+			)
+		(
+			assert_float(radius * 2.0)
+			. override_failure_message("%s: %s under the touch minimum" % [label, disc["name"]])
+			. is_greater_equal(UITokens.BUTTON_HEIGHT_TOUCH - 0.001)
+		)
+		(
+			assert_float(middle.distance_to(centre))
+			. override_failure_message("%s: %s holds the middle" % [label, disc["name"]])
+			. is_greater(radius)
+		)
+		if not disc["pair"]:
+			continue
+		for second: int in range(first + 1, circles.size()):
+			var other: Dictionary = circles[second]
+			if not other["pair"]:
+				continue
+			(
+				assert_float(centre.distance_to(other["center"]))
+				. override_failure_message(
+					"%s: %s overlaps %s" % [label, disc["name"], other["name"]]
+				)
+				. is_greater(radius + float(other["radius"]))
+			)
+
+
 func test_an_empty_top_row_state_slot_draws_no_box() -> void:
 	await _rig(PHONE, true, "none")
 	var panel := _panel()
