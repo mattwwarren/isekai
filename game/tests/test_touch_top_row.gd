@@ -319,6 +319,39 @@ func test_a_row_three_overlay_stays_on_screen() -> void:
 		for second: int in range(first + 1, centres.size()):
 			assert_float(centres[first].distance_to(centres[second])).is_greater(2.0 * radius)
 
+	# Nine action buttons occupy all three grid rows. The social palette stays in the dedicated
+	# lane to their left, and the real touch path still reaches each overflow circle.
+	var layer: CanvasLayer = auto_free(CanvasLayer.new()) as CanvasLayer
+	add_child(layer)
+	var controls := TouchControls.new()
+	layer.add_child(controls)
+	controls.size = PHONE
+	controls._touch_surface_enabled = true
+	controls._social_menu_open = true
+	var grid_radius := TouchControls.BUTTON_RADIUS_PX * S844
+	var grid: Array[Vector2] = []
+	for index: int in 9:
+		grid.append(TouchLayout.button_center(index, PHONE, Vector4.ZERO, GUARD))
+	for index: int in TouchControls.SOCIAL_ACTIONS.size():
+		var social := controls.social_button_center(TouchControls.SOCIAL_ACTIONS[index])
+		for grid_centre: Vector2 in grid:
+			(
+				assert_float(social.distance_to(grid_centre))
+				. override_failure_message("social %d overlaps the nine-button grid" % index)
+				. is_greater(2.0 * grid_radius)
+			)
+		var touch := InputEventScreenTouch.new()
+		touch.index = index + 10
+		touch.position = social
+		touch.pressed = true
+		controls._input(touch)
+		assert_str(controls._social_touches[index + 10]).is_equal(
+			TouchControls.SOCIAL_ACTIONS[index]
+		)
+		touch.pressed = false
+		controls._input(touch)
+		controls._social_menu_open = true
+
 
 ## A downed body has five payer entries: the fifth reaches row three and uses the same
 ## overflow slot as a social entry, then remains reachable through the real touch path.
@@ -482,7 +515,8 @@ func _layout_circles(
 			"name": "pad",
 			"center": stick,
 			"radius": TouchCluster.PAD_DRAWN_RADIUS_PX * scale,
-			"pair": true
+			# The pad is the movement backdrop; D-pad buttons intentionally sit on it.
+			"pair": false
 		}
 	]
 	var radius := TouchControls.BUTTON_RADIUS_PX * scale
@@ -497,7 +531,7 @@ func _layout_circles(
 	for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 		var centre := stick + direction * offset
 		var d_radius := TouchControls.TURN_MOVE_BUTTON_RADIUS_PX * scale
-		out.append({"name": "dpad", "center": centre, "radius": d_radius, "pair": false})
+		out.append({"name": "dpad", "center": centre, "radius": d_radius, "pair": true})
 	return out
 
 

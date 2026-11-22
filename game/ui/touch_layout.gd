@@ -154,7 +154,8 @@ static func above_grid_center(
 
 ## A fourth grid row would cross the pool row at the minimum scale. Overflow entries instead use
 ## the free strip between the movement pad and the action grid, in two columns, still below the
-## status band and above the gesture guard.
+## status band and above the gesture guard. Keep the lane's right edge explicit: it must not enter
+## the leftmost action-grid column, even when a taller row-mode viewport permits a larger scale.
 static func _overflow_center(
 	index: int, viewport: Vector2, insets: Vector4, bottom_margin: float
 ) -> Vector2:
@@ -162,7 +163,13 @@ static func _overflow_center(
 	var radius := TouchControls.BUTTON_RADIUS_PX * scale
 	var pad := _pad_radius_for(viewport, insets, bottom_margin)
 	var stick := stick_center(viewport, insets, bottom_margin)
-	var x := stick.x + pad + radius + OVERFLOW_GAP_PX
+	var desired_x := stick.x + pad + radius + OVERFLOW_GAP_PX
+	var grid_left := grid_column_x(viewport, insets, 0, bottom_margin)
+	# `x` is the first circle's centre, so the lane reaches one step plus one radius
+	# to the right, not a full two-radius circle width beyond that centre.
+	var lane_extent := _step() * scale + radius
+	var lane_right := grid_left - radius - OVERFLOW_GAP_PX
+	var x := minf(desired_x, lane_right - lane_extent)
 	var y := TouchTopRow.cluster_top(viewport, insets) + radius
 	return Vector2(x + float(index % 2) * _step() * scale, y + float(index / 2) * _step() * scale)
 
