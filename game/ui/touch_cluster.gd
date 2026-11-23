@@ -18,7 +18,8 @@ const PAD_DRAWN_RADIUS_PX := (
 
 
 ## Every control circle, `{"center": Vector2, "radius": float}`: the pad first, then one per
-## visible button. Empty for no controls or controls not shown.
+## visible button, then in the top-row mode the action pager target as a pseudo-disc while it
+## shows (#1194). Empty for no controls or controls not shown.
 static func discs(controls: TouchControls) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if controls == null or not controls.is_inside_tree() or not controls.visible:
@@ -27,6 +28,9 @@ static func discs(controls: TouchControls) -> Array[Dictionary]:
 	var radius := TouchLayout.button_radius(controls)
 	for action: String in controls.visible_button_actions():
 		out.append({"center": controls.button_center(action), "radius": radius})
+	var insets := controls.safe_insets()
+	if TouchTopRow.applies(controls.size, insets) and controls.row_pager.visible():
+		out.append(TouchBottomRow.pager_disc(controls.size, insets, controls.safe_bottom_margin()))
 	return out
 
 

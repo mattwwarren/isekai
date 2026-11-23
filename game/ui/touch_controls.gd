@@ -177,6 +177,7 @@ func _process(_delta: float) -> void:
 		_keep.sync_for(player)
 	else:
 		_keep.reset()
+		keep_pager.reset()
 	var modal := _modal_surface()
 	if modal != null and not _modal_was_active:
 		reset_inputs()
@@ -256,7 +257,19 @@ func button_actions() -> Array[String]:
 	return actions
 
 
+## The circles on show. Outside the phone's top-row mode all of the state's; in it the current page
+## of the bottom row, synced here so every reader sees the same page (#1194).
 func visible_button_actions() -> Array[String]:
+	var actions := _state_button_actions()
+	if not TouchTopRow.applies(size, _safe_insets):
+		return actions
+	var key := "downed" if _is_downed() else ("fight" if _is_turn_based_combat() else "explore")
+	var pages := TouchPager.pages(actions.size(), _downed_source_actions().size())
+	row_pager.sync(pages, key, _social_menu_open)
+	return row_pager.shown(actions)
+
+
+func _state_button_actions() -> Array[String]:
 	if _is_downed():
 		return DOWNED_BUTTON_ACTIONS.duplicate()
 	if _is_turn_based_combat():
@@ -317,25 +330,36 @@ func _downed_source_actions() -> Array[Dictionary]:
 ## arithmetic `social_button_center` uses for its sub-menu.
 func downed_source_button_center(entry: Dictionary) -> Vector2:
 	var index := _downed_source_actions().find(entry)
-	if index < 0:
+	if index < 0 or (TouchTopRow.applies(size, _safe_insets) and _payer_slot(index) < 0):
 		return Vector2(-INF, -INF)
 	return _above_grid_center(index)
+
+
+## Payer entry `index`'s slot on the bottom row's current page, or -1 when it is on another.
+func _payer_slot(index: int) -> int:
+	visible_button_actions()
+	return row_pager.slot(TouchPager.KIND_PAYER, index)
 
 
 ## A downed body's keep row (RFC 0011 B1b): empty unless it is shown,
 ## synced on read like the payer row, as many as `TouchKeepLayout` has room for.
 func downed_keep_actions() -> Array[Dictionary]:
-	if not _is_downed():
+	if not _is_downed() or TouchBottomRow.list_open(self):
 		return []
 	_keep.sync_for(player)
-	return _keep.entries(TouchKeepLayout.capacity(size, _safe_insets))
+	return TouchBottomRow.keep_entries(keep_pager, _keep, size, _keep_insets())
+
+
+## The keep layout's insets: the safe insets with the gesture guard as the bottom margin.
+func _keep_insets() -> Vector4:
+	return TouchKeepLayout.with_bottom_margin(_safe_insets, _bottom_safe_margin())
 
 
 func downed_keep_button_center(entry: Dictionary) -> Vector2:
 	var index := downed_keep_actions().find(entry)
 	if index < 0:
 		return Vector2(-INF, -INF)
-	return TouchKeepLayout.center(index, size, _safe_insets)
+	return TouchKeepLayout.center(index, size, _keep_insets())
 
 
 ## The last meaningful thumb direction survives lifting the stick, which lets a
@@ -412,7 +436,7 @@ func _touch_target(node: Node, at: Vector2) -> Control:
 	return TouchModalTap.target(node, at)
 
 
-func _begin_touch(index: int, at: Vector2) -> void:
+func _begin_touch(index: int, at: Vector2, replay := false) -> void:
 	if (
 		_stick_index == index
 		or _button_touches.has(index)
@@ -433,11 +457,13 @@ func _begin_touch(index: int, at: Vector2) -> void:
 		_stick_index = index
 		_update_stick(at)
 		return
+	if not replay and TouchTopRow.applies(size, _safe_insets) and _begin_row_touch(index, at):
+		return
 	var social_action := _social_button_at(at)
 	if not social_action.is_empty():
 		_press_social_button(index, social_action)
 		return
-	var keep_entry := TouchKeepLayout.entry_at(at, downed_keep_actions(), size, _safe_insets)
+	var keep_entry := TouchKeepLayout.entry_at(at, downed_keep_actions(), size, _keep_insets())
 	if not keep_entry.is_empty():
 		_keep.toggle(keep_entry)
 		queue_redraw()
@@ -456,7 +482,20 @@ func _begin_touch(index: int, at: Vector2) -> void:
 	_aim_pointer_index = index
 
 
+## A press on a bottom-row target is held by its pager: a swipe pages, a tap commits on release
+## as a replayed press (`_tap_row`). False when the press is none of a row's.
+func _begin_row_touch(index: int, at: Vector2) -> bool:
+	var social := _social_button_at(at)
+	var hit := TouchBottomRow.hit_at(self, at, social, _downed_source_button_at(at), _button_at(at))
+	if hit.is_empty():
+		return false
+	(keep_pager if hit["row"] == TouchPager.ROW_KEEP else row_pager).begin(index, at, hit)
+	return true
+
+
 func _drag_touch(index: int, at: Vector2) -> void:
+	if row_pager.drag(index, at) or keep_pager.drag(index, at):
+		return
 	if index == _stick_index:
 		_update_stick(at)
 	elif _aim_pointers.has(index):
@@ -479,7 +518,32 @@ func _end_touch(index: int) -> void:
 	if _aim_pointers.has(index):
 		_aim_pointers.erase(index)
 		_select_latest_pointer()
+	_tap_row(row_pager, index)
+	_tap_row(keep_pager, index)
 	queue_redraw()
+
+
+## Finishes a bottom-row touch: a tap is replayed as a press under a synthetic index (so this
+## release does not collapse it), a pager tap pages or closes the social overlay.
+func _tap_row(pager: TouchPager, index: int) -> void:
+	var tap := pager.end(index)
+	if tap.is_empty():
+		return
+	if tap["kind"] != TouchPager.KIND_PAGER:
+		_begin_touch(int(tap["replay"]), tap["at"], true)
+	elif pager.overlay():
+		_social_menu_open = false
+		_set_turn_feedback("")
+	else:
+		pager.go(1, true)
+	queue_redraw()
+
+
+## Releases each replayed tap's synthetic touch once its hold has run out.
+func _physics_process(_delta: float) -> void:
+	for pager: TouchPager in [row_pager, keep_pager]:
+		for synthetic: int in pager.step():
+			_end_touch(synthetic)
 
 
 func _select_latest_pointer() -> void:
@@ -784,6 +848,8 @@ func reset_inputs() -> void:
 	_social_menu_open = false
 	_select_downed_source(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT))
 	_keep.reset()
+	row_pager.reset()
+	keep_pager.reset()
 	_turn_feedback = ""
 	_turn_feedback_until_ms = 0
 	_infusion.clear()
@@ -838,11 +904,15 @@ func _draw() -> void:
 	var chosen := _downed_source_entry()
 	for entry: Dictionary in _downed_source_actions():
 		var button := downed_source_button_center(entry)
+		if not button.is_finite():
+			continue
 		draw_circle(button, radius, BUTTON_ACTIVE_COLOR if entry == chosen else BUTTON_COLOR)
 		draw_arc(button, radius, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 		_draw_label(font, button, _downed_source_label(entry))
-	TouchKeepLayout.draw(self, font, downed_keep_actions(), _keep, _safe_insets, _draw_label)
-	TouchDownedResult.draw(self, font, player, _safe_insets, _keep)
+	if not TouchBottomRow.list_open(self):
+		TouchKeepLayout.draw(self, font, downed_keep_actions(), _keep, _keep_insets(), _draw_label)
+		TouchDownedResult.draw(self, font, player, _keep_insets(), _keep)
+	TouchBottomRow.draw_pagers(self, font, _draw_label)
 
 
 func _draw_turn_move_pad(font: Font) -> void:
