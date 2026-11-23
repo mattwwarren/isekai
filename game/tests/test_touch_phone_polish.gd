@@ -256,21 +256,23 @@ func test_keep_first_centre_follows_the_drop_at_the_floor() -> void:
 
 
 func test_compact_caption_hidden_when_no_room_beside_chips_at_844x390() -> void:
-	await _assert_caption_hidden(Vector2(844.0, 390.0))
+	await _assert_caption_hidden(Vector2(844.0, 390.0), 3)
 
 
 func test_compact_caption_hidden_when_no_room_beside_chips_at_667x375() -> void:
-	await _assert_caption_hidden(Vector2(667.0, 375.0))
+	await _assert_caption_hidden(Vector2(667.0, 375.0), 3)
 
 
 func test_compact_caption_hidden_when_no_room_beside_chips_at_576x390() -> void:
-	await _assert_caption_hidden(Vector2(576.0, 390.0))
+	await _assert_caption_hidden(Vector2(576.0, 390.0), 2)
 
 
-## Twelve skills, four chips and "Skills +8": the caption is hidden and nothing in the top row
-## runs past its right edge.
-func _assert_caption_hidden(viewport: Vector2) -> void:
+## Twelve skills, "Skills +8", and the caption hidden: no room is left beside the chips and the
+## Armed entry. `chips` is the count that fit, from the drawn 70 px line (35 sigil + 4 gap + 31
+## cost chip) and the 64 px Armed entry: 300 px holds 3, the 256 px group at 576 wide holds 2.
+func _assert_caption_hidden(viewport: Vector2, chips: int) -> void:
 	await _rig(viewport, true, 12)
+	await StatusSupport.settle(self)
 	var panel := _panel()
 	var row := panel.skill_row()
 	assert_str(row._caption.text).is_equal("Skills +8")
@@ -278,7 +280,58 @@ func _assert_caption_hidden(viewport: Vector2) -> void:
 	var top := StatusSupport.top_row_rect(panel)
 	for control: Control in _visible_controls(panel.get_node("TopRow")):
 		assert_float(StatusSupport.scaled_rect(control).end.x).is_less_equal(top.end.x + 0.01)
-	assert_int(StatusSupport.skill_chip_rects(panel).size()).is_equal(4)
+	assert_int(StatusSupport.skill_chip_rects(panel).size()).is_equal(chips)
+
+
+func test_top_row_stays_inside_its_edge_downed_at_844x390() -> void:
+	await _assert_top_row_inside(Vector2(844.0, 390.0))
+
+
+func test_top_row_stays_inside_its_edge_downed_at_667x375() -> void:
+	await _assert_top_row_inside(Vector2(667.0, 375.0))
+
+
+func test_top_row_stays_inside_its_edge_downed_at_576x390() -> void:
+	await _assert_top_row_inside(Vector2(576.0, 390.0))
+
+
+func test_top_row_stays_inside_its_edge_downed_at_the_800x300_floor() -> void:
+	await _assert_top_row_inside(Vector2(800.0, 300.0))
+
+
+## Acceptance 3 (#1196): downed, twelve skills, two held slots, every visible control under
+## `TopRow` (the chips, the Armed entry, the caption when shown) ends inside the row's right edge.
+## The walk must find the Armed entry and at least one chip, so it cannot pass on a short list.
+func _assert_top_row_inside(viewport: Vector2) -> void:
+	await _rig(viewport, true, 12)
+	StatusSupport.down_with_keep(self, _arena, _player)
+	await StatusSupport.settle(self)
+	var panel := _panel()
+	panel.refresh()
+	var row := panel.skill_row()
+	var top := StatusSupport.top_row_rect(panel)
+	var walked := _visible_controls(panel.get_node("TopRow"))
+	assert_bool(walked.has(row._armed_label)).is_true()
+	assert_int(StatusSupport.skill_chip_rects(panel).size()).is_greater(0)
+	for control: Control in walked:
+		var rect := StatusSupport.scaled_rect(control)
+		assert_float(rect.end.x).is_less_equal(top.end.x + 0.01)
+	# The Armed entry reaches the row's right end, where `_armed_zone` takes the tap.
+	var armed := StatusSupport.scaled_rect(row._armed_label)
+	assert_float(armed.end.x).is_equal_approx(StatusSupport.scaled_rect(row).end.x, 0.01)
+
+
+## A tap on a drawn chip lands on that chip: the hit test reads the drawn widths, not the token.
+func test_a_tap_on_each_drawn_chip_hits_that_chip_at_844x390() -> void:
+	await _rig(Vector2(844.0, 390.0), true, 12)
+	await StatusSupport.settle(self)
+	var row := _panel().skill_row()
+	var chips := StatusSupport.skill_chip_rects(_panel())
+	assert_int(chips.size()).is_equal(3)
+	var row_x := StatusSupport.scaled_rect(row).position.x
+	for index: int in range(chips.size()):
+		var centre := chips[index].get_center().x - row_x
+		assert_int(row._cell_index_at(Vector2(centre, 12.0))).is_equal(index)
 
 
 func test_compact_caption_shown_when_it_fits() -> void:
