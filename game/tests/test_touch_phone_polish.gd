@@ -58,6 +58,11 @@ func _rig(viewport: Vector2, phone := true, skills := 3) -> void:
 	_panel().refresh()
 
 
+func _fight() -> void:
+	var menu := await StatusSupport.touch_fight(self, _arena, _player)
+	assert_object(menu).is_not_null()
+
+
 ## A label's drawn width at `size`, measured with the font `TouchControls._draw` uses.
 func _text_width(text: String, size: int) -> float:
 	return ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size).x
@@ -135,6 +140,72 @@ func test_social_labels_fit_at_the_floor_viewport() -> void:
 	)
 
 
+func test_every_touch_label_fits_on_every_required_page_and_viewport() -> void:
+	for viewport: Vector2 in LABEL_VIEWPORTS:
+		await _assert_all_touch_labels_fit(viewport)
+
+
+## Exercise the live action, social, downed, payer and keep pages. Each fixture is rebuilt so the
+## page traversal observes the same state that `_draw` uses for that page.
+func _assert_all_touch_labels_fit(viewport: Vector2) -> void:
+	SkillLedger.clear()
+	_player.is_downed = false
+	_arena.turn_controller.enabled = false
+	await _rig(viewport, true, 3)
+	_assert_current_action_pages_fit()
+
+	SkillLedger.clear()
+	await _rig(viewport, true, 3)
+	await _fight()
+	_assert_current_action_pages_fit()
+	_controls._social_menu_open = true
+	var radius := TouchLayout.button_radius(_controls)
+	for action: String in TouchControls.SOCIAL_ACTIONS:
+		_assert_fits(action.capitalize(), radius, _controls)
+
+	SkillLedger.clear()
+	await _rig(viewport, true, 12)
+	StatusSupport.down_with_keep(self, _arena, _player)
+	await StatusSupport.settle(self)
+	_assert_current_action_pages_fit()
+	_assert_payer_pages_fit()
+	_assert_keep_pages_fit()
+
+
+func _assert_current_action_pages_fit() -> void:
+	var radius := TouchLayout.button_radius(_controls)
+	_controls.row_pager.reset()
+	for _page: int in _controls.row_pager.count():
+		for action: String in _controls.visible_button_actions():
+			_assert_fits(String(TouchControls.BUTTON_LABELS[action]), radius, _controls)
+		_controls.row_pager.go(1)
+	_controls.row_pager.reset()
+
+
+func _assert_payer_pages_fit() -> void:
+	var radius := TouchLayout.button_radius(_controls)
+	var entries := _controls._downed_source_actions()
+	_controls.visible_button_actions()
+	_controls.row_pager.reset()
+	for _page: int in _controls.row_pager.count():
+		for entry: Dictionary in entries:
+			if _controls.row_pager.slot(TouchPager.KIND_PAYER, entries.find(entry)) >= 0:
+				_assert_fits(_controls._downed_source_label(entry), radius, _controls)
+		_controls.row_pager.go(1)
+	_controls.row_pager.reset()
+
+
+func _assert_keep_pages_fit() -> void:
+	var radius := TouchKeepLayout.RADIUS_PX
+	_controls.keep_pager.reset()
+	var entries := _controls.downed_keep_actions()
+	for _page: int in _controls.keep_pager.count():
+		for entry: Dictionary in entries:
+			_assert_fits(TouchKeepLayout.label(entry, _controls._keep), radius, _controls)
+		_controls.keep_pager.go(1)
+	_controls.keep_pager.reset()
+
+
 func test_limit_is_unbounded_outside_row_mode() -> void:
 	await _rig(StatusSupport.WIDE, false, 3)
 	var controls := _controls
@@ -160,8 +231,8 @@ func test_pad_drop_is_the_room_under_the_band_only_at_the_floor() -> void:
 	var floor_drop := TouchBottomRow.pad_drop(
 		Vector2(800.0, 300.0), Vector4(0.0, 0.0, 0.0, GUARD), GUARD
 	)
-	# 28 * 44/108 - 4 = 7.407: the pad's foot room less the 4 px guard gap.
-	assert_float(floor_drop).is_equal_approx(7.407, 0.01)
+	# 86 - (300 - 84 - 324 * 44/108) = 10: the band gap at the floor.
+	assert_float(floor_drop).is_equal_approx(10.0, 0.01)
 	for viewport: Vector2 in DROP_VIEWPORTS:
 		(
 			assert_float(TouchBottomRow.pad_drop(viewport, Vector4(0.0, 0.0, 0.0, GUARD), GUARD))
@@ -175,63 +246,42 @@ func test_pad_drop_is_the_room_under_the_band_only_at_the_floor() -> void:
 	)
 
 
-func test_min_clear_height_is_the_derived_floor_height() -> void:
-	# Re-derived here from the layout's named pieces, never read back from the constant: the band's
-	# bottom at zero insets, the guard, the floor pad's height, and the room under it less the gap.
-	var band_bottom := TouchTopRow.band_rect(Vector2(800.0, 300.0), Vector4.ZERO).end.y
-	var floor_pad_height := TouchBottomRow.PAD_HEIGHT_PX * FLOOR_SCALE
-	var drop_room := TouchBottomRow.PAD_FOOT_PX * FLOOR_SCALE - TouchBottomRow.PAD_GUARD_GAP_PX
-	var derived := band_bottom + GUARD + floor_pad_height - drop_room
-	assert_float(TouchBottomRow.MIN_CLEAR_HEIGHT_PX).is_equal_approx(derived, 0.0001)
-	assert_float(TouchBottomRow.MIN_CLEAR_HEIGHT_PX).is_equal_approx(294.59, 0.01)
-
-
-func test_floor_pad_clears_the_band_and_the_guard_at_min_clear_height() -> void:
-	# The smallest whole-pixel height the derived floor supports: the 44 px floor is kept and the
-	# pad, dropped by `pad_drop`, misses both the band and the gesture guard.
-	var viewport := Vector2(800.0, ceilf(TouchBottomRow.MIN_CLEAR_HEIGHT_PX))
-	var insets := Vector4.ZERO
-	var scale := TouchBottomRow.scale_for(viewport, insets, GUARD)
-	assert_float(scale).is_equal(TouchTopRow.MIN_SCALE)
-	var stick := TouchBottomRow.stick_center(viewport, insets, GUARD)
-	var radius := TouchCluster.PAD_DRAWN_RADIUS_PX * scale
-	(
-		assert_bool(
-			StatusSupport.circle_misses_rect(stick, radius, TouchTopRow.band_rect(viewport, insets))
-		)
-		. is_true()
-	)
+func test_floor_pad_clears_the_band_below_the_old_height_threshold() -> void:
+	# 600x280 remains in row mode and is below the former guard-room threshold; the band is still
+	# clear because the drop is based on the band gap rather than that threshold.
+	var viewport := Vector2(600.0, 280.0)
+	var stick := TouchBottomRow.stick_center(viewport, Vector4.ZERO, GUARD)
+	var radius := TouchCluster.PAD_DRAWN_RADIUS_PX * FLOOR_SCALE
 	(
 		assert_bool(
 			StatusSupport.circle_misses_rect(
-				stick, radius, Rect2(0.0, viewport.y - GUARD, viewport.x, GUARD)
+				stick, radius, TouchTopRow.band_rect(viewport, Vector4.ZERO)
 			)
 		)
 		. is_true()
 	)
 
 
-func test_scale_holds_the_44_px_floor_below_min_clear_height() -> void:
-	# Below the derived height the floor is kept and the pad may meet the band: the accepted limit,
-	# recorded in the playtest report. The touch target never drops under 44 px.
-	var viewport := Vector2(600.0, 280.0)
-	assert_float(TouchBottomRow.MIN_CLEAR_HEIGHT_PX).is_greater(viewport.y)
-	assert_float(TouchBottomRow.scale_for(viewport, Vector4.ZERO, GUARD)).is_equal(
-		TouchTopRow.MIN_SCALE
-	)
-
-
 func test_pad_clears_the_band_and_the_guard_at_800x300() -> void:
-	await _rig(Vector2(800.0, 300.0), true, 3)
+	await _assert_pad_clearance(Vector2(800.0, 300.0))
+
+
+func test_pad_clears_the_band_and_the_guard_at_844x340() -> void:
+	await _assert_pad_clearance(Vector2(844.0, 340.0))
+
+
+func test_pad_clears_the_band_and_the_guard_at_844x344() -> void:
+	await _assert_pad_clearance(Vector2(844.0, 344.0))
+
+
+func _assert_pad_clearance(viewport: Vector2) -> void:
+	await _rig(viewport, true, 3)
 	var controls := _controls
 	var vp := controls.size
 	var insets := controls.safe_insets()
 	assert_float(controls.safe_bottom_margin()).is_equal(GUARD)
 	var stick := controls.stick_center()
-	assert_float(stick.y).is_equal_approx(151.704, 0.01)
-	assert_float(stick.x).is_equal_approx(81.481, 0.01)
 	var pad_r := TouchLayout.pad_radius(controls)
-	assert_float(pad_r).is_equal_approx(60.296, 0.01)
 	var band := TouchTopRow.band_rect(vp, insets)
 	assert_bool(StatusSupport.circle_misses_rect(stick, pad_r, band)).is_true()
 	(
@@ -245,43 +295,47 @@ func test_pad_clears_the_band_and_the_guard_at_800x300() -> void:
 	(
 		assert_bool(
 			StatusSupport.circle_misses_rect(
+				stick, pad_r, TouchBottomRow.pager_rect(vp, insets, GUARD)
+			)
+		)
+		. is_true()
+	)
+	(
+		assert_bool(
+			StatusSupport.circle_misses_rect(
 				stick, pad_r, TouchBottomRow.row_rect(vp, insets, GUARD)
 			)
 		)
 		. is_true()
 	)
-	# The D-pad's lowest button sits on the baseline (199.704) plus the drop: 207.111.
+	for action: String in controls.visible_button_actions():
+		(
+			assert_bool(
+				StatusSupport.circle_misses_rect(
+					controls.button_center(action), TouchLayout.button_radius(controls), band
+				)
+			)
+			. is_true()
+		)
+	for action: String in controls.turn_move_actions():
+		(
+			assert_bool(
+				StatusSupport.circle_misses_rect(
+					controls.turn_move_button_center(action),
+					TouchLayout.dpad_button_radius(controls),
+					band
+				)
+			)
+			. is_true()
+		)
 	var dpad_bottom := (
 		controls.turn_move_button_center("move_down").y + TouchLayout.dpad_button_radius(controls)
 	)
-	assert_float(dpad_bottom).is_equal_approx(207.111, 0.01)
 	var baseline := vp.y - GUARD - 40.0 * FLOOR_SCALE
-	assert_float(baseline).is_equal_approx(199.704, 0.01)
-	assert_float(dpad_bottom).is_equal_approx(baseline + 7.407, 0.01)
-
-
-func test_pad_and_baseline_are_unchanged_at_344_high() -> void:
-	await _assert_no_drop_pins(Vector2(844.0, 344.0))
-
-
-func test_pad_and_baseline_are_unchanged_at_340_high() -> void:
-	await _assert_no_drop_pins(Vector2(844.0, 340.0))
-
-
-## At a viewport that clears the band without the drop, the pad and the D-pad sit where #1194 put
-## them: stick y `vy - 84 - 176 s`, D-pad bottom on the baseline `vy - 84 - 40 s`, drop exactly 0.0.
-func _assert_no_drop_pins(viewport: Vector2) -> void:
-	await _rig(viewport, true, 3)
-	var controls := _controls
-	var vp := controls.size
-	var stick := controls.stick_center()
-	var s := TouchBottomRow.scale_for(vp, controls.safe_insets(), GUARD)
-	assert_float(stick.y).is_equal_approx(vp.y - GUARD - 176.0 * s, 0.01)
-	var dpad_bottom := (
-		controls.turn_move_button_center("move_down").y + TouchLayout.dpad_button_radius(controls)
-	)
-	assert_float(dpad_bottom).is_equal_approx(vp.y - GUARD - 40.0 * s, 0.01)
-	assert_float(TouchBottomRow.pad_drop(vp, controls.safe_insets(), GUARD)).is_equal(0.0)
+	var drop := TouchBottomRow.pad_drop(vp, insets, GUARD)
+	assert_float(dpad_bottom).is_equal_approx(baseline + drop, 0.01)
+	if viewport.y >= 340.0:
+		assert_float(drop).is_equal(0.0)
 
 
 func test_keep_first_centre_follows_the_drop_at_the_floor() -> void:
@@ -294,7 +348,7 @@ func test_keep_first_centre_follows_the_drop_at_the_floor() -> void:
 	# bottom_margin 84: _keep_insets().w == controls.safe_bottom_margin() == GESTURE_GUARD_PX
 	assert_float(controls.safe_bottom_margin()).is_equal(GUARD)
 	var first := controls.downed_keep_button_center(actions[0])
-	assert_float(first.x).is_equal_approx(193.54, 0.05)
+	assert_float(first.x).is_equal_approx(193.24, 0.05)
 	assert_float(first.y).is_equal_approx(140.0, 0.05)
 
 

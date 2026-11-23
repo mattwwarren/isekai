@@ -49,39 +49,9 @@ const PAD_RIGHT_PX := (
 	+ TouchControls.STICK_RADIUS_PX
 	+ TouchCluster.PAD_DRAWN_RADIUS_PX
 )
-## The pad's foot below its centre at full size: the pad's drawn bottom sits this far under the
-## D-pad's lowest button bottom, so the room under the pad is this much less the guard gap.
-const PAD_FOOT_PX := STICK_RISE_PX - TouchCluster.PAD_DRAWN_RADIUS_PX
-## The gap the pad keeps above the gesture guard when it drops (#1196).
-const PAD_GUARD_GAP_PX := float(UITokens.SPACE_1)
 const BACK_LABEL := "Back"
 const NEXT_LABEL := "›"
 const PAGE_LABEL := "%d/%d"
-## The gesture guard the row-mode height floor is derived at: the bottom margin the ticket's
-## acceptance viewports are pinned with (84 px).
-const CLEAR_GUARD_PX := 84.0
-## The status band's bottom edge at zero insets: the row's top margin, the pool row, the band gap
-## and the strip's height. Insets move it down by their top inset only.
-const CLEAR_BAND_BOTTOM_PX := (
-	TouchTopRow.MARGIN_PX
-	+ TouchTopRow.ROW_HEIGHT_PX
-	+ TouchTopRow.BAND_GAP_PX
-	+ TouchLayout.STATUS_HEIGHT_PX
-)
-## The smallest row-mode viewport height at which the 44 px floor pad, dropped by `pad_drop`,
-## clears the status band above the gesture guard: pad top at the floor (`viewport.y - guard -
-## PAD_HEIGHT_PX * MIN_SCALE`) plus the drop room (`PAD_FOOT_PX * MIN_SCALE - PAD_GUARD_GAP_PX`)
-## reaches the band's bottom edge. About 294.6 px; pin whole viewports at `ceilf` of it. Below this
-## height `scale_for` still keeps the 44 px floor, and the pad may meet the band there. That is the
-## accepted limit: no real landscape phone is that short (568x320 is the
-## smallest common one, 320 tall), and the ticket's pinned viewports (800x300, 844x340, 844x344)
-## are all above it.
-const MIN_CLEAR_HEIGHT_PX := (
-	CLEAR_BAND_BOTTOM_PX
-	+ CLEAR_GUARD_PX
-	+ PAD_HEIGHT_PX * TouchTopRow.MIN_SCALE
-	- (PAD_FOOT_PX * TouchTopRow.MIN_SCALE - PAD_GUARD_GAP_PX)
-)
 
 
 ## The one scale for the pad, the D-pad and the circles: the largest at which the pad's top clears
@@ -101,8 +71,8 @@ static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin: float) 
 
 ## How far the stick and pad drop below the baseline so the pad clears the status band (#1196).
 ## Non-zero only in the phone row mode at the floor scale, where the pad cannot shrink further: it
-## drops by the gap between the band and its top, capped by the room under it, which is the
-## pad's foot at the scale less the guard gap. 0.0 everywhere else.
+## drops by the gap between the band and its top. 0.0 everywhere else. The action row remains
+## clear because its circles are horizontally disjoint from the pad.
 static func pad_drop(viewport: Vector2, insets: Vector4, bottom_margin: float) -> float:
 	if not TouchTopRow.applies(viewport, insets):
 		return 0.0
@@ -111,8 +81,7 @@ static func pad_drop(viewport: Vector2, insets: Vector4, bottom_margin: float) -
 		return 0.0
 	var pad_top := viewport.y - bottom_margin - PAD_HEIGHT_PX * scale
 	var need := TouchTopRow.cluster_top(viewport, insets) - pad_top
-	var room := PAD_FOOT_PX * scale - PAD_GUARD_GAP_PX
-	return clampf(need, 0.0, maxf(room, 0.0))
+	return maxf(need, 0.0)
 
 
 ## The stick and D-pad centre: at the left safe inset, its bottom on the row's baseline, plus the
