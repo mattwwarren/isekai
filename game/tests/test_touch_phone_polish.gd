@@ -196,14 +196,19 @@ func _assert_payer_pages_fit() -> void:
 
 
 func _assert_keep_pages_fit() -> void:
-	var radius := TouchKeepLayout.RADIUS_PX
-	_controls.keep_pager.reset()
-	var entries := _controls.downed_keep_actions()
-	for _page: int in _controls.keep_pager.count():
-		for entry: Dictionary in entries:
+	# #1197: the keep circles are pages of the one row, drawn at the row's circle radius.
+	var radius := TouchLayout.button_radius(_controls)
+	var seen := 0
+	_controls.visible_button_actions()
+	_controls.row_pager.reset()
+	for _page: int in _controls.row_pager.count():
+		_controls.visible_button_actions()
+		for entry: Dictionary in _controls.downed_keep_actions():
 			_assert_fits(TouchKeepLayout.label(entry, _controls._keep), radius, _controls)
-		_controls.keep_pager.go(1)
-	_controls.keep_pager.reset()
+			seen += 1
+		_controls.row_pager.go(1)
+	_controls.row_pager.reset()
+	assert_int(seen).is_equal(_controls._keep.entries().size())
 
 
 func test_limit_is_unbounded_outside_row_mode() -> void:
@@ -335,18 +340,26 @@ func _assert_pad_clearance(viewport: Vector2) -> void:
 		assert_float(drop).is_equal(0.0)
 
 
-func test_keep_first_centre_follows_the_drop_at_the_floor() -> void:
+func test_keep_first_centre_is_the_row_slot_zero_at_the_floor() -> void:
+	# #1197: the keep circles are pages of the one bottom row, so the first keep circle sits where
+	# the first action circle does: on the row's y (`vy - guard - 100 s`), not on the pad drop.
 	await _rig(Vector2(800.0, 300.0), true, 12)
 	StatusSupport.down_with_keep(self, _arena, _player)
 	await StatusSupport.settle(self)
 	var controls := _controls
+	controls.visible_button_actions()
+	var first_action := controls.button_center(DownedResolver.OPTIONS[0])
+	var walk := StatusSupport.row_pages(controls)
+	var keep_page: int = (walk["kinds"] as Array).find(TouchPager.KIND_KEEP)
+	assert_int(keep_page).is_greater_equal(0)
+	controls.row_pager.go(keep_page - controls.row_pager.page())
+	controls.visible_button_actions()
 	var actions := controls.downed_keep_actions()
 	assert_int(actions.size()).is_greater(0)
-	# bottom_margin 84: _keep_insets().w == controls.safe_bottom_margin() == GESTURE_GUARD_PX
 	assert_float(controls.safe_bottom_margin()).is_equal(GUARD)
 	var first := controls.downed_keep_button_center(actions[0])
-	assert_float(first.x).is_equal_approx(193.54, 0.05)
-	assert_float(first.y).is_equal_approx(140.0, 0.05)
+	assert_float(first.y).is_equal_approx(300.0 - GUARD - 100.0 * FLOOR_SCALE, 0.05)
+	assert_vector(first).is_equal_approx(first_action, Vector2.ONE * 0.05)
 
 
 # --- 3. The compact skill row drops its caption instead of cutting a chip ----------------------
