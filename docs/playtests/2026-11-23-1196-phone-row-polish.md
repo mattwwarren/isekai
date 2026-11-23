@@ -62,22 +62,67 @@ floor-scale fixes below.
 ## Gates run
 
 - Full game suite (`scripts/game-tests.sh`) after the R-CAP fix: 4831 cases, 0 failures.
-- `scripts/ci-local.sh`: exit 0, 4826 cases, 0 failures (before the R-CAP fix; not re-run for it).
-- `scripts/loop-test.sh`: exit 0 (before the R-CAP fix; not re-run for it).
+- `scripts/ci-local.sh` and `scripts/loop-test.sh` at the final head: see the PR's
+  Testing section, which the orchestrator re-ran at the captures commit.
 - gdformat and both gdlint passes clean on the changed files.
 
-## Owed: captures (not produced)
+## Captures
 
-This run had no display-backed renderer, so no frames were captured and none were
-synthesised. The orchestrator renders these with the #1192/#1194 method
-(Godot 4.7.2, `--rendering-method gl_compatibility`, Xvfb larger than the viewport,
-`--write-movie` with an absolute path, frame 60):
+The orchestrator rendered these at `4fb8b709`.
 
-- `touch-fight-social-667x375.png`: fight, page 2, Social open; four labels in circles.
-- `touch-downed-keep-800x300.png`: downed with keep, 12 skills, action row page 1;
-  pad clear of the band and 4 px above the guard.
-- `desktop-explore-1152x648.png`, `desktop-downed-keep-1152x648.png`: diff against
-  the main build; expect no pixel change outside the known sprite flicker box.
+- **Setup.** Godot 4.7.2 with `--rendering-method gl_compatibility`, on
+  `Xvfb :95 -screen 0 2048x1200x24`, `--write-movie` with an absolute path at
+  `--fixed-fps 30`, 90 frames per run.
+- **Frames.** Each is movie frame 60, copied unedited. Each PNG is the size of
+  its viewport, which is smaller than the X screen.
+- **Method.** The same as #1192 and #1194: a temporary `game/override.cfg`, boot
+  scene and capture driver, all deleted afterwards. No tracked file was edited.
+  `--touch` was passed after `--`.
+- **State.**
+  - Social: a real pager tap, then a real Social tap.
+  - Downed: 12 skills, two held slots, then lethal damage.
+- **Geometry.** Read by a probe at frame 58.
+- **Location.** `docs/playtests/captures/2026-11-23-1196-phone-row-polish/`.
+
+What the frames show:
+
+- **Top row with 12 skills, downed (acceptance 3).**
+  - The probe walked every `Control` under `TopRow`, recursively. No visible one
+    ends past the row's right edge at 576x390, 844x390, 800x300 or 576x260.
+  - The Armed entry ends exactly at the edge: 568, 836 and 792.
+  - Two chips show at 576 wide and three at 844 and 800. The caption is hidden.
+  - A pixel scan right of the row edge (y 0 to 60) finds no glyph and no sliver.
+    The first render, at `d9184332`, showed the fourth chip cut at the screen
+    edge at 576x390, and an Armed sliver at 844x390 and 800x300. Both are gone.
+- **Labels.** Every drawn label is no wider than its circle's inner width
+  (diameter less 8):
+  - Social at 667x375 (inner 48.6):
+    - `Persu…` at 12 px is 43 wide;
+    - `Intimi…` at 12 px is 41 wide;
+    - `Deceive` at 12 px is 46 wide;
+    - `Soothe` at 14 px is 47 wide.
+  - Social at 844x390 (inner 54.3): only `Intimid…` is ellipsized.
+  - Downed actions at 844x390 and 576x390: `Struggle`, `Aggress`, `Escape` and
+    `Call out`, all in full.
+  - Downed actions at 800x300 and 576x260 (inner 40.9): `Stru…`, `Aggr…`,
+    `Esca…` and `Call …`, all at 12 px.
+- **Pad at 800x300.**
+  - The scale is at the 0.4074 floor and `pad_drop` is 7.407.
+  - The pad's top is at y 91.41, against the band's bottom at 86 (5.41 px clear).
+  - The pad's foot is at y 212.00, 4.0 px above the guard at 216.
+  - The D-pad's lowest button bottom is at baseline 199.70 + 7.407.
+- **576x260, below the supported height.**
+  - Row mode is on (`TopRow` present) and the scale is clamped at `MIN_SCALE`.
+  - The pad's top is at y 51.41, so it covers the status band and the top row's
+    lower edge, and hides the left of the status text.
+  - The keep pager `› 1/12` overlaps the single keep circle by 13.8 px. The keep
+    row is #1197's to replace.
+- **Desktop 1152x648 against `origin/main` (`b06daf20`).**
+  - Explore, frame 60: 0 differing pixels.
+  - Downed, frame 60: 416 differing pixels, all inside the player-sprite flicker
+    box (552,300)-(604,352).
+  - Across frames 30 to 89, every frame of both pairs differs only inside that
+    box.
 
 ## Findings for the operator
 
@@ -86,17 +131,29 @@ synthesised. The orchestrator renders these with the #1192/#1194 method
   at the ticketed floor and regression-pin viewports.
 - The downed keep row's circle size and placement (72 px full size against the
   36 px radius in code) is a separate decision and is not changed here.
-- Supported row-mode height floor: `TouchBottomRow.MIN_CLEAR_HEIGHT_PX`, about
-  294.6 px (whole-pixel viewports from 295 up). Row-mode viewports shorter than
-  it keep the 44 px touch target, and the pad may meet the status band there.
-  This is an explicit, tested limit, not an accident. No real landscape phone
-  is that short (568x320 is the smallest common one, 320 tall), and the
-  ticket's pinned viewports (800x300, 844x340, 844x344) all sit above it.
+- Supported row-mode height: about 294.6 px at zero insets with the 84 px
+  guard, so whole-pixel viewports from 295 px up.
+  - At that height the floor-scale pad, dropped by `pad_drop` (capped 4 px
+    above the guard), just clears the status band.
+  - A review fix cycle removed the named constant. The limit is now the cap in
+    `pad_drop` and is pinned by
+    `test_floor_pad_stays_above_the_guard_when_band_and_guard_compete` at
+    600x280.
+  - Row-mode viewports shorter than that keep the 44 px touch target, and the
+    pad meets the status band there. The 576x260 capture shows it.
+  - No common landscape phone is that short; the smallest, 568x320, is 320 px
+    tall. The ticket's pinned viewports (800x300, 844x340, 844x344) are all
+    above the limit.
 - Orchestrator scope decision (#1196, recorded at the finalize red merge gate
-  on PR 1198): row mode applies at every height it applied at before this
-  ticket, and nothing leaves row mode. Below `MIN_CLEAR_HEIGHT_PX` the 44 px
-  touch-target floor outranks band clearance, so the pad may meet the band
-  there. The "at every row-mode viewport" clearance guarantee therefore covers
-  heights `>= MIN_CLEAR_HEIGHT_PX` only. A short-height cutoff that sends such
-  viewports to the full-size grid was tried in 75ccb588 and reverted: a
-  280 px viewport gets a 324 px full-size pad, which is worse.
+  on PR 1198):
+  - Row mode applies at every height it applied at before this ticket, and no
+    height leaves row mode.
+  - Below about 295 px, the 44 px touch-target floor outranks band clearance.
+  - So the clearance guarantee "at every row-mode viewport" covers only heights
+    from about 295 px up.
+  - `75ccb588` tried a cutoff that sent shorter viewports to the full-size grid,
+    and it was reverted. It was worse: a 280 px viewport got a 324 px full-size
+    pad, and `test_pool_panel.gd` pins row mode at 576x260.
+- At 800x300 and 576x260 all four downed action labels are ellipsized
+  (`Stru…`, `Aggr…`, `Esca…`, `Call …`). They fit their circles as the ticket
+  asks, but at those sizes the words are hard to read.
