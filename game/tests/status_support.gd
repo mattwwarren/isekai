@@ -76,9 +76,9 @@ static func six_states(player: PlayerActor) -> void:
 
 ## Starts a fight beside `player` and returns the docked battle bar, run once so it shows.
 static func enter_fight(
-	suite: GdUnitTestSuite, arena: Arena, player: PlayerActor
+	suite: GdUnitTestSuite, arena: Arena, player: PlayerActor, gap := 40.0
 ) -> BattleActionMenu:
-	var fight := TestSupport.make_combat_arena(arena, player)
+	var fight := TestSupport.make_combat_arena(arena, player, gap)
 	suite.auto_free(fight["enemy"])
 	arena.turn_controller.enabled = true
 	arena.turn_controller.begin_battle(player)
@@ -160,9 +160,14 @@ static func quiet(player: PlayerActor, panel: PoolPanel) -> void:
 ## `states == "six"`, six live states, settled and quiet. A coroutine: `await` it. `phone`
 ## is `touch_rig`'s (the 84 px gesture guard).
 static func phone_rig(
-	suite: GdUnitTestSuite, player: PlayerActor, viewport: Vector2, phone := true, states := "six"
+	suite: GdUnitTestSuite,
+	player: PlayerActor,
+	viewport: Vector2,
+	phone := true,
+	states := "six",
+	skills := 3
 ) -> TouchControls:
-	LedgerSupport.grant_many(suite, player.actor_id, 3)
+	LedgerSupport.grant_many(suite, player.actor_id, skills)
 	var panel := player.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
 	var controls := touch_rig(player, panel, viewport, phone)
 	quiet(player, panel)
@@ -219,6 +224,15 @@ static func discs_touching(controls: TouchControls, rect: Rect2) -> Array[String
 		var centre := controls.button_center(action)
 		if not circle_misses_rect(centre, TouchLayout.button_radius(controls) - TANGENT_PX, rect):
 			hits.append(action)
+	if (
+		controls.row_pager.visible()
+		and (
+			TouchBottomRow
+			. pager_rect(controls.size, controls.safe_insets(), controls.safe_bottom_margin())
+			. intersects(rect)
+		)
+	):
+		hits.append("pager")
 	return hits
 
 
@@ -254,3 +268,191 @@ static func skill_chip_rects(panel: PoolPanel) -> Array[Rect2]:
 		if line.visible:
 			rects.append(scaled_rect(line))
 	return rects
+
+
+## The fight the way a touch build runs it: the docked bar hidden, as `_attach_touch_controls` does.
+## A coroutine: `await` it.
+static func touch_fight(
+	suite: GdUnitTestSuite, arena: Arena, player: PlayerActor, gap := 40.0
+) -> BattleActionMenu:
+	var menu := enter_fight(suite, arena, player, gap)
+	menu.touch_controls_active = true
+	menu._process(0.0)
+	var panel := player.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
+	quiet(player, panel)
+	await settle(suite)
+	quiet(player, panel)
+	return menu
+
+
+## The pad and every visible action circle as `{name, center, radius}`.
+static func all_circles(controls: TouchControls) -> Array[Dictionary]:
+	var out: Array[Dictionary] = [
+		{
+			"name": "pad",
+			"center": controls.stick_center(),
+			"radius": TouchLayout.pad_radius(controls)
+		}
+	]
+	for action: String in controls.visible_button_actions():
+		out.append(
+			{
+				"name": action,
+				"center": controls.button_center(action),
+				"radius": TouchLayout.button_radius(controls)
+			}
+		)
+	return out
+
+
+## Every control circle stays on the screen, at least 44 px across, and touches no other circle.
+static func assert_circles_fit(
+	suite: GdUnitTestSuite, controls: TouchControls, label: String, viewport: Vector2
+) -> void:
+	var circles := all_circles(controls)
+	var screen := Rect2(Vector2.ZERO, viewport)
+	for first: int in circles.size():
+		var disc: Dictionary = circles[first]
+		var centre: Vector2 = disc["center"]
+		var radius: float = disc["radius"]
+		var box := Rect2(centre - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
+		(
+			suite
+			. assert_bool(screen.encloses(box))
+			. override_failure_message("%s: %s leaves the viewport %s" % [label, disc["name"], box])
+			. is_true()
+		)
+		(
+			suite
+			. assert_float(radius * 2.0)
+			. override_failure_message("%s: %s under the touch minimum" % [label, disc["name"]])
+			. is_greater_equal(UITokens.BUTTON_HEIGHT_TOUCH - 0.001)
+		)
+		for second: int in range(first + 1, circles.size()):
+			var other: Dictionary = circles[second]
+			(
+				suite
+				. assert_float(centre.distance_to(other["center"]))
+				. override_failure_message(
+					"%s: %s overlaps %s" % [label, disc["name"], other["name"]]
+				)
+				. is_greater(radius + float(other["radius"]))
+			)
+
+
+## The screen rect a hostile `offset_tiles` tiles from the player covers at the worst-case world
+## zoom: the player draws at the screen centre, and `enemy`'s own half extent sets the size.
+static func hostile_square(
+	controls: TouchControls, offset_tiles: Vector2, enemy: GuardedBody
+) -> Rect2:
+	var zoom := PlayerCameraRig.CAMERA_ZOOM_MULTIPLIER * PlayerCameraRig.CAMERA_MAX_ZOOM
+	var half := Vector2.ONE * enemy.half_extent() * zoom
+	var centre := controls.size * 0.5 + offset_tiles * Arena.TILE_PX * zoom
+	return Rect2(centre - half, half * 2.0)
+
+
+## Downs `player` with a keep row shown: `held` slots on a started run, the body's ledger as the
+## row's options.
+static func down_with_keep(
+	suite: GdUnitTestSuite, arena: Arena, player: PlayerActor, held := 2
+) -> void:
+	arena.run_state.start_run(20261007)
+	RunSlots.store(
+		arena.run_state.body_slots,
+		player.actor_id,
+		{RunSlots.HELD_KEY: held, RunSlots.UNLOCKED_KEY: false, RunSlots.NEXT_PRICE_KEY: 0.0}
+	)
+	TestSupport.down_player(suite, player, TestSupport.ROOMY_CEILING)
+
+
+## Every circle of the keep row's current page keeps clear of everything the plan names: the
+## status band, the action row's slots and pager, the keep pager, the stick zone and the D-pad,
+## the screen edge and each other, and is reachable by `TouchKeepLayout.entry_at` and the tap node.
+static func assert_keep_page_clear(
+	suite: GdUnitTestSuite, controls: TouchControls, label: String
+) -> void:
+	var size := controls.size
+	var insets := controls.safe_insets()
+	var bm := controls.safe_bottom_margin()
+	var keep_insets := TouchKeepLayout.with_bottom_margin(insets, bm)
+	var s := TouchLayout.scale_of(controls)
+	var hit := TouchControls.BUTTON_HIT_MARGIN_PX
+	var radius := TouchKeepLayout.RADIUS_PX
+	var band_end := TouchTopRow.band_rect(size, insets).end.y
+	var entries := controls.downed_keep_actions()
+	var action_pager := TouchBottomRow.pager_rect(size, insets, bm).grow(hit)
+	var keep_pager := TouchKeepLayout.pager_rect(size, keep_insets).grow(hit)
+	var stick := controls.stick_center()
+	for index: int in entries.size():
+		var at := controls.downed_keep_button_center(entries[index])
+		var where := "%s circle %d at %s" % [label, index, at]
+		(
+			suite
+			. assert_float(at.y - radius)
+			. override_failure_message(where + " under the band")
+			. is_greater_equal(band_end + hit - 0.001)
+		)
+		(
+			suite
+			. assert_bool(
+				Rect2(Vector2.ZERO, size).encloses(
+					Rect2(at - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
+				)
+			)
+			. override_failure_message(where + " off screen")
+			. is_true()
+		)
+		for slot: int in TouchPager.PAGE_SIZE:
+			var button := TouchLayout.button_center(slot, size, insets, bm)
+			(
+				suite
+				. assert_float(at.distance_to(button))
+				. override_failure_message(where + " meets action slot %d" % slot)
+				. is_greater_equal(60.0 * s + hit + radius - 0.001)
+			)
+		(
+			suite
+			. assert_bool(circle_misses_rect(at, radius, action_pager))
+			. override_failure_message(where + " meets the action pager")
+			. is_true()
+		)
+		(
+			suite
+			. assert_bool(circle_misses_rect(at, radius, keep_pager))
+			. override_failure_message(where + " meets the keep pager")
+			. is_true()
+		)
+		(
+			suite
+			. assert_float(at.distance_to(stick))
+			. override_failure_message(where + " in the stick zone")
+			. is_greater_equal(TouchControls.STICK_RADIUS_PX * s + hit + radius - 0.001)
+		)
+		for action: String in controls.turn_move_actions():
+			(
+				suite
+				. assert_float(at.distance_to(controls.turn_move_button_center(action)))
+				. override_failure_message(where + " meets the D-pad")
+				. is_greater_equal(
+					TouchControls.TURN_MOVE_BUTTON_RADIUS_PX * s + hit + radius - 0.001
+				)
+			)
+		for other: int in range(index + 1, entries.size()):
+			(
+				suite
+				. assert_float(at.distance_to(controls.downed_keep_button_center(entries[other])))
+				. override_failure_message(where + " overlaps circle %d" % other)
+				. is_greater_equal(2.0 * radius - 0.001)
+			)
+		(
+			suite
+			. assert_dict(TouchKeepLayout.entry_at(at, entries, size, keep_insets))
+			. override_failure_message(where + " is not hit by entry_at")
+			. is_equal(entries[index])
+		)
+		(
+			suite
+			. assert_bool(TouchStatusTap.claimed(controls, at))
+			. override_failure_message(where + " not claimed")
+			. is_true()
+		)
