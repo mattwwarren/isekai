@@ -32,6 +32,21 @@ func test_the_block_sits_under_the_band_when_the_keep_row_is_hidden() -> void:
 	assert_float(float(block["right"])).is_less_equal(520.0)
 
 
+func test_no_block_under_the_band_on_a_phone_where_the_band_carries_the_line() -> void:
+	# #1197: in the phone's row mode the result is part of the status band's one line.
+	var phone := Vector2(844.0, 390.0)
+	var guarded := Vector4(0.0, 0.0, 0.0, 84.0)
+	assert_bool(TouchTopRow.applies(phone, guarded)).is_true()
+	(
+		assert_dict(TouchDownedResult.block(_font(), "x", phone, guarded, DownedKeepRow.new()))
+		. is_empty()
+	)
+	(
+		assert_dict(TouchDownedResult.block(_font(), "x", SIZE, NO_INSETS, DownedKeepRow.new()))
+		. is_not_empty()
+	)
+
+
 func test_over_long_text_is_clipped_with_an_ellipsis_not_wrapped() -> void:
 	var long_text := "word ".repeat(80)
 	var block := TouchDownedResult.block(_font(), long_text, SIZE, NO_INSETS, DownedKeepRow.new())
