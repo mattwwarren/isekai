@@ -422,7 +422,8 @@ static func _row_list_slot(
 		and beside_bottom - top >= UITokens.STATUS_COMPACT_UNIT_PX
 	):
 		return {"kind": &"beside_pad", "rect": Rect2(span.x, top, width, beside_bottom - top)}
-	# No room beside the pad (a narrow phone): the list stays in the state column and scrolls in the run
+	# No room beside the pad (a narrow phone): the list stays in the state column and scrolls in the
+	# run
 	# the pad leaves right under the band. A run that starts lower is not a placement here.
 	var x := TouchTopRow.row_rect(viewport_size, inset).position.x
 	for gap: Vector2 in TouchCluster.free_gaps(

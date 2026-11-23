@@ -3,8 +3,8 @@ extends RefCounted
 
 ## Converts the platform's display-pixel safe rectangle into viewport units. Pure, so notches and
 ## gesture bars are testable without a particular phone or Android window in the game test runner.
-## Kept out of `TouchControls`, which is at its line ceiling; `TouchControls.safe_area_insets` is the
-## public wrapper.
+## Kept out of `TouchControls`, which is at its line ceiling; `TouchControls.safe_area_insets` is
+## the public wrapper.
 
 
 ## `Vector4(left, top, right, bottom)` of the safe area inside the viewport, zero when any size is

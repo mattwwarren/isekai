@@ -114,6 +114,9 @@ const BUTTON_TEXT_COLOR := UITokens.TOUCH_TEXT
 const BUTTON_TEXT_SHADOW_COLOR := UITokens.TOUCH_TEXT_SHADOW
 
 var player: PlayerActor = null
+## The action row's and the keep row's pages and swipe holders on a phone (#1194).
+var row_pager := TouchPager.new()
+var keep_pager := TouchPager.new()
 
 var _stick_index := -1
 var _stick_vector := Vector2.ZERO
@@ -138,9 +141,6 @@ var _touch_surface_enabled := false
 var _combat_controls_active := false
 ## The armed infused type for the next strike or social press (RFC 0015 B3, #1012).
 var _infusion := InfusionSelector.new()
-## The action row's and the keep row's pages and swipe holders on a phone (#1194).
-var row_pager := TouchPager.new()
-var keep_pager := TouchPager.new()
 
 
 ## The desktop override is deliberately a user argument, not an editor or
@@ -330,15 +330,11 @@ func _downed_source_actions() -> Array[Dictionary]:
 ## arithmetic `social_button_center` uses for its sub-menu.
 func downed_source_button_center(entry: Dictionary) -> Vector2:
 	var index := _downed_source_actions().find(entry)
-	if index < 0 or (TouchTopRow.applies(size, _safe_insets) and _payer_slot(index) < 0):
+	if index < 0:
 		return Vector2(-INF, -INF)
-	return _above_grid_center(index)
-
-
-## Payer entry `index`'s slot on the bottom row's current page, or -1 when it is on another.
-func _payer_slot(index: int) -> int:
-	visible_button_actions()
-	return row_pager.slot(TouchPager.KIND_PAYER, index)
+	var at := _above_grid_center(index)  # reads the visible actions, which syncs the row pager
+	var off_page := row_pager.slot(TouchPager.KIND_PAYER, index) < 0
+	return Vector2(-INF, -INF) if off_page and TouchTopRow.applies(size, _safe_insets) else at
 
 
 ## A downed body's keep row (RFC 0011 B1b): empty unless it is shown,
@@ -459,27 +455,35 @@ func _begin_touch(index: int, at: Vector2, replay := false) -> void:
 		return
 	if not replay and TouchTopRow.applies(size, _safe_insets) and _begin_row_touch(index, at):
 		return
+	if _press_target(index, at):
+		return
+	_aim_pointers[index] = at
+	_aim_pointer_index = index
+
+
+## Presses the social circle, keep circle, payer circle or action button at `at`, in that order.
+## False when there is none, so the touch becomes an aim pointer.
+func _press_target(index: int, at: Vector2) -> bool:
 	var social_action := _social_button_at(at)
 	if not social_action.is_empty():
 		_press_social_button(index, social_action)
-		return
+		return true
 	var keep_entry := TouchKeepLayout.entry_at(at, downed_keep_actions(), size, _keep_insets())
 	if not keep_entry.is_empty():
 		_keep.toggle(keep_entry)
 		queue_redraw()
-		return
+		return true
 	var source_entry := _downed_source_button_at(at)
 	if not source_entry.is_empty():
 		_select_downed_source(source_entry)
 		_set_turn_feedback("PAY WITH " + _downed_source_label(source_entry).to_upper())
 		queue_redraw()
-		return
+		return true
 	var button := _button_at(at)
-	if not button.is_empty():
-		_press_button(index, button)
-		return
-	_aim_pointers[index] = at
-	_aim_pointer_index = index
+	if button.is_empty():
+		return false
+	_press_button(index, button)
+	return true
 
 
 ## A press on a bottom-row target is held by its pager: a swipe pages, a tap commits on release

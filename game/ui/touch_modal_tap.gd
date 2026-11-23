@@ -4,8 +4,8 @@ extends RefCounted
 ## What a tap does while a modal surface is up. The touch layer is above the normal CanvasLayers in
 ## the input pipeline, so `TouchControls` routes a tap to the control that already owns the decision
 ## and then consumes the backdrop, so a tap cannot leak through a pause screen into movement or
-## combat. Kept out of `TouchControls`, which is at its line ceiling; it never reads `TouchControls`,
-## so no load cycle forms.
+## combat. Kept out of `TouchControls`, which is at its line ceiling; it never reads
+## `TouchControls`, so no load cycle forms.
 
 
 ## Routes a tap at `at` on `surface`: an account screen dismisses, a button presses, a line edit

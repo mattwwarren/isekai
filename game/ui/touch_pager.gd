@@ -6,10 +6,10 @@ extends RefCounted
 ## touches `Input`; `TouchControls` replays a tap as a synthetic touch and releases it when `step`
 ## says so.
 ##
-## A page is `{"kind", "first", "count"}`: the half-open range `[first, first + count)` of the source
-## list `kind` names. A hit is `{"kind", "value"}`, plus `"row"` when a row is given: `value` is the
-## action `String` for `KIND_ACTION` and `KIND_SOCIAL`, the entry `Dictionary` for `KIND_PAYER` and
-## `KIND_KEEP`, and null for `KIND_PAGER` and `KIND_NONE`.
+## A page is `{"kind", "first", "count"}`: the half-open range `[first, first + count)` of the
+## source list `kind` names. A hit is `{"kind", "value"}`, plus `"row"` when a row is given:
+## `value` is the action `String` for `KIND_ACTION` and `KIND_SOCIAL`, the entry `Dictionary` for
+## `KIND_PAYER` and `KIND_KEEP`, and null for `KIND_PAGER` and `KIND_NONE`.
 
 ## One page of the action row is one old grid row.
 const PAGE_SIZE := 4
