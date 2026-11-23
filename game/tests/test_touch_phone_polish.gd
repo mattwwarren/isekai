@@ -231,8 +231,8 @@ func test_pad_drop_is_the_room_under_the_band_only_at_the_floor() -> void:
 	var floor_drop := TouchBottomRow.pad_drop(
 		Vector2(800.0, 300.0), Vector4(0.0, 0.0, 0.0, GUARD), GUARD
 	)
-	# 86 - (300 - 84 - 324 * 44/108) = 10: the band gap at the floor.
-	assert_float(floor_drop).is_equal_approx(10.0, 0.01)
+	# The band needs 10 px, but the gesture guard leaves 28 * 44/108 - 4 = 7.407 px.
+	assert_float(floor_drop).is_equal_approx(28.0 * FLOOR_SCALE - 4.0, 0.01)
 	for viewport: Vector2 in DROP_VIEWPORTS:
 		(
 			assert_float(TouchBottomRow.pad_drop(viewport, Vector4(0.0, 0.0, 0.0, GUARD), GUARD))
@@ -246,20 +246,17 @@ func test_pad_drop_is_the_room_under_the_band_only_at_the_floor() -> void:
 	)
 
 
-func test_floor_pad_clears_the_band_below_the_old_height_threshold() -> void:
-	# 600x280 remains in row mode and is below the former guard-room threshold; the band is still
-	# clear because the drop is based on the band gap rather than that threshold.
+func test_floor_pad_stays_above_the_guard_when_band_and_guard_compete() -> void:
+	# 600x280 remains in row mode, but the guard room is smaller than the band-clearing distance.
 	var viewport := Vector2(600.0, 280.0)
-	var stick := TouchBottomRow.stick_center(viewport, Vector4.ZERO, GUARD)
+	var insets := Vector4.ZERO
+	var stick := TouchBottomRow.stick_center(viewport, insets, GUARD)
 	var radius := TouchCluster.PAD_DRAWN_RADIUS_PX * FLOOR_SCALE
-	(
-		assert_bool(
-			StatusSupport.circle_misses_rect(
-				stick, radius, TouchTopRow.band_rect(viewport, Vector4.ZERO)
-			)
-		)
-		. is_true()
+	var guard := Rect2(0.0, viewport.y - GUARD, viewport.x, GUARD)
+	assert_float(TouchBottomRow.pad_drop(viewport, insets, GUARD)).is_equal_approx(
+		28.0 * FLOOR_SCALE - 4.0, 0.01
 	)
+	assert_bool(StatusSupport.circle_misses_rect(stick, radius, guard)).is_true()
 
 
 func test_pad_clears_the_band_and_the_guard_at_800x300() -> void:
@@ -348,7 +345,7 @@ func test_keep_first_centre_follows_the_drop_at_the_floor() -> void:
 	# bottom_margin 84: _keep_insets().w == controls.safe_bottom_margin() == GESTURE_GUARD_PX
 	assert_float(controls.safe_bottom_margin()).is_equal(GUARD)
 	var first := controls.downed_keep_button_center(actions[0])
-	assert_float(first.x).is_equal_approx(193.24, 0.05)
+	assert_float(first.x).is_equal_approx(193.54, 0.05)
 	assert_float(first.y).is_equal_approx(140.0, 0.05)
 
 

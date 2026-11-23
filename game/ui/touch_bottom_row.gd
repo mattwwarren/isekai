@@ -31,6 +31,9 @@ const STICK_RISE_PX := (
 )
 ## The pad's full-size height above the bottom margin: its centre's rise and its drawn radius.
 const PAD_HEIGHT_PX := STICK_RISE_PX + TouchCluster.PAD_DRAWN_RADIUS_PX
+## The pad's foot below the lowest D-pad button at full size, leaving room for the guard gap.
+const PAD_FOOT_PX := STICK_RISE_PX - TouchCluster.PAD_DRAWN_RADIUS_PX
+const PAD_GUARD_GAP_PX := float(UITokens.SPACE_1)
 ## The row's full-size width from the right safe inset: the right margin, then four circles.
 const ROW_SPAN_PX := (
 	TouchControls.BUTTON_EDGE_MARGIN_PX
@@ -81,7 +84,8 @@ static func pad_drop(viewport: Vector2, insets: Vector4, bottom_margin: float) -
 		return 0.0
 	var pad_top := viewport.y - bottom_margin - PAD_HEIGHT_PX * scale
 	var need := TouchTopRow.cluster_top(viewport, insets) - pad_top
-	return maxf(need, 0.0)
+	var room := PAD_FOOT_PX * scale - PAD_GUARD_GAP_PX
+	return clampf(need, 0.0, maxf(room, 0.0))
 
 
 ## The stick and D-pad centre: at the left safe inset, its bottom on the row's baseline, plus the
