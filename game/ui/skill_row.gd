@@ -243,7 +243,7 @@ func set_compact(on: bool) -> void:
 		else Vector2(UITokens.SKILL_ROW_WIDTH, design_height())
 	)
 	size = custom_minimum_size
-	_caption.visible = not on or _header_is_overflow()
+	_caption.visible = not on
 	_reason_label.autowrap_mode = TextServer.AUTOWRAP_OFF if on else TextServer.AUTOWRAP_WORD_SMART
 	_reason_label.clip_text = on
 	_reason_label.custom_minimum_size.y = (
@@ -286,7 +286,21 @@ func _layout_compact() -> void:
 	for index: int in range(_cells.size()):
 		(_cells[index]["line"] as Control).visible = not _compact or index < slots
 	_cells_box.visible = not (_compact and _reason_label.visible)
-	_caption.visible = not _compact or _header_is_overflow()
+	_caption.visible = not _compact or (_header_is_overflow() and _caption_fits(slots))
+
+
+## True when the compact form has room, beside the Armed entry and the `slots` chips, for the
+## overflow caption and the header's separation (#1196). A caption that would run past the row
+## edge is hidden rather than cut.
+func _caption_fits(slots: int) -> bool:
+	var separation := float(_header.get_theme_constant("separation"))
+	var room := (
+		_rect_size().x
+		- UITokens.SKILL_ROW_ARMED_WIDTH
+		- separation
+		- float(slots) * UITokens.SKILL_ROW_CHIP_WIDTH
+	)
+	return room >= _caption.get_minimum_size().x
 
 
 func _rect_size() -> Vector2:
