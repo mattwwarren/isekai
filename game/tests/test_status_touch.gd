@@ -144,22 +144,19 @@ func test_a_tap_on_an_entry_toggles_it_and_a_miss_is_not_taken() -> void:
 
 
 func test_a_tap_on_a_compact_entry_and_on_more_opens_the_list() -> void:
-	# The phone geometry (rig B): the headless one's pad makes the strip its summary line (R2′).
+	# #1192: at 844x390 the strip is held to its summary line in the band, so its one tap target
+	# is the more line; a tap there opens the list.
 	await _rig(PHONE, true)
 	var tap := _tap()
 	var strip := _strip()
-	assert_int(strip.form()).is_equal(StatusStrip.FORM_COMPACT)
-	var point := _edge(strip.entry_rect(1))
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_SUMMARY)
+	var point := _edge(strip.more_rect())
 	assert_bool(TouchStatusTap.claimed(_controls, point)).is_false()
 	tap._input(_touch(2, point, true))
 	assert_bool(strip.list().is_open()).is_true()
-	assert_str(strip.pinned_key()).is_equal(strip.entry_keys()[1])
 	tap._input(_touch(2, point, false))
 	strip.activate(StatusStrip.TARGET_MORE)
 	assert_bool(strip.list().is_open()).is_false()
-
-
-# --- Touch precedence ---------------------------------------------------------
 
 
 func test_the_tap_node_runs_before_the_touch_controls() -> void:
@@ -317,14 +314,11 @@ func _press_and_check(index: int, p: Vector2, label: String) -> String:
 
 
 func test_rig_a_no_strip_row_is_under_a_control_at_844x390() -> void:
-	# #1166: the compact cluster starts right of the panel, so at 844x390 headless the strip
-	# no longer overlaps the stick region (it did at full size, and still does at 640x360).
+	# #1192: at 844x390 the strip is the summary line in the band under the top row; no control
+	# circle reaches it, and the skill row above it is not under the strip either.
 	await _rig(PHONE, false)
 	var strip := _strip()
-	var rects: Array[Rect2] = []
-	for index: int in strip.entry_keys().size():
-		rects.append(strip.entry_rect(index))
-	rects.append(strip.more_rect())
+	var rects: Array[Rect2] = [strip.more_rect()]
 	for r: Rect2 in rects:
 		for probe: Vector2 in [
 			_edge(r),
@@ -344,7 +338,7 @@ func test_rig_a_no_strip_row_is_under_a_control_at_844x390() -> void:
 	_clear_flag()
 	StatusSupport.send_touch(self, 11, _edge(rects[0]), true)
 	assert_bool(get_viewport().is_input_handled()).is_true()
-	assert_str(strip.pinned_key()).is_equal(strip.entry_keys()[0])
+	assert_bool(strip.list().is_open()).is_true()
 	assert_int(_controls._stick_index).is_equal(-1)
 	StatusSupport.send_touch(self, 11, _edge(rects[0]), false)
 
@@ -493,35 +487,18 @@ func test_rig_b_the_d_pad_and_the_buttons_keep_their_input_on_a_phone() -> void:
 
 
 func test_rig_b_every_strip_row_and_the_more_line_are_tappable_on_a_phone() -> void:
+	# The summary line (#1192) has one tap target, the more line: it is claimed by no control and
+	# opens the list.
 	await _rig(PHONE, true)
 	var strip := _strip()
-	var rects: Array[Rect2] = []
-	for index: int in strip.entry_keys().size():
-		rects.append(strip.entry_rect(index))
-	for r: Rect2 in rects:
-		var point := _edge(r)
-		(
-			assert_bool(TouchStatusTap.claimed(_controls, point))
-			. override_failure_message(str(point))
-			. is_false()
-		)
 	var more := strip.more_rect()
 	assert_bool(TouchStatusTap.claimed(_controls, _edge(more))).is_false()
-	_clear_flag()
-	StatusSupport.send_touch(self, 5, _edge(rects[0]), true)
-	assert_bool(get_viewport().is_input_handled()).is_true()
-	assert_bool(strip.list().is_open()).is_true()
-	assert_int(_controls._stick_index).is_equal(-1)
-	StatusSupport.send_touch(self, 5, _edge(rects[0]), false)
-	strip.activate(StatusStrip.TARGET_MORE)
-	assert_bool(strip.list().is_open()).is_false()
 	_clear_flag()
 	StatusSupport.send_touch(self, 6, _edge(more), true)
 	assert_bool(strip.list().is_open()).is_true()
 	StatusSupport.send_touch(self, 6, _edge(more), false)
-
-
-# --- The open list leaves the controls alone (R8 vs R3, round 3) -------------------
+	strip.activate(StatusStrip.TARGET_MORE)
+	assert_bool(strip.list().is_open()).is_false()
 
 
 func _open_list_with_rig(phone: bool) -> void:
@@ -539,14 +516,11 @@ func _check_list_clear(phone: bool) -> void:
 	var panel := _panel()
 	assert_bool(list.is_open()).is_true()
 	var bounds := list.list_rect()
-	var column_top := (
-		panel.position.y + PoolPanel.lower_top(panel.pool_block_height()) * panel.scale.x
-	)
-	# 844x390 is compact (#1166): the list sits in the panel's own column, where no control is.
+	# The list sits under the top row's band (#1192), clear of the pool row and the band itself.
 	(
 		assert_float(bounds.position.y)
-		. override_failure_message("the list is not in the column at 844x390")
-		. is_equal_approx(column_top, 1.0)
+		. override_failure_message("the list is not under the band at %s" % panel.size)
+		. is_greater_equal(86.0 - 0.5)
 	)
 	assert_array(StatusSupport.discs_touching(_controls, bounds)).is_empty()
 	var claimed := 0

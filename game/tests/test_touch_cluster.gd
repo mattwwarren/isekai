@@ -132,86 +132,122 @@ func test_no_controls_and_detached_controls_bound_nothing() -> void:
 
 
 func test_the_pad_is_a_circle_in_the_headless_geometry() -> void:
-	# 844x390 is compact (#1166): the pad is 0.63 of its size and starts right of the panel.
+	# 844x390 with no gesture guard (#1192): the top row takes the top, so the cluster scales to the
+	# height left under it: s = (390 - 94) / 448 = 296 / 448. The pad sits at x 200s, y 390 - 200s.
+	var s := 296.0 / 448.0
 	var controls := _controls_at(PHONE)
 	var centre := controls.stick_center()
-	assert_vector(centre).is_equal_approx(Vector2(349.23, 264.0), Vector2(0.05, 0.05))
+	assert_vector(centre).is_equal_approx(
+		Vector2(200.0 * s, 390.0 - 200.0 * s), Vector2(0.05, 0.05)
+	)
 	var radius := TouchLayout.pad_radius(controls)
-	assert_float(radius).is_equal_approx(93.23, 0.05)
+	assert_float(radius).is_equal_approx(148.0 * s, 0.05)
 	var top := centre.y - radius
-	# A column through the pad's centre: its chord is the whole diameter.
-	assert_float(TouchCluster.clear_below(controls, 340.0, 360.0, 22.0)).is_equal_approx(
+	# A column across the whole pad: its chord is the whole diameter.
+	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, 22.0)).is_equal_approx(
 		top - 22.0, 0.5
 	)
-	assert_float(TouchCluster.clear_below(controls, 340.0, 360.0, top + 0.5)).is_equal(0.0)
-	assert_float(TouchCluster.clear_below(controls, 340.0, 360.0, 264.0)).is_equal(0.0)
-	assert_float(TouchCluster.clear_below(controls, 340.0, 360.0, 358.0)).is_equal(INF)
-	assert_float(TouchCluster.clear_below(controls, 340.0, 360.0, 390.0)).is_equal(INF)
-	# Near the pad's left edge the chord is short, y 244.8..283.2: a circle, not its box (which
-	# would start at y 170.8).
-	assert_float(TouchCluster.clear_below(controls, 256.0, 258.0, 150.0)).is_equal_approx(94.8, 0.5)
-	assert_float(TouchCluster.clear_below(controls, 256.0, 258.0, 264.0)).is_equal(0.0)
-	# And the panel's own column is clear all the way down.
-	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, 22.0)).is_equal(INF)
+	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, top + 0.5)).is_equal(0.0)
+	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, centre.y)).is_equal(0.0)
+	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, 390.0)).is_equal(INF)
+	# Near the pad's right edge the chord is short: a circle, not its box.
+	var chord_half := sqrt(radius * radius - (226.0 - centre.x) * (226.0 - centre.x))
+	assert_float(TouchCluster.clear_below(controls, 226.0, 228.0, 150.0)).is_equal_approx(
+		centre.y - chord_half - 150.0, 0.5
+	)
+	assert_float(TouchCluster.clear_below(controls, 226.0, 228.0, centre.y)).is_equal(0.0)
+	# A column past the pad and the grid's left button is clear all the way down.
+	assert_float(TouchCluster.clear_below(controls, 340.0, 360.0, 22.0)).is_equal(INF)
 
 
 func test_an_action_button_bounds_a_column_by_its_chord_not_its_box() -> void:
 	var controls := _controls_at(PHONE)
-	# The row-0 button (496.3, 327.0, r 37.8) meets the column x 470..480 from y 292.9 (its chord
-	# at x 480), though its box reaches up to y 289.2.
-	assert_float(TouchCluster.clear_below(controls, 470.0, 480.0, 280.0)).is_equal_approx(12.9, 0.5)
+	# The grid's left-column button (479.3, 323.9, r 39.6) meets the column x 470..480 from y 285.4
+	# at x 470 (its chord), though its box reaches up to y 284.3 at x 479.3.
+	assert_float(TouchCluster.clear_below(controls, 470.0, 480.0, 280.0)).is_equal_approx(
+		4.29, 0.05
+	)
 	assert_float(TouchCluster.clear_below(controls, 470.0, 480.0, 300.0)).is_equal(0.0)
 	assert_float(TouchCluster.clear_below(controls, 470.0, 480.0, 365.0)).is_equal(INF)
-	# Row 1's chord ends at y 270.4 at x 480; the gap to row 0's starts there.
-	assert_float(TouchCluster.clear_below(controls, 470.0, 480.0, 275.0)).is_equal_approx(17.9, 0.5)
+	# The button above it (row 1) ends at y 267.4 at x 470; the gap to row 0's chord starts at 284.3.
+	assert_float(TouchCluster.clear_below(controls, 470.0, 480.0, 275.0)).is_equal_approx(
+		9.29, 0.05
+	)
 
 
 func test_a_column_right_of_the_pad_drops_it_and_keeps_the_buttons() -> void:
 	var controls := _controls_at(PHONE)
 	assert_float(controls.stick_center().x + TouchLayout.pad_radius(controls)).is_less(446.0)
-	assert_float(TouchCluster.clear_below(controls, 446.0, 470.0, 22.0)).is_equal_approx(96.4, 0.5)
-	assert_float(TouchCluster.clear_below(controls, 446.0, 470.0, 175.0)).is_equal_approx(34.1, 0.5)
-	assert_float(TouchCluster.clear_below(controls, 446.0, 470.0, 270.0)).is_equal_approx(29.8, 0.5)
+	# The column 446..470 meets the grid's left column only: the top row's button (y 133.6) first.
+	assert_float(TouchCluster.clear_below(controls, 446.0, 470.0, 22.0)).is_equal_approx(
+		73.10, 0.05
+	)
+	assert_float(TouchCluster.clear_below(controls, 446.0, 470.0, 175.0)).is_equal_approx(
+		15.25, 0.05
+	)
+	assert_float(TouchCluster.clear_below(controls, 446.0, 470.0, 270.0)).is_equal_approx(
+		15.39, 0.05
+	)
 
 
 func test_a_phone_leaves_the_panels_column_free_at_every_height() -> void:
+	# The guard rig at 844x390 (#1192): s = (390 - 84 - 94) / 448 = 212 / 448. The pad is at the
+	# left, so the top row's open list (x 16..240) is what it has to clear, not the old column.
+	var s := 212.0 / 448.0
 	var controls := _controls_at(PHONE, true)
 	assert_vector(controls.stick_center()).is_equal_approx(
-		Vector2(349.23, 180.0), Vector2(0.05, 0.05)
+		Vector2(200.0 * s, 390.0 - 84.0 - 200.0 * s), Vector2(0.05, 0.05)
 	)
-	# Neither the pad (x from 256) nor the corner button (496.3, 243.0) reaches x 16..240.
-	for y: float in [0.0, 112.0, 200.0, 256.0, 264.0]:
-		assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, y)).is_equal(INF)
-	# A column through the pad's centre: chord y 86.8..273.2.
-	assert_float(TouchCluster.clear_below(controls, 340.0, 360.0, 22.0)).is_equal_approx(64.8, 0.5)
-	assert_float(TouchCluster.clear_below(controls, 340.0, 360.0, 200.0)).is_equal(0.0)
+	var top := controls.stick_center().y - TouchLayout.pad_radius(controls)
+	assert_float(top).is_equal_approx(141.32, 0.05)
+	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, 0.0)).is_equal_approx(top, 0.05)
+	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, 112.0)).is_equal_approx(
+		top - 112.0, 0.05
+	)
+	for y: float in [200.0, 256.0, 264.0]:
+		assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, y)).is_equal(0.0)
+	# Nothing meets a column right of the pad and left of the grid.
+	assert_float(TouchCluster.clear_below(controls, 340.0, 360.0, 200.0)).is_equal(INF)
 
 
 func test_the_free_gaps_and_the_middle_span_come_from_the_real_circles() -> void:
 	var margin := UITokens.SPACE_3
+	# Guardless 844x390 (#1192): s = 296 / 448. The pad's centre is (200s, 390 - 200s), its radius
+	# 148s; the grid's left column sits at x 844 - 552s with its radius 60s.
+	var s_a := 296.0 / 448.0
 	var rig_a := _controls_at(PHONE)
+	# The column 16..240 meets the pad's full diameter: gaps above and below its chord.
+	var pad_top := 390.0 - 200.0 * s_a - 148.0 * s_a
+	var pad_bottom := 390.0 - 200.0 * s_a + 148.0 * s_a
 	var gaps_a := TouchCluster.free_gaps(rig_a, 16.0, 240.0, 0.0, 390.0, margin)
-	# Nothing reaches the panel's column at 844x390, so the whole height is one free gap.
-	assert_array(gaps_a).is_equal([Vector2(0.0, 390.0)])
-	# Between the pad (right edge 442.5) and the grid (left edge 458.5) there is no middle: the
-	# pad's edge plus a margin is past the grid's edge less a margin.
+	assert_int(gaps_a.size()).is_equal(2)
+	assert_vector(gaps_a[0]).is_equal_approx(Vector2(0.0, pad_top - margin), Vector2(0.5, 0.5))
+	assert_vector(gaps_a[1]).is_equal_approx(Vector2(pad_bottom + margin, 390.0), Vector2(0.5, 0.5))
+	# The middle runs from the pad's right edge plus the margin to the grid's left edge less it.
 	var span_a := TouchCluster.middle_span(rig_a, margin)
-	assert_vector(span_a).is_equal_approx(Vector2(454.46, 446.47), Vector2(0.5, 0.5))
-	assert_float(span_a.y - span_a.x).is_less(0.0)
-	# A column through the pad has the gaps around its chord (y 170.8..357.2, grown by the margin).
+	assert_vector(span_a).is_equal_approx(
+		Vector2(348.0 * s_a + margin, 832.0 - 612.0 * s_a), Vector2(0.5, 0.5)
+	)
+	assert_float(span_a.y - span_a.x).is_greater(0.0)
+	# A column through the grid's left edge and no circle: the whole height is one free gap.
 	var pad_gaps := TouchCluster.free_gaps(rig_a, 340.0, 360.0, 0.0, 390.0, margin)
-	assert_int(pad_gaps.size()).is_equal(2)
-	assert_vector(pad_gaps[0]).is_equal_approx(Vector2(0.0, 158.8), Vector2(0.5, 0.5))
-	assert_vector(pad_gaps[1]).is_equal_approx(Vector2(369.2, 390.0), Vector2(0.5, 0.5))
+	assert_array(pad_gaps).is_equal([Vector2(0.0, 390.0)])
 	rig_a.get_parent().queue_free()
 	await StatusSupport.settle(self)
 
+	# The guard rig at 844x390: s = 212 / 448, the pad's centre y 390 - 84 - 200s.
+	var s_b := 212.0 / 448.0
 	var rig_b := _controls_at(PHONE, true)
+	var top_b := 390.0 - 84.0 - 200.0 * s_b - 148.0 * s_b
+	var bottom_b := 390.0 - 84.0 - 200.0 * s_b + 148.0 * s_b
 	var gaps_b := TouchCluster.free_gaps(rig_b, 16.0, 240.0, 0.0, 390.0, margin)
-	assert_array(gaps_b).is_equal([Vector2(0.0, 390.0)])
+	assert_int(gaps_b.size()).is_equal(2)
+	assert_vector(gaps_b[0]).is_equal_approx(Vector2(0.0, top_b - margin), Vector2(0.5, 0.5))
+	assert_vector(gaps_b[1]).is_equal_approx(Vector2(bottom_b + margin, 390.0), Vector2(0.5, 0.5))
 	var span_b := TouchCluster.middle_span(rig_b, margin)
-	assert_vector(span_b).is_equal_approx(Vector2(454.46, 446.47), Vector2(0.5, 0.5))
-	assert_float(span_b.y - span_b.x).is_less(UITokens.PANEL_POOLS.x)
+	assert_vector(span_b).is_equal_approx(
+		Vector2(348.0 * s_b + margin, 832.0 - 612.0 * s_b), Vector2(0.5, 0.5)
+	)
 
 
 func test_the_middle_span_is_wide_at_2640x1080_and_empty_with_no_controls() -> void:
@@ -313,16 +349,12 @@ func test_at_2640x1080_on_a_phone_the_strip_is_its_summary_line_above_the_pad() 
 
 
 func test_at_844x390_headless_the_pad_no_longer_bounds_the_strip() -> void:
-	# #1166: the pad starts right of the panel, so the strip keeps its viewport-limited room
-	# and the summary line it was cut to is no longer under the stick column.
+	# #1192: at 844x390 the strip lives in the band under the top row, held to its summary form
+	# (one compact unit of room). The pad is at the left and no longer bounds it.
 	await _rig(PHONE)
 	var strip := _strip()
-	assert_float(_room()).is_equal_approx(118.0, 1.0)
-	assert_int(strip.form()).is_equal(StatusStrip.FORM_COMPACT)
-	assert_int(strip.entry_keys().size()).is_equal(3)
-	assert_str(strip.more_text()).is_equal("+3 more")
-	for index: int in strip.entry_keys().size():
-		assert_array(StatusSupport.discs_touching(_controls, strip.entry_rect(index))).is_empty()
+	assert_float(_room()).is_equal(UITokens.STATUS_COMPACT_UNIT_PX)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_SUMMARY)
 	var row := strip.more_rect()
 	assert_array(StatusSupport.discs_touching(_controls, row)).is_empty()
 	var p := Vector2(
@@ -334,12 +366,8 @@ func test_at_844x390_headless_the_pad_no_longer_bounds_the_strip() -> void:
 func test_at_844x390_on_a_phone_the_strip_is_unchanged_by_the_cluster() -> void:
 	await _rig(PHONE, true)
 	var strip := _strip()
-	assert_float(_room()).is_equal_approx(118.0, 1.0)
-	assert_int(strip.form()).is_equal(StatusStrip.FORM_COMPACT)
-	assert_int(strip.entry_keys().size()).is_equal(3)
-	assert_str(strip.more_text()).is_equal("+3 more")
-	for index: int in strip.entry_keys().size():
-		assert_array(StatusSupport.discs_touching(_controls, strip.entry_rect(index))).is_empty()
+	assert_float(_room()).is_equal(UITokens.STATUS_COMPACT_UNIT_PX)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_SUMMARY)
 	assert_array(StatusSupport.discs_touching(_controls, strip.more_rect())).is_empty()
 
 

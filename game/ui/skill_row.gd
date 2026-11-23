@@ -24,6 +24,8 @@ const MAX_SHOWN := UITokens.SKILL_ROW_MAX_SHOWN
 const ENTRIES := ["build", "armed"]
 
 var player: PlayerActor = null
+## The phone top-row form (#1192): one line of chips, the Armed entry at the right end.
+var _compact := false
 
 var _shown_key := ""
 var _baselined := false
@@ -38,7 +40,9 @@ var _reason_until_ms := 0
 var _now_ms := 0
 var _caption: Label = null
 var _armed_label: Label = null
-var _cells_box: VBoxContainer = null
+var _stack: BoxContainer = null
+var _header: HBoxContainer = null
+var _cells_box: BoxContainer = null
 var _reason_label: Label = null
 
 
@@ -109,6 +113,7 @@ func refresh() -> void:
 		cell["cost_text"] = SkillRowReadout.cost_text(skill)
 		cell["reason"] = SkillRowReadout.reason(skill, mana) if cell["dim"] else ""
 	_paint_cells()
+	_layout_compact()
 
 
 ## Advances the row to `now_ms`: diffs the fire counter, expires the lit and reason deadlines and
@@ -218,19 +223,96 @@ func _now() -> int:
 	return Time.get_ticks_msec()  # wall-clock: presentation
 
 
+## Set in the compact form (#1192): the row is the width its panel gave it and one line high.
+## The default is the full-size design, so the column form is unchanged.
+func set_compact(on: bool) -> void:
+	if on == _compact:
+		return
+	_compact = on
+	_stack.vertical = not on
+	_cells_box.vertical = not on
+	_stack.custom_minimum_size = Vector2.ZERO if on else _rect_size()
+	_cells_box.custom_minimum_size = (
+		Vector2.ZERO
+		if on
+		else Vector2(0.0, UITokens.SKILL_ROW_LINE_HEIGHT * UITokens.SKILL_ROW_MAX_SHOWN)
+	)
+	custom_minimum_size = (
+		Vector2(0.0, UITokens.SKILL_ROW_LINE_HEIGHT)
+		if on
+		else Vector2(UITokens.SKILL_ROW_WIDTH, design_height())
+	)
+	size = custom_minimum_size
+	_caption.visible = not on or _header_is_overflow()
+	_reason_label.autowrap_mode = TextServer.AUTOWRAP_OFF if on else TextServer.AUTOWRAP_WORD_SMART
+	_reason_label.clip_text = on
+	_reason_label.custom_minimum_size.y = (
+		UITokens.SKILL_ROW_LINE_HEIGHT if on else UITokens.SKILL_ROW_REASON_HEIGHT
+	)
+	_reorder_for_form()
+	for cell: Dictionary in _cells:
+		(cell["name"] as Label).visible = not on
+	_layout_compact()
+
+
+func _reorder_for_form() -> void:
+	if _compact:
+		# Chips left, the reason in their place, the Armed entry at the right end.
+		_stack.move_child(_cells_box, 0)
+		_stack.move_child(_reason_label, 1)
+		_stack.move_child(_header, 2)
+	else:
+		_stack.move_child(_header, 0)
+		_stack.move_child(_cells_box, 1)
+		_stack.move_child(_reason_label, 2)
+
+
+## The overflow caption shows in the compact form only when skills are held back.
+func _header_is_overflow() -> bool:
+	return _caption != null and _caption.text != SkillRowReadout.HEADER
+
+
+## How many chips fit beside the Armed entry in the compact form.
+func _compact_slots() -> int:
+	var room := maxf(0.0, _rect_size().x - UITokens.SKILL_ROW_ARMED_WIDTH)
+	return mini(int(room / UITokens.SKILL_ROW_CHIP_WIDTH), _cells.size())
+
+
+## Shows the chips that fit, and the reason in place of the chips while it is up.
+func _layout_compact() -> void:
+	if _cells_box == null:
+		return
+	var slots := _compact_slots()
+	for index: int in range(_cells.size()):
+		(_cells[index]["line"] as Control).visible = not _compact or index < slots
+	_cells_box.visible = not (_compact and _reason_label.visible)
+	_caption.visible = not _compact or _header_is_overflow()
+
+
 func _rect_size() -> Vector2:
+	if _compact:
+		return size
 	return Vector2(UITokens.SKILL_ROW_WIDTH, design_height())
 
 
 func _armed_zone() -> Rect2:
+	var width := _rect_size().x
 	return Rect2(
-		Vector2(UITokens.SKILL_ROW_WIDTH - UITokens.SKILL_ROW_ARMED_WIDTH, 0.0),
-		Vector2(UITokens.SKILL_ROW_ARMED_WIDTH, UITokens.SKILL_ROW_HEADER_HEIGHT)
+		Vector2(width - UITokens.SKILL_ROW_ARMED_WIDTH, 0.0),
+		Vector2(
+			UITokens.SKILL_ROW_ARMED_WIDTH,
+			_rect_size().y if _compact else UITokens.SKILL_ROW_HEADER_HEIGHT
+		)
 	)
 
 
 ## The line under `local_point`, or -1 for the header, the reason caption or an empty slot.
 func _cell_index_at(local_point: Vector2) -> int:
+	if _compact:
+		if local_point.x < 0.0 or local_point.y < 0.0 or local_point.y > _rect_size().y:
+			return -1
+		var slot := int(local_point.x / UITokens.SKILL_ROW_CHIP_WIDTH)
+		return slot if slot < _compact_slots() else -1
 	var top := UITokens.SKILL_ROW_HEADER_HEIGHT
 	if local_point.y < top or local_point.x < 0.0 or local_point.x > UITokens.SKILL_ROW_WIDTH:
 		return -1
@@ -255,6 +337,7 @@ func _write_reason(now_ms: int) -> void:
 		_reason_label.visible = wanted
 	if not wanted and _reason_label.text != "":
 		_reason_label.text = ""
+	_layout_compact()
 
 
 func _rebuild(skills: Array, key: String) -> void:
@@ -280,9 +363,11 @@ func _rebuild(skills: Array, key: String) -> void:
 		}
 		(cell["sigil"] as SigilView).set_sigil(SkillSigil.compose(skill), VerbMark.SMALLEST_PX)
 		(cell["name"] as Label).text = str(skill.get("name", ""))
+		(cell["name"] as Label).visible = not _compact
 		_cells.append(cell)
 		_cells_box.add_child(line)
 	_shown_key = key
+	_layout_compact()
 
 
 func _build_line() -> PanelContainer:
@@ -316,41 +401,43 @@ func _build_line() -> PanelContainer:
 
 
 func _build() -> void:
-	var stack := VBoxContainer.new()
-	stack.name = "Stack"
-	stack.add_theme_constant_override("separation", 0)
-	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stack.custom_minimum_size = _rect_size()
-	add_child(stack)
+	_stack = BoxContainer.new()
+	_stack.name = "Stack"
+	_stack.vertical = true
+	_stack.add_theme_constant_override("separation", 0)
+	_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stack.custom_minimum_size = _rect_size()
+	add_child(_stack)
 
-	var header := HBoxContainer.new()
-	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.custom_minimum_size.y = UITokens.SKILL_ROW_HEADER_HEIGHT
-	stack.add_child(header)
+	_header = HBoxContainer.new()
+	_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_header.custom_minimum_size.y = UITokens.SKILL_ROW_HEADER_HEIGHT
+	_stack.add_child(_header)
 	_caption = _caption_label(UITokens.INK_MUTED)
 	_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(_caption)
+	_header.add_child(_caption)
 	_armed_label = _caption_label(UITokens.INK)
 	_armed_label.text = TouchArmedEntry.LABEL
 	_armed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_armed_label.custom_minimum_size.x = UITokens.SKILL_ROW_ARMED_WIDTH
-	header.add_child(_armed_label)
+	_header.add_child(_armed_label)
 
-	_cells_box = VBoxContainer.new()
+	_cells_box = BoxContainer.new()
 	_cells_box.name = "Cells"
+	_cells_box.vertical = true
 	_cells_box.add_theme_constant_override("separation", 0)
 	_cells_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cells_box.custom_minimum_size.y = (
 		UITokens.SKILL_ROW_LINE_HEIGHT * UITokens.SKILL_ROW_MAX_SHOWN
 	)
-	stack.add_child(_cells_box)
+	_stack.add_child(_cells_box)
 
 	_reason_label = _caption_label(UITokens.INK_MUTED)
 	_reason_label.name = "Reason"
 	_reason_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_reason_label.custom_minimum_size.y = UITokens.SKILL_ROW_REASON_HEIGHT
 	_reason_label.visible = false
-	stack.add_child(_reason_label)
+	_stack.add_child(_reason_label)
 
 
 func _caption_label(color: Color) -> Label:

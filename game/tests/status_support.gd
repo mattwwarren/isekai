@@ -12,6 +12,8 @@ const DESKTOP := Vector2(1152.0, 648.0)
 const WIDE := Vector2(2640.0, 1080.0)
 const PHONE := Vector2(844.0, 390.0)
 const SMALL := Vector2(640.0, 360.0)
+## Under the top-row floor (usable 560 < 576): the legacy column cluster stays full size here.
+const NARROW := Vector2(560.0, 360.0)
 ## Tall enough that a touch rig's pad (its top 300 px above the bottom) leaves the strip its
 ## full form (R2′): 1152 wide at scale 1.0, and 2640 wide at scale 2.0.
 const TALL := Vector2(1152.0, 960.0)
@@ -236,3 +238,19 @@ static func send_drag(suite: Node, index: int, at: Vector2, relative := Vector2.
 	event.position = at
 	event.relative = relative
 	suite.get_viewport().push_input(event)
+
+
+## The phone top row's rect in viewport pixels, read off the panel's own node (#1192), not from
+## `TouchTopRow`, so a test of the geometry does not read back from the code under test.
+static func top_row_rect(panel: PoolPanel) -> Rect2:
+	return scaled_rect(panel.get_node("TopRow") as Control)
+
+
+## Each skill chip's rect in viewport pixels in the compact form: every visible line of the row.
+static func skill_chip_rects(panel: PoolPanel) -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	for cell: Dictionary in panel.skill_row()._cells:
+		var line := cell["line"] as Control
+		if line.visible:
+			rects.append(scaled_rect(line))
+	return rects

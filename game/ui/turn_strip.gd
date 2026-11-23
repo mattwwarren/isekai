@@ -24,9 +24,13 @@ var arena: Arena = null
 var player: PlayerActor = null
 
 var _panel: PanelContainer = null
+var _style: StyleBoxFlat = null
 var _stack: VBoxContainer = null
 var _rows: VBoxContainer = null
 var _away: Label = null
+## The phone top-row placement (#1192): when non-empty, the strip is one line in this rect (the
+## band, right of the body-state slot) instead of a stack at the top centre.
+var _band_rect := Rect2()
 var _playback_duration_ms := 0
 var _playback_elapsed_ms := 0.0
 
@@ -44,11 +48,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	var active := (
-		arena != null
-		and player != null
-		and (arena.turn_controller.is_combat_for(player) or player.turn_idle_protected)
-	)
+	var active := is_active(arena, player)
 	visible = active
 	if active:
 		_playback_elapsed_ms = minf(_playback_duration_ms, _playback_elapsed_ms + _delta * 1000.0)
@@ -66,6 +66,16 @@ func _on_beat_playback_started(duration_ms: int, _turn_number: int) -> void:
 	_playback_elapsed_ms = 0.0
 	if _panel != null:
 		_panel.modulate.a = 0.65
+
+
+## Whether the strip is drawn at all for `player` in `arena`: in a turn-based fight for it, or while
+## its body is protected. One rule for the strip and for whatever shares its screen row.
+static func is_active(arena_now: Arena, player_now: PlayerActor) -> bool:
+	return (
+		arena_now != null
+		and player_now != null
+		and (arena_now.turn_controller.is_combat_for(player_now) or player_now.turn_idle_protected)
+	)
 
 
 func playback_duration_ms() -> int:
@@ -86,19 +96,61 @@ func refresh() -> void:
 			"×%d %s" % [count, _register(str(entry[TurnBasedCombat.STRIP_ARCHETYPE_KEY]), count)]
 		)
 	var away := away_text()
-	if texts == rows() and away == _away.text:
+	var lines: Array[String] = texts
+	if _band_rect.size.x > 0.0:
+		# One line in the band: the rows and the away line joined, so nothing stacks down into
+		# the top row or the controls under it.
+		var joined := _band_line(texts, away)
+		lines.clear()
+		if not joined.is_empty():
+			lines.append(joined)
+		away = ""
+	if lines == rows() and away == _away.text:
 		return
-	if texts != rows():
+	if lines != rows():
 		for child in _rows.get_children():
 			_rows.remove_child(child)
 			child.queue_free()
-		for text: String in texts:
+		for text: String in lines:
 			_rows.add_child(_row(text))
 	_away.text = away
 	_away.visible = not away.is_empty()
-	_panel.visible = not texts.is_empty() or not away.is_empty()
+	_panel.visible = not lines.is_empty() or not away.is_empty()
 	_panel.reset_size()
 	_fit_viewport()
+
+
+## Places the strip in `rect` (viewport pixels) as one line, the top-row band's turn slot, which
+## `TouchTopRow` keeps clear of the status line and the pool row. The slot is the panel's fixed
+## size and a longer line is clipped with an ellipsis. An empty rect returns the strip to the
+## top-centre stack.
+func set_band(rect: Rect2) -> void:
+	if rect == _band_rect:
+		return
+	_band_rect = rect
+	if _style != null:
+		var pad := float(UITokens.SPACE_1) if rect.size.x > 0.0 else 10.0
+		_style.set_content_margin_all(pad)
+	if _panel != null:
+		_panel.custom_minimum_size = rect.size
+		_panel.reset_size()
+	if _rows != null:
+		for child in _rows.get_children():
+			_clip(child as Label)
+	_fit_viewport()
+	refresh()
+
+
+## The band's one line: the rows joined with a dot, then the away line; empty when there is none.
+static func _band_line(texts: Array[String], away: String) -> String:
+	var parts: Array[String] = []
+	parts.append_array(texts)
+	if not away.is_empty():
+		parts.append(away)
+	var joined := ""
+	for index: int in parts.size():
+		joined += ("" if index == 0 else "  ·  ") + parts[index]
+	return joined
 
 
 ## The rows as shown, top to bottom.
@@ -149,20 +201,30 @@ static func _register(archetype: String, count: int) -> String:
 func _fit_viewport() -> void:
 	position = Vector2.ZERO
 	size = get_viewport_rect().size
-	if _panel != null:
+	if _panel != null and _band_rect.size.x > 0.0:
+		_panel.position = _band_rect.position
+	elif _panel != null:
 		_panel.position = Vector2(
 			maxf(PANEL_MARGIN_PX, (size.x - _panel.size.x) * 0.5), PANEL_MARGIN_PX
 		)
+
+
+## The panel's rect in viewport pixels while it is drawn, else an empty rect. A test reads it
+## to place the strip against the top row.
+func panel_rect() -> Rect2:
+	if not visible or _panel == null or not _panel.visible:
+		return Rect2()
+	return Rect2(_panel.position, _panel.size)
 
 
 func _build() -> void:
 	_panel = PanelContainer.new()
 	_panel.name = "Panel"
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var style := StyleBoxFlat.new()
-	style.bg_color = UITokens.GROUND_OVERLAY
-	style.set_content_margin_all(10.0)
-	_panel.add_theme_stylebox_override("panel", style)
+	_style = StyleBoxFlat.new()
+	_style.bg_color = UITokens.GROUND_OVERLAY
+	_style.set_content_margin_all(10.0)
+	_panel.add_theme_stylebox_override("panel", _style)
 	_panel.visible = false
 	add_child(_panel)
 
@@ -183,10 +245,24 @@ func _build() -> void:
 	_stack.add_child(_away)
 
 
+## In the band the line is a caption clipped to the slot's width with an ellipsis, never grown
+## past it.
+func _clip(label: Label) -> void:
+	var in_band := _band_rect.size.x > 0.0
+	label.clip_text = in_band
+	label.text_overrun_behavior = (
+		TextServer.OVERRUN_TRIM_ELLIPSIS if in_band else TextServer.OVERRUN_NO_TRIMMING
+	)
+	# The band's slot is narrow: the line is a caption there, so a horde's count still fits.
+	label.add_theme_font_size_override(
+		"font_size", UITokens.FONT_CAPTION if in_band else UITokens.FONT_BODY
+	)
+
+
 func _row(text: String) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", UITokens.FONT_BODY)
+	_clip(label)
 	label.add_theme_color_override("font_color", UITokens.INK)
 	return label

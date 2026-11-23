@@ -225,3 +225,17 @@ func test_the_row_has_no_scroll_container_and_its_lines_fit_its_width() -> void:
 	assert_float(_row().custom_minimum_size.x).is_less_equal(
 		UITokens.PANEL_POOLS.x - UITokens.SPACE_2 * 2.0
 	)
+
+
+## The phone top row's form (#1192): one line of chips at the row's height, back to the full
+## design height in the column form.
+func test_the_compact_form_is_one_line_and_the_column_form_comes_back() -> void:
+	var row := SkillRow.new()
+	add_child(row)
+	auto_free(row)
+	await get_tree().process_frame
+	row.set_compact(true)
+	assert_float(row.custom_minimum_size.y).is_equal(UITokens.SKILL_ROW_LINE_HEIGHT)
+	row.set_compact(false)
+	assert_float(row.custom_minimum_size.y).is_equal(SkillRow.design_height())
+	assert_float(row.custom_minimum_size.x).is_equal(UITokens.SKILL_ROW_WIDTH)
