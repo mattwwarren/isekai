@@ -1,82 +1,262 @@
 class_name TouchBottomRow
 extends RefCounted
 
-## The phone bottom row (#1194): geometry, scale, pager targets, hit test and drawing for the one
-## row of action circles and the downed keep row's pager. STUB: inert returns, filled by the
-## implementation commit.
+## The phone bottom row (#1194). Where `TouchTopRow.applies`, the action grid is one row of up to
+## four circles on the bottom margin, right of the D-pad, and today's grid rows are pages of it a
+## swipe or a pager target moves between. This holds the row's geometry (one scale for pad, D-pad
+## and circles), the pager targets' rects, the typed hit test the controls' touch path asks, and
+## the pagers' drawing, for the action row and for the downed keep row.
+##
+## Static and value-taking, like `TouchTopRow` and `TouchKeepLayout`, so the geometry is testable
+## without a node and `touch_controls.gd` stays under its line ceiling. Constants alias other
+## classes' constants only; `TouchControls`, `TouchLayout` and `TouchKeepLayout` never read this
+## class's, and functions here read other classes by name inside their bodies. Insets are
+## `Vector4(left, top, right, bottom)`; `bottom_margin` is the gesture guard or bottom inset.
 
 const PAGER_W_PX := UITokens.BUTTON_HEIGHT_TOUCH
 const PAGER_GAP_PX := float(UITokens.SPACE_2)
+## A hostile one step right of the player stands this far above the row: half a 24 px body at the
+## worst-case world zoom, and a gap.
 const HOSTILE_REACH_PX := (
 	12.0 * PlayerCameraRig.CAMERA_ZOOM_MULTIPLIER * PlayerCameraRig.CAMERA_MAX_ZOOM
 	+ float(UITokens.SPACE_1)
 )
 const ROW_BOTTOM_PX := TouchControls.BUTTON_BOTTOM_MARGIN_PX
+## The D-pad centre's rise above the bottom margin at full size: the lowest D-pad button's bottom
+## is on the row's baseline.
+const STICK_RISE_PX := (
+	ROW_BOTTOM_PX
+	+ TouchControls.TURN_MOVE_BUTTON_OFFSET_PX
+	+ TouchControls.TURN_MOVE_BUTTON_RADIUS_PX
+)
+## The pad's full-size height above the bottom margin: its centre's rise and its drawn radius.
+const PAD_HEIGHT_PX := STICK_RISE_PX + TouchCluster.PAD_DRAWN_RADIUS_PX
+## The row's full-size width from the right safe inset: the right margin, then four circles.
+const ROW_SPAN_PX := (
+	TouchControls.BUTTON_EDGE_MARGIN_PX
+	+ TouchControls.BUTTON_RADIUS_PX * 2.0
+	+ (
+		float(TouchControls.BUTTON_COLUMNS - 1)
+		* (TouchControls.BUTTON_RADIUS_PX * 2.0 + TouchControls.BUTTON_GAP_PX)
+	)
+)
+## The circles' full-size height above the bottom margin.
+const ROW_HEIGHT_PX := ROW_BOTTOM_PX + TouchControls.BUTTON_RADIUS_PX * 2.0
+## The pad's right edge at full size from the left safe inset, and the room the pager target takes
+## with its two gaps: what the width fit reserves besides the row.
+const PAD_RIGHT_PX := (
+	TouchControls.STICK_EDGE_MARGIN_PX
+	+ TouchControls.STICK_RADIUS_PX
+	+ TouchCluster.PAD_DRAWN_RADIUS_PX
+)
+const BACK_LABEL := "Back"
+const NEXT_LABEL := "›"
+const PAGE_LABEL := "%d/%d"
 
 
-static func scale_for(_viewport: Vector2, _insets: Vector4, _bottom_margin: float) -> float:
-	return 1.0
+## The one scale for the pad, the D-pad and the circles: the largest at which the pad's top clears
+## the band, the circles' tops clear a hostile one step right of the player, and the pad, the pager
+## target and the row fit across, never under `TouchTopRow.MIN_SCALE` and never over 1.
+static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin: float) -> float:
+	var fit_y := (
+		(viewport.y - bottom_margin - TouchTopRow.cluster_top(viewport, insets)) / PAD_HEIGHT_PX
+	)
+	var fit_row := (viewport.y * 0.5 - bottom_margin - HOSTILE_REACH_PX) / ROW_HEIGHT_PX
+	var fit_x := (
+		(viewport.x - insets.x - insets.z - PAGER_W_PX - 2.0 * PAGER_GAP_PX)
+		/ (PAD_RIGHT_PX + ROW_SPAN_PX)
+	)
+	return clampf(minf(fit_y, minf(fit_row, fit_x)), TouchTopRow.MIN_SCALE, 1.0)
 
 
-static func stick_center(_viewport: Vector2, _insets: Vector4, _bottom_margin: float) -> Vector2:
-	return Vector2.ZERO
+## The stick and D-pad centre: at the left safe inset, its bottom on the row's baseline.
+static func stick_center(viewport: Vector2, insets: Vector4, bottom_margin: float) -> Vector2:
+	var scale := scale_for(viewport, insets, bottom_margin)
+	var edge := TouchControls.STICK_EDGE_MARGIN_PX + TouchControls.STICK_RADIUS_PX
+	return Vector2(insets.x + edge * scale, viewport.y - bottom_margin - STICK_RISE_PX * scale)
 
 
-static func baseline_y(_viewport: Vector2, _insets: Vector4, _bottom_margin: float) -> float:
-	return 0.0
+## The y the circles' bottoms and the D-pad's lowest button bottom share.
+static func baseline_y(viewport: Vector2, insets: Vector4, bottom_margin: float) -> float:
+	return viewport.y - bottom_margin - ROW_BOTTOM_PX * scale_for(viewport, insets, bottom_margin)
 
 
-static func circle_top_y(_viewport: Vector2, _insets: Vector4, _bottom_margin: float) -> float:
-	return 0.0
+## The y of the circles' tops, which is also the action pager target's top.
+static func circle_top_y(viewport: Vector2, insets: Vector4, bottom_margin: float) -> float:
+	return viewport.y - bottom_margin - ROW_HEIGHT_PX * scale_for(viewport, insets, bottom_margin)
 
 
-static func pager_rect(_viewport: Vector2, _insets: Vector4, _bottom_margin: float) -> Rect2:
-	return Rect2()
+## The action row's pager target: `PAGER_W_PX` wide and circle-diameter tall, left of the row with a
+## gap. Reserved whether or not it is drawn, so the geometry is stable.
+static func pager_rect(viewport: Vector2, insets: Vector4, bottom_margin: float) -> Rect2:
+	var scale := scale_for(viewport, insets, bottom_margin)
+	var left := viewport.x - insets.z - ROW_SPAN_PX * scale - PAGER_GAP_PX - PAGER_W_PX
+	return Rect2(
+		Vector2(left, circle_top_y(viewport, insets, bottom_margin)),
+		Vector2(PAGER_W_PX, TouchControls.BUTTON_RADIUS_PX * 2.0 * scale)
+	)
 
 
-static func row_rect(_viewport: Vector2, _insets: Vector4, _bottom_margin: float) -> Rect2:
-	return Rect2()
+## Where a touch belongs to the action row: the circles plus a hit margin, and the pager target.
+static func row_rect(viewport: Vector2, insets: Vector4, bottom_margin: float) -> Rect2:
+	var scale := scale_for(viewport, insets, bottom_margin)
+	var hit := TouchControls.BUTTON_HIT_MARGIN_PX
+	var left := pager_rect(viewport, insets, bottom_margin).position.x
+	var right := viewport.x - insets.z - TouchControls.BUTTON_EDGE_MARGIN_PX * scale + hit
+	var top := circle_top_y(viewport, insets, bottom_margin) - hit
+	var bottom := baseline_y(viewport, insets, bottom_margin) + hit
+	return Rect2(Vector2(left, top), Vector2(minf(right, viewport.x) - left, bottom - top))
 
 
-static func pager_disc(_viewport: Vector2, _insets: Vector4, _bottom_margin: float) -> Dictionary:
-	return {}
+## The action pager target as a pseudo-disc (`{center, radius}`): half its diagonal, so the open
+## list and the status strip keep clear of it.
+static func pager_disc(viewport: Vector2, insets: Vector4, bottom_margin: float) -> Dictionary:
+	var rect := pager_rect(viewport, insets, bottom_margin)
+	return {"center": rect.get_center(), "radius": rect.size.length() * 0.5}
 
 
-static func keep_row_rect(_size: Vector2, _insets: Vector4) -> Rect2:
-	return Rect2()
+## Where a touch belongs to the keep row: from its first circle's left edge to its pager target's
+## right edge, circle height. `insets` carry the bottom margin in `w`, as `TouchKeepLayout` reads.
+static func keep_row_rect(size: Vector2, insets: Vector4) -> Rect2:
+	var left := TouchKeepLayout.center(0, size, insets).x - TouchKeepLayout.RADIUS_PX
+	var pager := TouchKeepLayout.pager_rect(size, insets)
+	return Rect2(
+		Vector2(left, pager.position.y),
+		Vector2(pager.end.x - left, 2.0 * TouchKeepLayout.RADIUS_PX)
+	)
 
 
+## The typed hit of a touch at `at` in row mode, or `{}` when it is none of a row's: the action
+## pager target; a social circle, a payer circle or an action circle (`social`, `payer` and
+## `button` are what the controls' own tests found at `at`); then the swipe region when the row can
+## page. Then the keep circle, the keep pager target and the keep swipe region while the keep row
+## pages. A press in a swipe region on no circle is `KIND_NONE`, never an aim pointer.
 static func hit_at(
-	_controls: TouchControls, _at: Vector2, _social: String, _payer: Dictionary, _button: String
+	controls: TouchControls, at: Vector2, social: String, payer: Dictionary, button: String
 ) -> Dictionary:
+	var size := controls.size
+	var insets := controls.safe_insets()
+	var bottom := controls.safe_bottom_margin()
+	if not TouchTopRow.applies(size, insets):
+		return {}
+	var row := TouchPager.ROW_ACTION
+	if controls.row_pager.visible() and pager_rect(size, insets, bottom).has_point(at):
+		return TouchPager.make_hit(TouchPager.KIND_PAGER, null, row)
+	if not social.is_empty():
+		return TouchPager.make_hit(TouchPager.KIND_SOCIAL, social, row)
+	if not payer.is_empty():
+		return TouchPager.make_hit(TouchPager.KIND_PAYER, payer, row)
+	if not button.is_empty():
+		return TouchPager.make_hit(TouchPager.KIND_ACTION, button, row)
+	if controls.row_pager.count() > 1 and row_rect(size, insets, bottom).has_point(at):
+		return TouchPager.make_hit(TouchPager.KIND_NONE, null, row)
+	return _keep_hit(controls, at)
+
+
+## The keep row's hit, `{}` while it does not page.
+static func _keep_hit(controls: TouchControls, at: Vector2) -> Dictionary:
+	var entries := controls.downed_keep_actions()
+	if entries.is_empty() or controls.keep_pager.count() <= 1:
+		return {}
+	var size := controls.size
+	var insets := TouchKeepLayout.with_bottom_margin(
+		controls.safe_insets(), controls.safe_bottom_margin()
+	)
+	var row := TouchPager.ROW_KEEP
+	if TouchKeepLayout.pager_rect(size, insets).has_point(at):
+		return TouchPager.make_hit(TouchPager.KIND_PAGER, null, row)
+	var entry := TouchKeepLayout.entry_at(at, entries, size, insets)
+	if not entry.is_empty():
+		return TouchPager.make_hit(TouchPager.KIND_KEEP, entry, row)
+	if keep_row_rect(size, insets).has_point(at):
+		return TouchPager.make_hit(TouchPager.KIND_NONE, null, row)
 	return {}
 
 
+## The keep row's entries for one frame. Outside row mode: as many as `TouchKeepLayout` has room
+## for. In row mode: every entry, paged into `pager` by the capacity that fits that many, and the
+## current page's slice.
 static func keep_entries(
-	_pager: TouchPager, row: DownedKeepRow, _size: Vector2, _insets: Vector4
+	pager: TouchPager, row: DownedKeepRow, size: Vector2, insets: Vector4
 ) -> Array[Dictionary]:
-	return row.entries()
+	if not TouchTopRow.applies(size, insets):
+		return row.entries(TouchKeepLayout.capacity(size, insets))
+	var all := row.entries()
+	var per_page := TouchKeepLayout.capacity(size, insets, all.size())
+	pager.sync(TouchPager.chunks(TouchPager.KIND_KEEP, all.size(), per_page), "keep")
+	var out: Array[Dictionary] = []
+	var page := pager.current()
+	if page.is_empty():
+		return out
+	var first: int = page["first"]
+	for index: int in range(first, first + int(page["count"])):
+		out.append(all[index])
+	return out
 
 
-static func claims(_controls: TouchControls, _at: Vector2) -> bool:
-	return false
+## True when `at` is on a pager target the controls draw, so the tap node leaves it alone.
+static func claims(controls: TouchControls, at: Vector2) -> bool:
+	var size := controls.size
+	var insets := controls.safe_insets()
+	if not TouchTopRow.applies(size, insets):
+		return false
+	var bottom := controls.safe_bottom_margin()
+	if controls.row_pager.visible() and pager_rect(size, insets, bottom).has_point(at):
+		return true
+	var keep_insets := TouchKeepLayout.with_bottom_margin(insets, bottom)
+	return (
+		not controls.downed_keep_actions().is_empty()
+		and controls.keep_pager.count() > 1
+		and TouchKeepLayout.pager_rect(size, keep_insets).has_point(at)
+	)
 
 
-static func list_open(_controls: TouchControls) -> bool:
-	return false
+## True in row mode while the pool panel's open list is up: the keep row yields to it.
+static func list_open(controls: TouchControls) -> bool:
+	if controls.player == null or not is_instance_valid(controls.player):
+		return false
+	if not TouchTopRow.applies(controls.size, controls.safe_insets()):
+		return false
+	var panel := controls.player.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
+	return panel != null and panel.status_strip().list().is_open()
 
 
+## A pager target: a box with a chevron over the `page + 1` of `count` numerals, or `Back` while
+## the social overlay is up.
 static func draw_pager(
-	_canvas: Control,
-	_font: Font,
-	_rect: Rect2,
-	_page: int,
-	_count: int,
-	_back: bool,
-	_draw_label: Callable
+	canvas: Control,
+	font: Font,
+	rect: Rect2,
+	page: int,
+	count: int,
+	back: bool,
+	draw_label: Callable
 ) -> void:
-	pass
+	canvas.draw_rect(rect, TouchControls.BUTTON_COLOR, true)
+	canvas.draw_rect(rect, TouchControls.BUTTON_RING_COLOR, false, 2.0)
+	var middle := rect.get_center()
+	if back:
+		draw_label.call(font, middle, BACK_LABEL)
+		return
+	draw_label.call(font, middle - Vector2(0.0, rect.size.y * 0.2), NEXT_LABEL)
+	draw_label.call(font, middle + Vector2(0.0, rect.size.y * 0.2), PAGE_LABEL % [page + 1, count])
 
 
-static func draw_pagers(_controls: TouchControls, _font: Font, _draw_label: Callable) -> void:
-	pass
+## Draws the action row's pager target while it shows, and the keep row's while that pages.
+static func draw_pagers(controls: TouchControls, font: Font, draw_label: Callable) -> void:
+	var size := controls.size
+	var insets := controls.safe_insets()
+	if not TouchTopRow.applies(size, insets):
+		return
+	var bottom := controls.safe_bottom_margin()
+	var action := controls.row_pager
+	if action.visible():
+		var rect := pager_rect(size, insets, bottom)
+		draw_pager(
+			controls, font, rect, action.page(), action.count(), action.overlay(), draw_label
+		)
+	var keep := controls.keep_pager
+	if not controls.downed_keep_actions().is_empty() and keep.count() > 1:
+		var keep_insets := TouchKeepLayout.with_bottom_margin(insets, bottom)
+		var rect := TouchKeepLayout.pager_rect(size, keep_insets)
+		draw_pager(controls, font, rect, keep.page(), keep.count(), false, draw_label)
