@@ -471,8 +471,12 @@ func test_rig_b_the_d_pad_and_the_buttons_keep_their_input_on_a_phone() -> void:
 		elif path == "stick":
 			assert_int(_controls._stick_index).override_failure_message(action).is_equal(index)
 		else:
+			# In the row mode a button press is pending in the pager until the finger lifts (#1194),
+			# then replayed as a held press under a synthetic touch.
+			assert_bool(_controls.row_pager.owns(index)).override_failure_message(action).is_true()
+			StatusSupport.send_touch(self, index, at, false)
 			(
-				assert_bool(_controls._button_touches.has(index))
+				assert_bool(_controls._button_touches.values().has(action))
 				. override_failure_message(action)
 				. is_true()
 			)

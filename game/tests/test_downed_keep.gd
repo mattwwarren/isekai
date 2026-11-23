@@ -634,30 +634,31 @@ func test_layout_columns_drop_under_the_side_insets_so_the_band_never_reaches_th
 	)
 	assert_float(clearance).is_equal_approx(114.0, 0.001)
 	assert_float(TouchKeepLayout.grid_left_x(VIEW, Vector4.ZERO)).is_equal_approx(600.0, 0.001)
-	# [insets, columns, whether the clearance rule applies (false at the floor)]
+	# [insets, columns, whether the column layout's clearance rule applies, rows of circles]
 	var table := [
-		[Vector4(0.0, 0.0, 0.0, 0.0), 6, true],
-		[Vector4(48.0, 0.0, 0.0, 0.0), 6, true],
-		[Vector4(0.0, 0.0, 34.0, 0.0), 6, true],
-		[Vector4(0.0, 0.0, 35.0, 0.0), 5, true],
-		[Vector4(0.0, 0.0, 48.0, 0.0), 5, true],
-		[Vector4(48.0, 0.0, 48.0, 0.0), 5, true],
-		[Vector4(80.0, 0.0, 0.0, 0.0), 6, true],
-		[Vector4(100.0, 0.0, 0.0, 0.0), 5, true],
-		# 852 px of usable width is the phone top row (#1192): the cluster scales so the grid
-		# stays right of the viewport's middle, (576 - 4 - 300) / 612 = 0.444, and its first
-		# column sits at x 852 - 120 * 0.444 - 432 * 0.444 = 606.7, which leaves the band six
-		# columns. The keep row's own top edge still overlaps the top row at this width:
-		# recorded as a follow-up, not changed here.
-		[Vector4(0.0, 0.0, 300.0, 0.0), 6, true],
-		# 652 px of usable width is the 44 px floor (0.407): the first column sits at x 427.1.
-		[Vector4(0.0, 0.0, 500.0, 0.0), 4, false],
+		[Vector4(0.0, 0.0, 0.0, 0.0), 6, true, TouchKeepLayout.ROWS],
+		[Vector4(48.0, 0.0, 0.0, 0.0), 6, true, TouchKeepLayout.ROWS],
+		[Vector4(0.0, 0.0, 34.0, 0.0), 6, true, TouchKeepLayout.ROWS],
+		[Vector4(0.0, 0.0, 35.0, 0.0), 5, true, TouchKeepLayout.ROWS],
+		[Vector4(0.0, 0.0, 48.0, 0.0), 5, true, TouchKeepLayout.ROWS],
+		[Vector4(48.0, 0.0, 48.0, 0.0), 5, true, TouchKeepLayout.ROWS],
+		[Vector4(80.0, 0.0, 0.0, 0.0), 6, true, TouchKeepLayout.ROWS],
+		[Vector4(100.0, 0.0, 0.0, 0.0), 5, true, TouchKeepLayout.ROWS],
+		# 852 px of usable width is the phone top row (#1192, #1194): the keep band is one row under
+		# the status band, the cluster scale is (852 - 60) / 960 = 0.825 so the stick zone is far
+		# below it, and the first circle is at x 92. The row runs to the screen edge (1152 - 300 =
+		# 852, vertically clear of the action row), so floor((852 - 36 - 92) / 72) + 1 = 11 fit,
+		# and one row is all the capacity. The grid-clearance rule is the column layout's.
+		[Vector4(0.0, 0.0, 300.0, 0.0), 11, false, 1],
+		# 652 px of usable width: scale (652 - 60) / 960 = 0.617, edge x 652,
+		# floor((652 - 36 - 92) / 72) + 1 = 8 circles in the one row.
+		[Vector4(0.0, 0.0, 500.0, 0.0), 8, false, 1],
 	]
 	for case: Array in table:
 		var insets: Vector4 = case[0]
 		var columns := TouchKeepLayout.columns(VIEW, insets)
 		assert_int(columns).override_failure_message(str(insets)).is_equal(int(case[1]))
-		assert_int(TouchKeepLayout.capacity(VIEW, insets)).is_equal(columns * TouchKeepLayout.ROWS)
+		assert_int(TouchKeepLayout.capacity(VIEW, insets)).is_equal(columns * int(case[3]))
 		if not bool(case[2]):
 			continue
 		(

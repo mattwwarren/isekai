@@ -13,8 +13,9 @@ const PHONE := StatusSupport.PHONE
 const SMALL := StatusSupport.SMALL
 const NARROW := StatusSupport.NARROW
 const GUARD := 84.0
-## The cluster scale at 844x390 with the guard: (390 - 84 - 94) / 448 = 212 / 448.
-const S844 := 212.0 / 448.0
+## The cluster scale at 844x390 with the guard: the hostile-clearance fit,
+## (390 / 2 - 84 - 28) / 160 = 83 / 160 (#1194).
+const S844 := 83.0 / 160.0
 const MIN_SCALE := 44.0 / 108.0
 const TANGENT := 0.5
 
@@ -60,14 +61,8 @@ func _quiet() -> void:
 	StatusSupport.quiet(_player, _panel())
 
 
-## The fight the way a touch build runs it: the docked bar hidden, as `_attach_touch_controls` does.
 func _fight() -> void:
-	var menu := StatusSupport.enter_fight(self, _arena, _player)
-	menu.touch_controls_active = true
-	menu._process(0.0)
-	_quiet()
-	await StatusSupport.settle(self)
-	_quiet()
+	await StatusSupport.touch_fight(self, _arena, _player)
 
 
 ## A mana red line up, every measurement settled.
@@ -79,55 +74,6 @@ func _red_line() -> void:
 	await StatusSupport.settle(self)
 	_quiet()
 	assert_bool(_panel().red_line_visible(&"mana")).is_true()
-
-
-func _all_circles() -> Array[Dictionary]:
-	var out: Array[Dictionary] = [
-		{
-			"name": "pad",
-			"center": _controls.stick_center(),
-			"radius": TouchLayout.pad_radius(_controls)
-		}
-	]
-	for action: String in _controls.visible_button_actions():
-		out.append(
-			{
-				"name": action,
-				"center": _controls.button_center(action),
-				"radius": TouchLayout.button_radius(_controls)
-			}
-		)
-	return out
-
-
-## Every control circle stays on the screen, above the gesture guard, and touches no other circle.
-func _assert_circles_fit(label: String, viewport: Vector2) -> void:
-	var circles := _all_circles()
-	var screen := Rect2(Vector2.ZERO, viewport)
-	for first: int in circles.size():
-		var disc: Dictionary = circles[first]
-		var centre: Vector2 = disc["center"]
-		var radius: float = disc["radius"]
-		var box := Rect2(centre - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
-		(
-			assert_bool(screen.encloses(box))
-			. override_failure_message("%s: %s leaves the viewport %s" % [label, disc["name"], box])
-			. is_true()
-		)
-		(
-			assert_float(radius * 2.0)
-			. override_failure_message("%s: %s under the touch minimum" % [label, disc["name"]])
-			. is_greater_equal(UITokens.BUTTON_HEIGHT_TOUCH - 0.001)
-		)
-		for second: int in range(first + 1, circles.size()):
-			var other: Dictionary = circles[second]
-			(
-				assert_float(centre.distance_to(other["center"]))
-				. override_failure_message(
-					"%s: %s overlaps %s" % [label, disc["name"], other["name"]]
-				)
-				. is_greater(radius + float(other["radius"]))
-			)
 
 
 # --- The predicate ----------------------------------------------------------------
@@ -195,9 +141,9 @@ func test_applies_covers_the_old_compact_region() -> void:
 
 func test_scale_table_row_mode() -> void:
 	var cases := [
-		[Vector2(867.0, 390.0), Vector4.ZERO, 0.0, 296.0 / 448.0],
+		[Vector2(867.0, 390.0), Vector4.ZERO, 0.0, 0.840625],
 		[Vector2(844.0, 390.0), Vector4.ZERO, GUARD, S844],
-		[Vector2(844.0, 360.0), Vector4.ZERO, GUARD, MIN_SCALE],
+		[Vector2(844.0, 360.0), Vector4.ZERO, GUARD, 0.425],
 		[Vector2(800.0, 300.0), Vector4.ZERO, GUARD, MIN_SCALE],
 		[Vector2(1152.0, 648.0), Vector4.ZERO, 0.0, 1.0],
 		[Vector2(2640.0, 1080.0), Vector4.ZERO, 0.0, 1.0],
@@ -258,131 +204,68 @@ func test_844x390_exploring_acceptance() -> void:
 	assert_float(band.position.y).is_greater_equal(52.0 - TANGENT)
 	assert_float(band.end.y).is_less_equal(86.0 + TANGENT)
 	var top_circle := 1.0e9
-	for disc: Dictionary in _all_circles():
+	for disc: Dictionary in StatusSupport.all_circles(_controls):
 		top_circle = minf(top_circle, (disc["center"] as Vector2).y - float(disc["radius"]))
 	assert_float(band.end.y).is_less_equal(top_circle + TANGENT)
 
-	# The stick pad: left edge 56s from the left, bottom 56s above the guard line.
+	# The stick pad: left edge 56s from the left; its D-pad's lowest button bottom is on the row's
+	# baseline (40s above the guard line), so the stick zone's bottom is 32s above it (#1194).
 	var stick := _controls.stick_center()
 	var radius := TouchLayout.stick_radius(_controls)
 	assert_float(stick.x - radius).is_equal_approx(56.0 * S844, 0.01)
-	assert_float(stick.y + radius).is_equal_approx(390.0 - GUARD - 56.0 * S844, 0.01)
+	assert_float(stick.y + radius).is_equal_approx(390.0 - GUARD - 32.0 * S844, 0.01)
 
 	# No circle covers the pool row, the band or the stick's centre cross-check (422, 195).
-	for disc: Dictionary in _all_circles():
+	for disc: Dictionary in StatusSupport.all_circles(_controls):
 		assert_bool(StatusSupport.circle_misses_rect(disc["center"], disc["radius"], row)).is_true()
-	_assert_circles_fit("exploring 844x390", PHONE)
+	StatusSupport.assert_circles_fit(self, _controls, "exploring 844x390", PHONE)
 
 
 func test_844x390_in_a_fight_with_an_incoming_tell() -> void:
 	await _rig(PHONE, true)
 	await _fight()
-	var count := _controls.visible_button_actions().size()
-	assert_int(count).is_between(6, 9)
+	# One page of the row (#1194): four circles, the fight's other three on page two.
+	assert_int(_controls.visible_button_actions().size()).is_equal(4)
+	assert_int(_controls.row_pager.count()).is_equal(2)
 	assert_str(_controls.turn_status_text()).starts_with(TurnStatus.INTENT_INCOMING % 1)
-	_assert_circles_fit("fight 844x390", PHONE)
+	StatusSupport.assert_circles_fit(self, _controls, "fight 844x390", PHONE)
 	assert_float(TouchLayout.scale_of(_controls)).is_equal_approx(S844, 0.0005)
 
 
-func test_the_social_menu_in_a_fight_sits_inside_the_cluster_budget() -> void:
+## The social palette takes the one row's slots (#1194): the circles miss the pool row and the band
+## and sit on the baseline.
+func test_the_social_menu_in_a_fight_takes_the_row_and_misses_the_band() -> void:
 	await _rig(PHONE, true)
 	await _fight()
 	_controls._social_menu_open = true
-	var band := StatusSupport.scaled_rect(_panel().status_strip())
 	var row := StatusSupport.top_row_rect(_panel())
+	var band := TouchTopRow.band_rect(PHONE, _controls.safe_insets())
 	var radius := TouchLayout.button_radius(_controls)
 	for action: String in TouchControls.SOCIAL_ACTIONS:
 		var centre := _controls.social_button_center(action)
-		assert_float(centre.y - radius).is_greater_equal(86.0 - TANGENT)
-		assert_float(centre.y - radius).is_equal_approx(94.0, 0.6)
+		assert_float(centre.y + radius).is_equal_approx(390.0 - GUARD - 40.0 * S844, 0.01)
 		assert_bool(StatusSupport.circle_misses_rect(centre, radius, row)).is_true()
+		assert_bool(StatusSupport.circle_misses_rect(centre, radius, band)).is_true()
 	_controls._social_menu_open = false
-	assert_bool(band.position.y >= 52.0).is_true()
 
 
-## A third row above the grid uses the row-mode overflow slot, below the band and beside the pad.
-func test_a_row_three_overlay_stays_on_screen() -> void:
-	var centre := TouchLayout.above_grid_center(0, 3, PHONE, Vector4.ZERO, GUARD)
-	assert_float(centre.y).is_equal_approx(122.39, 0.05)
-	var radius := TouchControls.BUTTON_RADIUS_PX * S844
-	assert_float(centre.y - radius).is_greater_equal(94.0 - TANGENT)
-	assert_float(radius * 2.0).is_greater_equal(UITokens.BUTTON_HEIGHT_TOUCH)
-	var row := TouchTopRow.row_rect(PHONE, Vector4.ZERO)
-	var band := TouchTopRow.band_rect(PHONE, Vector4.ZERO)
-	var centres: Array[Vector2] = []
-	for index: int in 4:
-		var item := TouchLayout.above_grid_center(index, 3, PHONE, Vector4.ZERO, GUARD)
-		centres.append(item)
-		assert_bool(StatusSupport.circle_misses_rect(item, radius, row)).is_true()
-		assert_bool(StatusSupport.circle_misses_rect(item, radius, band)).is_true()
-	for first: int in centres.size():
-		for second: int in range(first + 1, centres.size()):
-			assert_float(centres[first].distance_to(centres[second])).is_greater(2.0 * radius)
-
-	# Nine action buttons occupy all three grid rows. The social palette stays in the dedicated
-	# lane to their left, and the real touch path still reaches each overflow circle.
-	var layer: CanvasLayer = auto_free(CanvasLayer.new()) as CanvasLayer
-	add_child(layer)
-	var controls := TouchControls.new()
-	layer.add_child(controls)
-	controls.size = PHONE
-	controls._touch_surface_enabled = true
-	controls._social_menu_open = true
-	var grid_radius := TouchControls.BUTTON_RADIUS_PX * S844
-	var grid: Array[Vector2] = []
-	for index: int in 9:
-		grid.append(TouchLayout.button_center(index, PHONE, Vector4.ZERO, GUARD))
-	for index: int in TouchControls.SOCIAL_ACTIONS.size():
-		var social := controls.social_button_center(TouchControls.SOCIAL_ACTIONS[index])
-		for grid_centre: Vector2 in grid:
-			(
-				assert_float(social.distance_to(grid_centre))
-				. override_failure_message("social %d overlaps the nine-button grid" % index)
-				. is_greater(2.0 * grid_radius)
-			)
-		var touch := InputEventScreenTouch.new()
-		touch.index = index + 10
-		touch.position = social
-		touch.pressed = true
-		controls._input(touch)
-		assert_str(controls._social_touches[index + 10]).is_equal(
-			TouchControls.SOCIAL_ACTIONS[index]
-		)
-		touch.pressed = false
-		controls._input(touch)
-		controls._social_menu_open = true
-
-
-## A downed body has five payer entries: the fifth reaches row three and uses the same
-## overflow slot as a social entry, then remains reachable through the real touch path.
-func test_the_fifth_downed_payer_entry_uses_the_phone_overflow_slot() -> void:
+## A downed body has five payer entries: the fifth is on the payer pages, reached by paging and
+## then tapped through the real touch path.
+func test_the_fifth_downed_payer_entry_is_reached_by_paging_then_a_tap() -> void:
 	await _rig(PHONE, true)
 	_player.is_downed = true
 	await StatusSupport.settle(self)
 	var entries := _controls._downed_source_actions()
 	assert_int(entries.size()).is_equal(5)
 	var fifth: Dictionary = entries[4]
+	assert_bool(is_inf(_controls.downed_source_button_center(fifth).x)).is_true()
+	_controls.row_pager.go(3)
 	var centre := _controls.downed_source_button_center(fifth)
 	var radius := TouchLayout.button_radius(_controls)
-	assert_float(centre.y).is_equal_approx(122.39, 0.6)
-	(
-		assert_bool(
-			Rect2(Vector2.ZERO, PHONE).encloses(
-				Rect2(centre - Vector2.ONE * radius, Vector2.ONE * 2.0 * radius)
-			)
-		)
-		. is_true()
-	)
+	assert_float(centre.y + radius).is_equal_approx(390.0 - GUARD - 40.0 * S844, 0.01)
+	var box := Rect2(centre - Vector2.ONE * radius, Vector2.ONE * 2.0 * radius)
+	assert_bool(Rect2(Vector2.ZERO, PHONE).encloses(box)).is_true()
 	assert_float(radius * 2.0).is_greater_equal(UITokens.BUTTON_HEIGHT_TOUCH)
-	(
-		assert_bool(
-			(
-				centre.distance_to(_controls.stick_center())
-				> radius + TouchLayout.pad_radius(_controls)
-			)
-		)
-		. is_true()
-	)
 	StatusSupport.send_touch(self, 4, centre, true)
 	StatusSupport.send_touch(self, 4, centre, false)
 	assert_str(_controls._downed_source).is_equal(DownedResolver.source_of_entry(fifth))
@@ -462,7 +345,7 @@ func _assert_the_turn_line_has_its_own_span(viewport: Vector2) -> void:
 			. is_false()
 		)
 		assert_bool(TouchTopRow.state_slot_rect(viewport, insets).intersects(status)).is_false()
-	for disc: Dictionary in _all_circles():
+	for disc: Dictionary in StatusSupport.all_circles(_controls):
 		(
 			assert_bool(StatusSupport.circle_misses_rect(disc["center"], disc["radius"], rect))
 			. is_true()
@@ -503,11 +386,8 @@ func test_leaving_the_top_row_returns_the_turn_strip_to_the_top_centre() -> void
 	assert_float(turn.panel_rect().position.y).is_equal_approx(TurnStrip.PANEL_MARGIN_PX, 0.5)
 
 
-## One layout's circles: the pad, the four D-pad buttons, `buttons` grid buttons and `subs`
-## sub-menu items above them (the social row, a downed body's payer row).
-func _layout_circles(
-	viewport: Vector2, insets: Vector4, bottom: float, buttons: int, subs: int
-) -> Array[Dictionary]:
+## One layout's circles: the pad, the four D-pad buttons and the bottom row's four slots (#1194).
+func _layout_circles(viewport: Vector2, insets: Vector4, bottom: float) -> Array[Dictionary]:
 	var scale := TouchLayout.scale_for(viewport, insets, bottom)
 	var stick := TouchLayout.stick_center(viewport, insets, bottom)
 	var out: Array[Dictionary] = [
@@ -520,13 +400,9 @@ func _layout_circles(
 		}
 	]
 	var radius := TouchControls.BUTTON_RADIUS_PX * scale
-	for index: int in buttons:
+	for index: int in TouchControls.BUTTON_COLUMNS:
 		var centre := TouchLayout.button_center(index, viewport, insets, bottom)
 		out.append({"name": "button %d" % index, "center": centre, "radius": radius, "pair": true})
-	var rows := ceili(float(buttons) / float(TouchControls.BUTTON_COLUMNS))
-	for index: int in subs:
-		var centre := TouchLayout.above_grid_center(index, rows, viewport, insets, bottom)
-		out.append({"name": "sub %d" % index, "center": centre, "radius": radius, "pair": true})
 	var offset := TouchControls.TURN_MOVE_BUTTON_OFFSET_PX * scale
 	for direction: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 		var centre := stick + direction * offset
@@ -536,8 +412,9 @@ func _layout_circles(
 
 
 ## Every viewport width from the row's floor to where it stops applying, at the heights a phone has:
-## no circle (grid, pad, D-pad, the sub-menu rows) holds the viewport's middle, every circle is on
-## the screen inside the safe insets and at least 44 px across, and no two circles overlap.
+## no circle (the row, the pad, the D-pad) holds the viewport's middle, every circle is on the
+## screen inside the safe insets and at least 44 px across, no two circles overlap, and the pager
+## target is on the screen, misses the middle and every circle.
 func test_the_middle_is_free_at_every_width_the_row_applies() -> void:
 	var insets_cases: Array[Vector4] = [
 		Vector4.ZERO,
@@ -563,24 +440,13 @@ func test_the_middle_is_free_at_every_width_the_row_applies() -> void:
 					if not TouchTopRow.applies(viewport, insets):
 						continue
 					checked += 1
-					for shape: Vector2i in [
-						Vector2i(12, 0),
-						Vector2i(6, 4),
-						Vector2i(9, 4),
-						Vector2i(5, 8),
-						Vector2i(12, 4)
-					]:
-						_assert_layout_clear(viewport, insets, bottom, shape.x, shape.y)
+					_assert_layout_clear(viewport, insets, bottom)
 	assert_int(checked).is_greater(100)
 
 
-func _assert_layout_clear(
-	viewport: Vector2, insets: Vector4, bottom: float, buttons: int, subs: int
-) -> void:
-	var label := (
-		"%s insets %s bottom %s buttons %d subs %d" % [viewport, insets, bottom, buttons, subs]
-	)
-	var circles := _layout_circles(viewport, insets, bottom, buttons, subs)
+func _assert_layout_clear(viewport: Vector2, insets: Vector4, bottom: float) -> void:
+	var label := "%s insets %s bottom %s" % [viewport, insets, bottom]
+	var circles := _layout_circles(viewport, insets, bottom)
 	var screen := Rect2(
 		Vector2(insets.x, 0.0), Vector2(viewport.x - insets.x - insets.z, viewport.y - bottom)
 	)
@@ -628,6 +494,27 @@ func _assert_layout_clear(
 				)
 				. is_greater(radius + float(other["radius"]))
 			)
+	var pager := TouchBottomRow.pager_rect(viewport, insets, bottom)
+	(
+		assert_bool(screen.grow(0.01).encloses(pager))
+		. override_failure_message("%s: the pager target %s is off the screen" % [label, pager])
+		. is_true()
+	)
+	(
+		assert_bool(pager.has_point(middle))
+		. override_failure_message(label + ": the pager holds the middle")
+		. is_false()
+	)
+	for disc: Dictionary in circles:
+		(
+			assert_bool(
+				StatusSupport.circle_misses_rect(
+					disc["center"], float(disc["radius"]) - TANGENT, pager
+				)
+			)
+			. override_failure_message("%s: %s meets the pager target" % [label, disc["name"]])
+			. is_true()
+		)
 
 
 func test_an_empty_top_row_state_slot_draws_no_box() -> void:
@@ -644,7 +531,7 @@ func test_the_576_row_is_still_all_four_pools() -> void:
 	await _rig(Vector2(576.0, 390.0), true)
 	_assert_four_pools_in_row(Vector2(576.0, 390.0))
 	var midpoint := Vector2(288.0, 195.0)
-	for disc: Dictionary in _all_circles():
+	for disc: Dictionary in StatusSupport.all_circles(_controls):
 		assert_float(midpoint.distance_to(disc["center"])).is_greater(float(disc["radius"]))
 	var row := StatusSupport.top_row_rect(_panel())
 	var chips := StatusSupport.skill_chip_rects(_panel())
@@ -692,29 +579,29 @@ func test_the_wide_cluster_is_node_for_node_unchanged() -> void:
 # --- Input at the row-mode scale -------------------------------------------------
 
 
-## Reach at s = 212/448: strike 60s + 18 = 46.4, D-pad 54s + 18 = 43.6, stick 144s + 18 = 86.1.
+## Reach at s = 83/160: strike 60s + 18 = 49.1, D-pad 54s + 18 = 46.0, stick 144s + 18 = 92.7.
 func test_a_press_on_each_row_mode_target_reaches_it_at_its_scaled_reach() -> void:
 	await _rig(PHONE, true)
 	var strike := _controls.button_center("strike")
-	assert_str(_controls._button_at(strike + Vector2(0.0, 46.0))).is_equal("strike")
-	assert_str(_controls._button_at(strike + Vector2(0.0, 47.0))).is_empty()
+	assert_str(_controls._button_at(strike + Vector2(0.0, 49.0))).is_equal("strike")
+	assert_str(_controls._button_at(strike + Vector2(0.0, 50.0))).is_empty()
 	var right := _controls.turn_move_button_center("move_right")
-	assert_str(_controls._turn_move_at(right + Vector2(43.0, 0.0))).is_equal("move_right")
-	assert_str(_controls._turn_move_at(right + Vector2(44.0, 0.0))).is_empty()
+	assert_str(_controls._turn_move_at(right + Vector2(46.0, 0.0))).is_equal("move_right")
+	assert_str(_controls._turn_move_at(right + Vector2(47.0, 0.0))).is_empty()
 	var centre := _controls.stick_center()
-	StatusSupport.send_touch(self, 1, centre + Vector2(0.0, -84.0), true)
+	StatusSupport.send_touch(self, 1, centre + Vector2(0.0, -92.0), true)
 	assert_int(_controls._stick_index).is_equal(1)
-	StatusSupport.send_touch(self, 1, centre + Vector2(0.0, -84.0), false)
-	StatusSupport.send_touch(self, 2, centre + Vector2(0.0, -88.0), true)
+	StatusSupport.send_touch(self, 1, centre + Vector2(0.0, -92.0), false)
+	StatusSupport.send_touch(self, 2, centre + Vector2(0.0, -94.0), true)
 	assert_int(_controls._stick_index).is_equal(-1)
-	StatusSupport.send_touch(self, 2, centre + Vector2(0.0, -88.0), false)
+	StatusSupport.send_touch(self, 2, centre + Vector2(0.0, -94.0), false)
 
 
-## The dead zone is 18s = 8.5 px at this scale: 8 px is still dead, 10 px is a direction.
+## The dead zone is 18s = 9.34 px at this scale: 9 px is still dead, 10 px is a direction.
 func test_the_dead_zone_scales_with_the_row_mode_stick() -> void:
 	await _rig(PHONE, true)
 	var centre := _controls.stick_center()
-	_controls._update_stick(centre + Vector2(8.0, 0.0))
+	_controls._update_stick(centre + Vector2(9.0, 0.0))
 	assert_vector(_controls.last_stick_direction()).is_equal(Vector2.ZERO)
 	_controls._update_stick(centre + Vector2(10.0, 0.0))
 	assert_vector(_controls.last_stick_direction()).is_equal(Vector2.RIGHT)
