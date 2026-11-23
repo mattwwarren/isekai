@@ -6,8 +6,8 @@ slots and at its circle size, behind the one pager target. The separate keep
 pager and the row-mode keep placement under the status band are retired, and the
 keep status, the price and the last result are one clipped line in the status
 band. This note is evidence for the operator's judgement, not a decision. It
-records what the headless suites check and lists the renderer captures that are
-still owed.
+records what the headless suites check and what the orchestrator's renderer
+captures show.
 
 ## Revision and method
 
@@ -21,7 +21,8 @@ still owed.
   from the plan's arithmetic (row centre y `vy - 84 - 100 s`, radius `60 s`, row
   step `144 s`, page counts), not read back from the code.
 - **Renderer.** The implementation session had no display-backed renderer, so no
-  capture was rendered and none was synthesised. See `Captures owed`.
+  capture was rendered and none was synthesised. The orchestrator rendered them
+  afterwards. See `Captures`.
 
 ## Page order (decision recorded in the plan)
 
@@ -89,40 +90,88 @@ still owed.
   `TouchKeepLayout.center` literals (92,44), (164,44), (92,116), text blocks from
   y 156, and no band line.
 
-## Label overflow until #1196
+## Keep labels after #1196
 
-Keep circle labels still use `TouchKeepLayout.label`'s `NAME_CHARS` cut. On a
-phone the circles are 49-62 px across, so a label can overflow its circle, as
-`#1194` notes for the other pages. The `#1196` label fit is not duplicated here.
-Once `#1196` merges, the keep circles bind to its `fit_label`.
+#1196 is merged into this branch. Keep circle labels pass through its
+`TouchLabelFit` limit (`fit_label`). `TouchKeepLayout.label`'s 5-character
+`NAME_CHARS` cut still runs first, as it does on main. Desktop has to stay
+pixel-identical, so it keeps the cut.
 
-## Captures owed
+## Captures
 
-None of these was rendered, and none may be synthesised or mocked (R-CAP1). Use
-the `#1194` method in `2026-11-23-1194-touch-bottom-row.md`: Godot 4.7.2
-`--rendering-method gl_compatibility` under Xvfb `:95` at
-`-screen 0 2048x1200x24`, `--write-movie` with an absolute path at
-`--fixed-fps 30` for 90 frames, movie frame 60 copied unedited, `--touch` after
-`--`, window size from a temporary `override.cfg`, and a temporary boot scene and
-capture driver, all deleted afterwards. Each PNG's pixel size must equal its
-viewport (R-CAP3).
+The orchestrator rendered these at `5827e2bd`. The method is the `#1194` one:
 
-Shared downed state for every capture: 12 skills (`LedgerSupport.grant_many`)
-and `StatusSupport.six_states`; `RunSlots.store` with held 2 (`HELD_KEY: 2`,
-`UNLOCKED_KEY: false`, `NEXT_PRICE_KEY: 0.0`) on a started run; lethal damage so
-the body is downed; camera zoom 2.0.
+- Godot 4.7.2 with `--rendering-method gl_compatibility`, under
+  `Xvfb :95 -screen 0 2048x1200x24`.
+- `--write-movie` with an absolute path, at `--fixed-fps 30`, for 90 frames per
+  run. Each frame is movie frame 60, copied unedited.
+- `--touch` passed after `--`.
+- A temporary `override.cfg`, boot scene and capture driver, all deleted
+  afterwards.
+- Each PNG is the size of its viewport.
+- Frames are in
+  `docs/playtests/captures/2026-11-23-1197-touch-downed-keep-in-row/`.
 
-1. 844x390, keep page (`› 3/9`), reached with real touch taps on the pager
-   target, after one real tap on a keep circle so the band reads
-   `keeping: <name>`.
-2. 844x390, action page (`› 1/9`).
-3. 667x375, keep page, as capture 1. The band line clips with an ellipsis.
-4. 667x375, action page, as capture 2.
-5. 1152x648 downed with the keep row shown, rendered from this branch and from
-   `origin/main` (`b06daf20`) with the same driver, plus a pixel diff of the two.
-   Expected: 0 differing pixels.
+The downed state is the same in every frame:
 
-Frames go in `docs/playtests/captures/2026-11-23-1197-touch-downed-keep-in-row/`.
-What to check in them: the keep circles are on the action row's y and size;
-nothing draws between the band and the row; the band text clips and does not
-overlap; the player's floating pool bars are uncovered.
+- 12 skills plus `six_states`.
+- Two held slots on a started run, with buy hidden.
+- Lethal damage, so the body is downed (`is_downed=true`).
+- Camera zoom 2.0.
+
+A keep page is reached by real touch taps on the pager target (`1/9`, then
+`2/9`, then `3/9`), then one real tap on the first keep circle.
+
+What the frames show:
+
+- **Same row as the actions.**
+  - Keep circles have the action circles' centre y and radius at every phone
+    size:
+    - 254.13 and 31.125 at 844x390 and 576x390;
+    - 243.81 and 28.31 at 667x375;
+    - 175.26 and 24.44 at 800x300.
+  - They sit in the action row's four slots.
+  - There is one pager target. It reads `› 3/9` on the keep page and `› 1/9`
+    on the action page.
+- **Nothing between the band and the row.**
+  - `text_blocks` and `TouchDownedResult.block` return nothing.
+  - A pixel scan of the strip from the band's bottom (y 86) to the circle top
+    finds no text. The only light pixels in it are the D-pad's ring and arrows.
+- **Band line.**
+  - It reads `keeping: Skill 00` on the keep page and `keeping nothing` on the
+    action page.
+  - It sits inside the band rect (y 52 to 86) at every size and does not need
+    to ellipsize.
+  - It touches no circle and no pager.
+- **Keep labels.**
+  - Every label is within its circle's inner width.
+  - The labels are 16 px: `1 Skil` (38 px wide) on the toggled circle, and
+    `Skill` (31 px) on the others.
+- **Player.**
+  - No circle or pager overlaps the player's square. The closest is 4.0 px, at
+    576x390.
+  - The player's own floating pool bars are hidden for the local body. The
+    nearest visible bar is at least 88.7 px from any circle.
+- **Top row.** No top-row control ends past the row's right edge at any size,
+  and no sliver shows past it.
+- **Pad.**
+  - It clears the band at every size.
+  - At 800x300 its top is y 91.41 against the band at 86, and its foot is 4.0 px
+    above the guard, as in #1196.
+- **Desktop 1152x648 downed, against `origin/main` (`72fdf376`).**
+  - Frame 60: 416 differing pixels, all inside the player-sprite flicker box
+    (552,300)-(604,352).
+  - Frame 47: 0 differing pixels.
+  - Every frame from 30 to 89 differs only inside that box, across four run
+    pairings.
+
+## Findings for the operator
+
+- With the 5-character cut, keep circles show only the first word of a skill's
+  name: `Skill` four times in these frames, and `1 Skil` once ordered. The
+  #1196 fit would leave room for more on a phone: at 12 px, `Skill 00` fits a
+  54 px inner width. Dropping the cut in row mode would make phone keep choices
+  easier to tell apart. That is a follow-up product call. The keep row on main
+  has the same cut.
+- At 576x390 the first circle on a keep page is 4.0 px from the player's
+  square.
