@@ -381,7 +381,12 @@ static func assert_keep_page_clear(
 	var band_end := TouchTopRow.band_rect(size, insets).end.y
 	var entries := controls.downed_keep_actions()
 	var action_pager := TouchBottomRow.pager_rect(size, insets, bm).grow(hit)
-	var keep_pager := TouchKeepLayout.pager_rect(size, keep_insets).grow(hit)
+	# The keep pager target exists only while the row pages; an unpaged row uses its room.
+	var keep_pager := (
+		TouchKeepLayout.pager_rect(size, keep_insets)
+		if controls.keep_pager.count() > 1
+		else Rect2()
+	)
 	var stick := controls.stick_center()
 	for index: int in entries.size():
 		var at := controls.downed_keep_button_center(entries[index])

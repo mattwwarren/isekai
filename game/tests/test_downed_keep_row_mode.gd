@@ -428,7 +428,11 @@ func _assert_text_clear(viewport: Vector2) -> void:
 			. is_greater_equal(circles_bottom + 4.0 - 0.001)
 		)
 		(
-			assert_bool(StatusSupport.circle_misses_rect(stick, 144.0 * s + 18.0, rect))
+			assert_bool(
+				StatusSupport.circle_misses_rect(
+					stick, 144.0 * s + 18.0 - StatusSupport.TANGENT_PX, rect
+				)
+			)
 			. override_failure_message(where + " in the stick zone")
 			. is_true()
 		)

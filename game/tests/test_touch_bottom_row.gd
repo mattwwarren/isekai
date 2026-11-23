@@ -388,7 +388,7 @@ func test_a_swipe_that_runs_into_the_pad_never_starts_the_stick() -> void:
 func test_a_swipe_on_the_row_keeps_a_finger_on_the_stick() -> void:
 	await _rig(CASES[0][0])
 	var pad := _controls.stick_center()
-	StatusSupport.send_touch(self, 1, pad + Vector2(0.0, -40.0), true)
+	StatusSupport.send_touch(self, 1, pad + Vector2(-55.0, -55.0), true)
 	assert_int(_controls._stick_index).is_equal(1)
 	var strike := _controls.button_center("strike")
 	StatusSupport.send_touch(self, 2, strike, true)
@@ -396,7 +396,7 @@ func test_a_swipe_on_the_row_keeps_a_finger_on_the_stick() -> void:
 	StatusSupport.send_touch(self, 2, strike + Vector2(-60.0, 0.0), false)
 	assert_int(_controls.row_pager.page()).is_equal(1)
 	assert_int(_controls._stick_index).is_equal(1)
-	StatusSupport.send_touch(self, 1, pad + Vector2(0.0, -40.0), false)
+	StatusSupport.send_touch(self, 1, pad + Vector2(-55.0, -55.0), false)
 	assert_int(_controls._stick_index).is_equal(-1)
 
 
@@ -517,9 +517,9 @@ func test_a_tap_on_a_social_circle_in_the_overlay_acts_on_release() -> void:
 func test_stick_and_d_pad_keep_press_on_touch_down() -> void:
 	await _rig(CASES[0][0])
 	var pad := _controls.stick_center()
-	StatusSupport.send_touch(self, 1, pad + Vector2(0.0, -40.0), true)
+	StatusSupport.send_touch(self, 1, pad + Vector2(-55.0, -55.0), true)
 	assert_int(_controls._stick_index).is_equal(1)
-	StatusSupport.send_touch(self, 1, pad + Vector2(0.0, -40.0), false)
+	StatusSupport.send_touch(self, 1, pad + Vector2(-55.0, -55.0), false)
 	var right := _controls.turn_move_button_center("move_right")
 	StatusSupport.send_touch(self, 2, right, true)
 	assert_bool(_controls._turn_move_touches.has(2)).is_true()
