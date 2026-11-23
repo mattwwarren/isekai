@@ -365,10 +365,11 @@ static func down_with_keep(
 	TestSupport.down_player(suite, player, TestSupport.ROOMY_CEILING)
 
 
-## Every circle of the keep row's current page keeps clear of everything the plan names: the
-## status band, the action row's slots and pager, the keep pager, the stick zone and the D-pad,
-## the screen edge and each other, and is reachable by `TouchKeepLayout.entry_at` and the tap node.
-static func assert_keep_page_clear(
+## Every circle of the keep group's current page is a slot of the one bottom row (#1197): at
+## `TouchLayout.button_center(slot)`, with the action circles' radius, its top on the row's circle
+## top and clear of the status band, reachable by `TouchKeepLayout.entry_at` and the tap node, and
+## clear of the action pager target and the stick zone.
+static func assert_keep_page_in_row(
 	suite: GdUnitTestSuite, controls: TouchControls, label: String
 ) -> void:
 	var size := controls.size
@@ -376,79 +377,41 @@ static func assert_keep_page_clear(
 	var bm := controls.safe_bottom_margin()
 	var keep_insets := TouchKeepLayout.with_bottom_margin(insets, bm)
 	var s := TouchLayout.scale_of(controls)
-	var hit := TouchControls.BUTTON_HIT_MARGIN_PX
-	var radius := TouchKeepLayout.RADIUS_PX
+	var radius := TouchControls.BUTTON_RADIUS_PX * s
+	var circle_top := TouchBottomRow.circle_top_y(size, insets, bm)
 	var band_end := TouchTopRow.band_rect(size, insets).end.y
 	var entries := controls.downed_keep_actions()
-	var action_pager := TouchBottomRow.pager_rect(size, insets, bm).grow(hit)
-	# The keep pager target exists only while the row pages; an unpaged row uses its room.
-	var keep_pager := (
-		TouchKeepLayout.pager_rect(size, keep_insets)
-		if controls.keep_pager.count() > 1
-		else Rect2()
-	)
+	var action_pager := TouchBottomRow.pager_rect(size, insets, bm)
 	var stick := controls.stick_center()
+	(
+		suite
+		. assert_float(TouchKeepLayout.circle_radius(size, keep_insets))
+		. override_failure_message(label + " keep radius")
+		. is_equal_approx(radius, 0.001)
+	)
 	for index: int in entries.size():
 		var at := controls.downed_keep_button_center(entries[index])
 		var where := "%s circle %d at %s" % [label, index, at]
 		(
 			suite
+			. assert_vector(at)
+			. override_failure_message(where + " is not row slot %d" % index)
+			. is_equal_approx(
+				TouchLayout.button_center(index, size, insets, bm), Vector2.ONE * 0.001
+			)
+		)
+		(
+			suite
+			. assert_float(at.y - radius)
+			. override_failure_message(where + " top above the row's circle top")
+			. is_greater_equal(circle_top - 0.001)
+		)
+		(
+			suite
 			. assert_float(at.y - radius)
 			. override_failure_message(where + " under the band")
-			. is_greater_equal(band_end + hit - 0.001)
+			. is_greater(band_end)
 		)
-		(
-			suite
-			. assert_bool(
-				Rect2(Vector2.ZERO, size).encloses(
-					Rect2(at - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
-				)
-			)
-			. override_failure_message(where + " off screen")
-			. is_true()
-		)
-		for slot: int in TouchPager.PAGE_SIZE:
-			var button := TouchLayout.button_center(slot, size, insets, bm)
-			(
-				suite
-				. assert_float(at.distance_to(button))
-				. override_failure_message(where + " meets action slot %d" % slot)
-				. is_greater_equal(60.0 * s + hit + radius - 0.001)
-			)
-		(
-			suite
-			. assert_bool(circle_misses_rect(at, radius, action_pager))
-			. override_failure_message(where + " meets the action pager")
-			. is_true()
-		)
-		(
-			suite
-			. assert_bool(circle_misses_rect(at, radius, keep_pager))
-			. override_failure_message(where + " meets the keep pager")
-			. is_true()
-		)
-		(
-			suite
-			. assert_float(at.distance_to(stick))
-			. override_failure_message(where + " in the stick zone")
-			. is_greater_equal(TouchControls.STICK_RADIUS_PX * s + hit + radius - 0.001)
-		)
-		for action: String in controls.turn_move_actions():
-			(
-				suite
-				. assert_float(at.distance_to(controls.turn_move_button_center(action)))
-				. override_failure_message(where + " meets the D-pad")
-				. is_greater_equal(
-					TouchControls.TURN_MOVE_BUTTON_RADIUS_PX * s + hit + radius - 0.001
-				)
-			)
-		for other: int in range(index + 1, entries.size()):
-			(
-				suite
-				. assert_float(at.distance_to(controls.downed_keep_button_center(entries[other])))
-				. override_failure_message(where + " overlaps circle %d" % other)
-				. is_greater_equal(2.0 * radius - 0.001)
-			)
 		(
 			suite
 			. assert_dict(TouchKeepLayout.entry_at(at, entries, size, keep_insets))
@@ -461,3 +424,45 @@ static func assert_keep_page_clear(
 			. override_failure_message(where + " not claimed")
 			. is_true()
 		)
+		(
+			suite
+			. assert_bool(circle_misses_rect(at, radius, action_pager))
+			. override_failure_message(where + " meets the action pager")
+			. is_true()
+		)
+		(
+			suite
+			. assert_float(at.distance_to(stick))
+			. override_failure_message(where + " in the stick zone")
+			. is_greater_equal(TouchControls.STICK_RADIUS_PX * s + radius - 0.001)
+		)
+
+
+## Every page of `controls`' one bottom row, page 0 first, left where it started: the actions,
+## the keep entries and the payer entries each page shows, in order, and each page's kind.
+static func row_pages(controls: TouchControls) -> Dictionary:
+	var actions: Array[String] = []
+	var keep: Array[Dictionary] = []
+	var payers: Array[Dictionary] = []
+	var kinds: Array[String] = []
+	var pager := controls.row_pager
+	pager.reset()
+	controls.visible_button_actions()
+	var sources := controls._downed_source_actions()
+	for _page: int in pager.count():
+		actions.append_array(controls.visible_button_actions())
+		keep.append_array(controls.downed_keep_actions())
+		for index: int in sources.size():
+			if pager.slot(TouchPager.KIND_PAYER, index) >= 0:
+				payers.append(sources[index])
+		kinds.append(String(pager.current().get("kind", "")))
+		pager.go(1)
+	pager.reset()
+	controls.visible_button_actions()
+	return {"actions": actions, "keep": keep, "payers": payers, "kinds": kinds}
+
+
+## A tap: a touch press then its release at `at`, through `suite`'s viewport.
+static func tap(suite: Node, index: int, at: Vector2) -> void:
+	send_touch(suite, index, at, true)
+	send_touch(suite, index, at, false)

@@ -71,16 +71,9 @@ func _tick() -> void:
 	_controls.call("_physics_process", 0.0)
 
 
-## Every action across every page, page 0 first, left where it started.
+## Every action across every page, page 0 first, left where it started (`StatusSupport.row_pages`).
 func _all_pages() -> Array[String]:
-	var out: Array[String] = []
-	_controls.row_pager.reset()
-	_controls.visible_button_actions()
-	for _page: int in _controls.row_pager.count():
-		out.append_array(_controls.visible_button_actions())
-		_controls.row_pager.go(1)
-	_controls.row_pager.reset()
-	return out
+	return StatusSupport.row_pages(_controls)["actions"]
 
 
 func _pager_rect() -> Rect2:
@@ -90,8 +83,7 @@ func _pager_rect() -> Rect2:
 
 
 func _tap(index: int, at: Vector2) -> void:
-	StatusSupport.send_touch(self, index, at, true)
-	StatusSupport.send_touch(self, index, at, false)
+	StatusSupport.tap(self, index, at)
 
 
 func _pressed_actions() -> Array[String]:
@@ -706,3 +698,44 @@ func test_going_down_returns_the_row_to_its_first_page() -> void:
 	_player.is_downed = true
 	assert_array(_controls.visible_button_actions()).is_equal(DownedResolver.OPTIONS.slice(0, 4))
 	assert_int(_controls.row_pager.page()).is_equal(0)
+
+
+# --- Keep circles on the row (#1197) -------------------------------------------------
+
+
+func _keep_page_rig() -> Array[Dictionary]:
+	await _rig(CASES[0][0], true, 12)
+	StatusSupport.down_with_keep(self, _arena, _player)
+	await StatusSupport.settle(self)
+	_controls.visible_button_actions()
+	_controls.row_pager.go(2)
+	var entries := _controls.downed_keep_actions()
+	assert_int(entries.size()).is_equal(TouchPager.PAGE_SIZE)
+	return entries
+
+
+func test_hit_at_a_keep_circle_on_a_keep_page_is_a_keep_hit_on_the_action_row() -> void:
+	var entries := await _keep_page_rig()
+	var at := _controls.downed_keep_button_center(entries[0])
+	assert_dict(TouchBottomRow.hit_at(_controls, at, "", {}, "")).is_equal(
+		{"kind": TouchPager.KIND_KEEP, "value": entries[0], "row": TouchPager.ROW_ACTION}
+	)
+	var row := TouchBottomRow.row_rect(
+		_controls.size, _controls.safe_insets(), _controls.safe_bottom_margin()
+	)
+	var corner := Vector2(row.end.x - 1.0, row.position.y + 1.0)
+	assert_dict(TouchBottomRow.hit_at(_controls, corner, "", {}, "")).is_equal(
+		{"kind": TouchPager.KIND_NONE, "value": null, "row": TouchPager.ROW_ACTION}
+	)
+	assert_dict(TouchBottomRow.hit_at(_controls, _controls.size * 0.5, "", {}, "")).is_empty()
+
+
+func test_a_keep_circle_commits_on_release_not_on_touch_down() -> void:
+	var entries := await _keep_page_rig()
+	var at := _controls.downed_keep_button_center(entries[1])
+	StatusSupport.send_touch(self, 1, at, true)
+	assert_array(_controls._keep.ids).is_empty()
+	StatusSupport.send_touch(self, 1, at, false)
+	assert_bool(_controls._keep.is_on(entries[1])).is_true()
+	_tick()
+	_tick()
