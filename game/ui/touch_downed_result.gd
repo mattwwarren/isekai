@@ -28,17 +28,20 @@ static func block(
 ) -> Dictionary:
 	if text.is_empty():
 		return {}
-	var fitted := TouchKeepLayout.fit(
-		font, text, FONT_SIZE, TouchKeepLayout.text_width(size, insets)
-	)
-	if fitted.is_empty():
-		return {}
-	var top := TouchKeepLayout.BAND_BOTTOM_PX
+	var top := TouchKeepLayout.band_bottom(size, insets)
 	var keep_blocks := TouchKeepLayout.text_blocks(font, keep_row, size, insets)
 	if not keep_blocks.is_empty():
 		top = float(keep_blocks.back()["bottom"])
 	top += TouchKeepLayout.TEXT_GAP_PX
-	var left := TouchKeepLayout.left_px(insets)
+	var fitted := TouchKeepLayout.fit(
+		font,
+		text,
+		FONT_SIZE,
+		TouchKeepLayout.text_width(size, insets, top + font.get_height(FONT_SIZE))
+	)
+	if fitted.is_empty():
+		return {}
+	var left := TouchKeepLayout.text_left(size, insets)
 	var width := font.get_string_size(fitted, HORIZONTAL_ALIGNMENT_LEFT, -1.0, FONT_SIZE).x
 	return {
 		"text": fitted,
