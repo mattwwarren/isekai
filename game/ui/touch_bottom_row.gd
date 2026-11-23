@@ -4,8 +4,10 @@ extends RefCounted
 ## The phone bottom row (#1194). Where `TouchTopRow.applies`, the action grid is one row of up to
 ## four circles on the bottom margin, right of the D-pad, and today's grid rows are pages of it a
 ## swipe or a pager target moves between. This holds the row's geometry (one scale for pad, D-pad
-## and circles), the pager targets' rects, the typed hit test the controls' touch path asks, and
-## the pagers' drawing, for the action row and for the downed keep row.
+## and circles), the pager target's rect, the typed hit test the controls' touch path asks, and
+## the pager's drawing. A downed body's keep choices are pages of this one row, with no keep pager
+## target of their own, and their status, price and result are one line in the status band
+## (`band_block`, `draw_band`, #1197).
 ##
 ## Static and value-taking, like `TouchTopRow` and `TouchKeepLayout`, so the geometry is testable
 ## without a node and `touch_controls.gd` stays under its line ceiling. Constants alias other
@@ -115,22 +117,11 @@ static func pager_disc(viewport: Vector2, insets: Vector4, bottom_margin: float)
 	return {"center": rect.get_center(), "radius": rect.size.length() * 0.5}
 
 
-## Where a touch belongs to the keep row: from its first circle's left edge to its pager target's
-## right edge, circle height. `insets` carry the bottom margin in `w`, as `TouchKeepLayout` reads.
-static func keep_row_rect(size: Vector2, insets: Vector4) -> Rect2:
-	var left := TouchKeepLayout.center(0, size, insets).x - TouchKeepLayout.RADIUS_PX
-	var pager := TouchKeepLayout.pager_rect(size, insets)
-	return Rect2(
-		Vector2(left, pager.position.y),
-		Vector2(pager.end.x - left, 2.0 * TouchKeepLayout.RADIUS_PX)
-	)
-
-
-## The typed hit of a touch at `at` in row mode, or `{}` when it is none of a row's: the action
-## pager target; a social circle, a payer circle or an action circle (`social`, `payer` and
-## `button` are what the controls' own tests found at `at`); then the swipe region when the row can
-## page. Then the keep circle, the keep pager target and the keep swipe region while the keep row
-## pages. A press in a swipe region on no circle is `KIND_NONE`, never an aim pointer.
+## The typed hit of a touch at `at` in row mode, or `{}` when it is none of the row's: the pager
+## target; a social circle, a payer circle (`social` and `payer` are what the controls' own tests
+## found at `at`), a keep circle on a keep page, or an action circle (`button`); then the swipe
+## region when the row can page. A press in the swipe region on no circle is `KIND_NONE`, never
+## an aim pointer.
 static func hit_at(
 	controls: TouchControls, at: Vector2, social: String, payer: Dictionary, button: String
 ) -> Dictionary:
@@ -146,60 +137,69 @@ static func hit_at(
 		return TouchPager.make_hit(TouchPager.KIND_SOCIAL, social, row)
 	if not payer.is_empty():
 		return TouchPager.make_hit(TouchPager.KIND_PAYER, payer, row)
+	var keep := TouchKeepLayout.entry_at(
+		at, controls.downed_keep_actions(), size, TouchKeepLayout.with_bottom_margin(insets, bottom)
+	)
+	if not keep.is_empty():
+		return TouchPager.make_hit(TouchPager.KIND_KEEP, keep, row)
 	if not button.is_empty():
 		return TouchPager.make_hit(TouchPager.KIND_ACTION, button, row)
 	if controls.row_pager.count() > 1 and row_rect(size, insets, bottom).has_point(at):
-		return TouchPager.make_hit(TouchPager.KIND_NONE, null, row)
-	return _keep_hit(controls, at)
-
-
-## The keep row's hit, `{}` while it does not page.
-static func _keep_hit(controls: TouchControls, at: Vector2) -> Dictionary:
-	var entries := controls.downed_keep_actions()
-	if entries.is_empty() or controls.keep_pager.count() <= 1:
-		return {}
-	var size := controls.size
-	var insets := TouchKeepLayout.with_bottom_margin(
-		controls.safe_insets(), controls.safe_bottom_margin()
-	)
-	var row := TouchPager.ROW_KEEP
-	if TouchKeepLayout.pager_rect(size, insets).has_point(at):
-		return TouchPager.make_hit(TouchPager.KIND_PAGER, null, row)
-	var entry := TouchKeepLayout.entry_at(at, entries, size, insets)
-	if not entry.is_empty():
-		return TouchPager.make_hit(TouchPager.KIND_KEEP, entry, row)
-	if keep_row_rect(size, insets).has_point(at):
 		return TouchPager.make_hit(TouchPager.KIND_NONE, null, row)
 	return {}
 
 
 ## The keep row's entries for one frame. Outside row mode: as many as `TouchKeepLayout` has room
-## for. In row mode: every entry, paged into `pager` by the capacity that fits that many, and the
-## current page's slice.
-static func keep_entries(
-	pager: TouchPager, row: DownedKeepRow, size: Vector2, insets: Vector4
-) -> Array[Dictionary]:
+## for. In row mode: the current page's slice when the one bottom row is on a keep page (#1197),
+## synced through `visible_button_actions` so every reader sees the same page.
+static func keep_entries(controls: TouchControls, row: DownedKeepRow) -> Array[Dictionary]:
+	var size := controls.size
+	var insets := controls.safe_insets()
 	if not TouchTopRow.applies(size, insets):
-		return row.entries(TouchKeepLayout.capacity(size, insets))
-	var all := row.entries()
-	var per_page := TouchKeepLayout.capacity(size, insets, all.size())
-	pager.sync(TouchPager.chunks(TouchPager.KIND_KEEP, all.size(), per_page), "keep")
-	var out: Array[Dictionary] = []
-	var page := pager.current()
-	if page.is_empty():
-		return out
-	var first: int = page["first"]
-	for index: int in range(first, first + int(page["count"])):
-		out.append(all[index])
-	return out
+		var keep_insets := TouchKeepLayout.with_bottom_margin(insets, controls.safe_bottom_margin())
+		return row.entries(TouchKeepLayout.capacity(size, keep_insets))
+	controls.visible_button_actions()
+	return controls.row_pager.entries_shown(TouchPager.KIND_KEEP, row.entries())
 
 
-## Inert stub for #1197.
+## The downed body's status-band line in row mode, `{text, rect}`, or `{}` off a phone or when
+## there is nothing to say: `TouchKeepLayout.band_line` fitted by the #1190/#1192 ladder
+## (`TouchLayout.status_avail`, `status_text`, `status_rect`, then `status_text` against the
+## rect), clipped with an ellipsis and never wrapped.
 static func band_block(
 	controls: TouchControls, font: Font, row: DownedKeepRow, result: String
 ) -> Dictionary:
-	assert(controls != null or font != null or row != null or result.is_empty())
-	return {}
+	if not TouchTopRow.applies(controls.size, controls.safe_insets()):
+		return {}
+	controls.visible_button_actions()
+	var keep_page := String(controls.row_pager.current().get("kind", "")) == TouchPager.KIND_KEEP
+	var text := TouchKeepLayout.band_line(row, result, keep_page)
+	if text.is_empty():
+		return {}
+	var measure := func(line: String) -> float:
+		return (
+			font
+			. get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, TouchControls.LABEL_FONT_SIZE)
+			. x
+		)
+	text = TouchLayout.status_text(text, TouchLayout.status_avail(controls), measure)
+	var rect := TouchLayout.status_rect(controls, float(measure.call(text)))
+	text = TouchLayout.status_text(text, rect.size.x - TouchLayout.STATUS_PAD_PX * 2.0, measure)
+	return {"text": text, "rect": rect}
+
+
+## Draws `band_block` as the turn status line is drawn: the ground overlay, the ring, and the
+## label through `draw_label`.
+static func draw_band(
+	controls: TouchControls, font: Font, row: DownedKeepRow, result: String, draw_label: Callable
+) -> void:
+	var block := band_block(controls, font, row, result)
+	if block.is_empty():
+		return
+	var rect: Rect2 = block["rect"]
+	controls.draw_rect(rect, UITokens.GROUND_OVERLAY, true)
+	controls.draw_rect(rect, TouchControls.BUTTON_RING_COLOR, false, 2.0)
+	draw_label.call(font, rect.position + rect.size * 0.5, String(block["text"]))
 
 
 ## True when `at` is on a pager target the controls draw, so the tap node leaves it alone.
@@ -208,16 +208,6 @@ static func claims(controls: TouchControls, at: Vector2) -> bool:
 		if (target["rect"] as Rect2).has_point(at):
 			return true
 	return false
-
-
-## True in row mode while the pool panel's open list is up: the keep row yields to it.
-static func list_open(controls: TouchControls) -> bool:
-	if controls.player == null or not is_instance_valid(controls.player):
-		return false
-	if not TouchTopRow.applies(controls.size, controls.safe_insets()):
-		return false
-	var panel := controls.player.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
-	return panel != null and panel.status_strip().list().is_open()
 
 
 ## A pager target: a box with a chevron over the `page + 1` of `count` numerals, or `Back` while
@@ -241,8 +231,8 @@ static func draw_pager(
 	draw_label.call(font, middle + Vector2(0.0, rect.size.y * 0.2), PAGE_LABEL % [page + 1, count])
 
 
-## The pager targets on show, `{rect, page, count, back}`: the action row's while it shows, then the
-## keep row's while that pages.
+## The pager targets on show, `{rect, page, count, back}`: the one row's, while it shows. A
+## downed body's keep pages are pages of that row, so there is no second target (#1197).
 static func pager_targets(controls: TouchControls) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var size := controls.size
@@ -257,17 +247,6 @@ static func pager_targets(controls: TouchControls) -> Array[Dictionary]:
 				"page": action.page(),
 				"count": action.count(),
 				"back": action.overlay()
-			}
-		)
-	var keep := controls.keep_pager
-	if not controls.downed_keep_actions().is_empty() and keep.count() > 1:
-		var keep_insets := TouchKeepLayout.with_bottom_margin(insets, controls.safe_bottom_margin())
-		out.append(
-			{
-				"rect": TouchKeepLayout.pager_rect(size, keep_insets),
-				"page": keep.page(),
-				"count": keep.count(),
-				"back": false
 			}
 		)
 	return out

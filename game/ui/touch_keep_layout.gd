@@ -13,6 +13,12 @@ extends RefCounted
 ## price lines under them and above the stick. The rules are `DownedKeepRow`'s;
 ## this only places and draws them (D-INPUT).
 ##
+## On a phone (`TouchTopRow.applies`) the keep circles are pages of the one bottom row instead
+## (#1197): `TouchPager.pages` puts them between the downed options and the payers, each page in
+## the action row's own slots (`TouchLayout.button_center`) at its circle size, and nothing is
+## drawn between the status band and the row. The status, price and last-result lines are one
+## line in the status band (`band_line`, drawn by `TouchBottomRow.draw_band`).
+##
 ## Insets are `Vector4(left, top, right, bottom)`. A left inset under `LEFT_PX`
 ## is absorbed by the band's own margin; a larger one pushes the band right. The
 ## top inset is not applied: the band's vertical budget against the stick has
@@ -20,7 +26,7 @@ extends RefCounted
 ## inset moves the grid left, so the band drops columns rather than ever coming
 ## within a hit margin of it. Guaranteed for `size >= 1152x648`, a bottom inset
 ## no larger than `TouchControls.GESTURE_GUARD_PX`, any top inset, and
-## `max(LEFT_PX, left) + right <= 450`.
+## `max(LEFT_PX, left) + right <= 450`. In row mode `insets.w` is the bottom margin.
 ##
 ## `TouchControls`' constants are read by class name inside function bodies,
 ## never preloaded or folded into a const here, so the two classes never form a
@@ -34,12 +40,6 @@ const ROWS := 2
 ## The circles at full width: 11 skills and the buy, or 12 skills. Paging a
 ## longer ledger is a follow-up.
 const CAPACITY := COLUMNS * ROWS
-## On a phone (`TouchTopRow.applies`) the band is one row of these circles under the status band,
-## and pages (`TouchPager`) where the options outnumber the circles it holds (#1194). The pager
-## target at the row's right end is this wide, with this gap to the last circle.
-const ROW_MODE_ROWS := 1
-const PAGER_W_PX := UITokens.BUTTON_HEIGHT_TOUCH
-const PAGER_GAP_PX := float(UITokens.SPACE_1)
 const LEFT_PX := 56.0
 const TOP_PX := 8.0
 const BAND_BOTTOM_PX := TOP_PX + 2.0 * RADIUS_PX + STEP_PX * (ROWS - 1)
@@ -71,24 +71,15 @@ static func grid_left_x(size: Vector2, insets: Vector4) -> float:
 
 
 ## As many columns as keep the last one's centre a full hit margin left of the
-## grid's first column, whatever the vertical offset, from one to `COLUMNS`. On a phone it is the
-## one row's circles between `_first_x` and `_edge_x`, less the pager target when `paged`.
-static func columns(size: Vector2, insets: Vector4, paged := false) -> int:
-	if TouchTopRow.applies(size, insets):
-		var pager := PAGER_W_PX + PAGER_GAP_PX if paged else 0.0
-		var span := _edge_x(size, insets) - pager - RADIUS_PX - _first_x(size, insets)
-		return clampi(floori(span / STEP_PX) + 1, 1, CAPACITY)
+## grid's first column, whatever the vertical offset, from one to `COLUMNS`.
+static func columns(size: Vector2, insets: Vector4) -> int:
 	var clearance := TouchControls.BUTTON_RADIUS_PX + TouchControls.BUTTON_HIT_MARGIN_PX + RADIUS_PX
 	var span := grid_left_x(size, insets) - clearance - left_px(insets) - RADIUS_PX
 	return clampi(floori(span / STEP_PX) + 1, 1, COLUMNS)
 
 
-## The circles that fit. On a phone, `total` options fit one row when they are no more than it
-## holds, else a page holds what is left of the row after the pager target.
-static func capacity(size: Vector2, insets: Vector4, total := 0) -> int:
-	if TouchTopRow.applies(size, insets):
-		var whole := columns(size, insets)
-		return whole if total <= whole else columns(size, insets, true)
+## The circles that fit. In row mode the bottom row pages every entry, so this is not read there.
+static func capacity(size: Vector2, insets: Vector4) -> int:
 	return columns(size, insets) * ROWS
 
 
@@ -98,107 +89,51 @@ static func with_bottom_margin(insets: Vector4, bottom_margin: float) -> Vector4
 	return Vector4(insets.x, insets.y, insets.z, bottom_margin)
 
 
-## Item `index`'s centre; on a phone `index` is the page-local slot.
-static func center(index: int, size: Vector2, insets: Vector4) -> Vector2:
-	var count := columns(size, insets)
+## A keep circle's radius: the action row's circles' on a phone, `RADIUS_PX` elsewhere.
+static func circle_radius(size: Vector2, insets: Vector4) -> float:
 	if TouchTopRow.applies(size, insets):
-		return Vector2(
-			_first_x(size, insets) + float(index % count) * STEP_PX, _top(size, insets) + RADIUS_PX
-		)
+		return TouchControls.BUTTON_RADIUS_PX * TouchBottomRow.scale_for(size, insets, insets.w)
+	return RADIUS_PX
+
+
+## Item `index`'s centre; on a phone `index` is the page-local slot of the bottom row.
+static func center(index: int, size: Vector2, insets: Vector4) -> Vector2:
+	if TouchTopRow.applies(size, insets):
+		return TouchLayout.button_center(index, size, insets, insets.w)
+	var count := columns(size, insets)
 	return Vector2(
 		left_px(insets) + RADIUS_PX + float(index % count) * STEP_PX,
 		TOP_PX + RADIUS_PX + float(index / count) * STEP_PX
 	)
 
 
-## The keep row's pager target on a phone: at the row's right end, circle height. Empty elsewhere.
-static func pager_rect(size: Vector2, insets: Vector4) -> Rect2:
-	if not TouchTopRow.applies(size, insets):
-		return Rect2()
-	return Rect2(
-		Vector2(_edge_x(size, insets) - PAGER_W_PX, _top(size, insets)),
-		Vector2(PAGER_W_PX, 2.0 * RADIUS_PX)
-	)
-
-
 ## The y under the circles the text lines start below.
-static func band_bottom(size: Vector2, insets: Vector4) -> float:
-	if TouchTopRow.applies(size, insets):
-		return _top(size, insets) + ROW_MODE_ROWS * 2.0 * RADIUS_PX
+static func band_bottom(_size: Vector2, _insets: Vector4) -> float:
 	return BAND_BOTTOM_PX
 
 
-## The x the text lines start at: on a phone, right of the stick zone.
-static func text_left(size: Vector2, insets: Vector4) -> float:
-	if not TouchTopRow.applies(size, insets):
-		return left_px(insets)
-	var stick := TouchLayout.stick_center(size, insets, insets.w)
-	var reach := TouchControls.STICK_RADIUS_PX * TouchLayout.scale_for(size, insets, insets.w)
-	return maxf(
-		_first_x(size, insets) - RADIUS_PX, stick.x + reach + TouchControls.BUTTON_HIT_MARGIN_PX
-	)
+## The x the text lines start at.
+static func text_left(_size: Vector2, insets: Vector4) -> float:
+	return left_px(insets)
 
 
-## The circles' top: the band's top on a desktop, a hit margin under the status band on a phone.
-static func _top(size: Vector2, insets: Vector4) -> float:
-	if not TouchTopRow.applies(size, insets):
-		return TOP_PX
-	return TouchTopRow.band_rect(size, insets).end.y + TouchControls.BUTTON_HIT_MARGIN_PX
-
-
-## The first circle's centre x on a phone: right of the left margin and of the stick zone (every
-## D-pad button is inside it) at the circles' height.
-static func _first_x(size: Vector2, insets: Vector4) -> float:
-	var x := left_px(insets) + RADIUS_PX
-	if not TouchTopRow.applies(size, insets):
-		return x
-	var stick := TouchLayout.stick_center(size, insets, insets.w)
-	var scale := TouchLayout.scale_for(size, insets, insets.w)
-	var hit := TouchControls.BUTTON_HIT_MARGIN_PX
-	var clear := TouchControls.STICK_RADIUS_PX * scale + hit + RADIUS_PX
-	var dy := _top(size, insets) + RADIUS_PX - stick.y
-	if absf(dy) < clear:
-		x = maxf(x, stick.x + sqrt(clear * clear - dy * dy))
-	return x
-
-
-## True when the phone's keep band is clear of the action row's circle tops and its pager, so only
-## the screen edge limits it.
-static func _vertically_clear(size: Vector2, insets: Vector4) -> bool:
-	var bottom := _top(size, insets) + 2.0 * RADIUS_PX + TouchControls.BUTTON_HIT_MARGIN_PX
-	return bottom <= TouchBottomRow.circle_top_y(size, insets, insets.w)
-
-
-## The right limit of the phone's keep row: the screen edge when it is vertically clear of the
-## action row, else the action pager target's left edge less a hit margin.
-static func _edge_x(size: Vector2, insets: Vector4) -> float:
-	if _vertically_clear(size, insets):
-		return size.x - insets.z
-	var pager := TouchBottomRow.pager_rect(size, insets, insets.w)
-	return pager.position.x - TouchControls.BUTTON_HIT_MARGIN_PX
-
-
-## The entry whose circle contains `at`, or an empty dictionary. No hit margin:
-## the circles touch, so neighbours never share a hit zone.
+## The entry whose circle is nearest `at` and within reach of it, or an empty dictionary. Off a
+## phone the reach is the radius, no hit margin: the circles touch, so neighbours never share a
+## hit zone. On a phone it is the radius plus a hit margin, as for the action circles beside it.
 static func entry_at(
 	at: Vector2, entries: Array[Dictionary], size: Vector2, insets: Vector4
 ) -> Dictionary:
+	var reach := circle_radius(size, insets)
+	if TouchTopRow.applies(size, insets):
+		reach += TouchControls.BUTTON_HIT_MARGIN_PX
+	var best: Dictionary = {}
+	var best_distance := INF
 	for index: int in entries.size():
-		if at.distance_to(center(index, size, insets)) <= RADIUS_PX:
-			return entries[index]
-	return {}
-
-
-## Inert stub for #1197.
-static func circle_radius(size: Vector2, insets: Vector4) -> float:
-	assert(size.x >= 0.0 or insets.x >= 0.0)
-	return RADIUS_PX
-
-
-## Inert stub for #1197.
-static func band_line(row: DownedKeepRow, result: String, keep_page: bool) -> String:
-	assert(row != null or result.is_empty() or keep_page)
-	return ""
+		var distance := at.distance_to(center(index, size, insets))
+		if distance <= reach and distance < best_distance:
+			best = entries[index]
+			best_distance = distance
+	return best
 
 
 static func label(entry: Dictionary, row: DownedKeepRow) -> String:
@@ -221,18 +156,27 @@ static func price_line(row: DownedKeepRow) -> String:
 	return RunSlots.PRICE_LINE % row.price()
 
 
+## The phone's one status-band line while downed: the non-empty parts of the keep status, the
+## price and the last `result`, joined by `TurnStatus.SEP`. On a keep page (`keep_page`) it leads
+## with the keep status; elsewhere with the result.
+static func band_line(row: DownedKeepRow, result: String, keep_page: bool) -> String:
+	var keep_parts: Array[String] = [status_line(row), price_line(row)]
+	var parts: Array[String] = [result]
+	if keep_page:
+		keep_parts.append(result)
+		parts = keep_parts
+	else:
+		parts.append_array(keep_parts)
+	var shown := PackedStringArray()
+	for part: String in parts:
+		if not part.is_empty():
+			shown.append(part)
+	return TurnStatus.SEP.join(shown)
+
+
 ## How wide a text line may run: to x 520 at most, and never into the hit
-## region of the grid's first column, which a right inset moves left. On a phone it runs from
-## `text_left`, and a line whose bottom (`block_bottom`) plus a hit margin is below the action
-## row's tops also stops short of the action pager target.
-static func text_width(size: Vector2, insets: Vector4, block_bottom := 0.0) -> float:
-	if TouchTopRow.applies(size, insets):
-		var left := text_left(size, insets)
-		var right := minf(left + PRICE_WIDTH_PX, size.x - insets.z)
-		var hit := TouchControls.BUTTON_HIT_MARGIN_PX
-		if block_bottom + hit > TouchBottomRow.circle_top_y(size, insets, insets.w):
-			right = minf(right, TouchBottomRow.pager_rect(size, insets, insets.w).position.x - hit)
-		return maxf(0.0, right - left)
+## region of the grid's first column, which a right inset moves left.
+static func text_width(size: Vector2, insets: Vector4) -> float:
 	var grid_hit_edge := (
 		grid_left_x(size, insets)
 		- (TouchControls.BUTTON_RADIUS_PX + TouchControls.BUTTON_HIT_MARGIN_PX)
@@ -256,12 +200,12 @@ static func fit(font: Font, text: String, font_size: int, max_px: float) -> Stri
 ## The status line, then the price line while the buy is on offer, each one
 ## line under the band, placed from the font's own metrics. Each block is
 ## `{text, position (baseline-left), top, bottom, left, right}`. Empty while the
-## row is hidden.
+## row is hidden, and on a phone, where the lines are in the status band.
 static func text_blocks(
 	font: Font, row: DownedKeepRow, size: Vector2, insets: Vector4
 ) -> Array[Dictionary]:
 	var blocks: Array[Dictionary] = []
-	if not row.shown():
+	if not row.shown() or TouchTopRow.applies(size, insets):
 		return blocks
 	var left := text_left(size, insets)
 	var top := band_bottom(size, insets) + TEXT_GAP_PX
@@ -269,7 +213,7 @@ static func text_blocks(
 		if line.is_empty():
 			continue
 		var bottom := top + font.get_height(TEXT_FONT_SIZE)
-		var text := fit(font, line, TEXT_FONT_SIZE, text_width(size, insets, bottom))
+		var text := fit(font, line, TEXT_FONT_SIZE, text_width(size, insets))
 		(
 			blocks
 			. append(
@@ -289,7 +233,8 @@ static func text_blocks(
 
 ## Draws the circles, their labels through `draw_label` (the canvas's own label
 ## helper), and each text line with its own call. A shown row with no circles
-## still gets its status line, as the panel's label does.
+## still gets its status line, as the panel's label does. On a phone the circles are the bottom
+## row's current keep page and there are no text lines here.
 static func draw(
 	canvas: Control,
 	font: Font,
@@ -300,14 +245,15 @@ static func draw(
 ) -> void:
 	if not row.shown():
 		return
+	var radius := circle_radius(canvas.size, insets)
 	for index: int in entries.size():
 		var entry := entries[index]
 		var at := center(index, canvas.size, insets)
 		var color := (
 			TouchControls.BUTTON_ACTIVE_COLOR if row.is_on(entry) else TouchControls.BUTTON_COLOR
 		)
-		canvas.draw_circle(at, RADIUS_PX, color)
-		canvas.draw_arc(at, RADIUS_PX, 0.0, TAU, 32, TouchControls.BUTTON_RING_COLOR, 2.0)
+		canvas.draw_circle(at, radius, color)
+		canvas.draw_arc(at, radius, 0.0, TAU, 32, TouchControls.BUTTON_RING_COLOR, 2.0)
 		draw_label.call(font, at, label(entry, row))
 	for block: Dictionary in text_blocks(font, row, canvas.size, insets):
 		var at: Vector2 = block["position"]

@@ -31,7 +31,6 @@ const KIND_PAGER := "pager"
 const KIND_NONE := "none"
 
 const ROW_ACTION := "action"
-const ROW_KEEP := "keep"
 
 var _pages: Array[Dictionary] = []
 var _page := 0
