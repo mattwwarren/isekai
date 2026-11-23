@@ -211,23 +211,13 @@ func test_floor_pad_clears_the_band_and_the_guard_at_min_clear_height() -> void:
 	)
 
 
-func test_short_row_mode_is_rejected_before_the_floor_pad_can_overlap() -> void:
-	# The row predicate excludes the short height rather than lowering the 44 px target or allowing
-	# the pad into the band. The same contract applies with safe-area top and bottom insets.
-	for case: Array in [
-		[Vector2(600.0, 280.0), Vector4.ZERO],
-		[Vector2(600.0, 300.0), Vector4(0.0, 20.0, 0.0, 0.0)],
-		[Vector2(600.0, 300.0), Vector4(0.0, 0.0, 0.0, 100.0)],
-	]:
-		assert_bool(TouchTopRow.applies(case[0], case[1])).is_false()
-
-	(
-		assert_bool(
-			TouchTopRow.applies(
-				Vector2(600.0, ceilf(TouchBottomRow.MIN_CLEAR_HEIGHT_PX)), Vector4.ZERO
-			)
-		)
-		. is_true()
+func test_scale_holds_the_44_px_floor_below_min_clear_height() -> void:
+	# Below the derived height the floor is kept and the pad may meet the band: the accepted limit,
+	# recorded in the playtest report. The touch target never drops under 44 px.
+	var viewport := Vector2(600.0, 280.0)
+	assert_float(TouchBottomRow.MIN_CLEAR_HEIGHT_PX).is_greater(viewport.y)
+	assert_float(TouchBottomRow.scale_for(viewport, Vector4.ZERO, GUARD)).is_equal(
+		TouchTopRow.MIN_SCALE
 	)
 
 

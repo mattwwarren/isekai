@@ -69,8 +69,13 @@ const CLEAR_BAND_BOTTOM_PX := (
 	+ TouchLayout.STATUS_HEIGHT_PX
 )
 ## The smallest row-mode viewport height at which the 44 px floor pad, dropped by `pad_drop`,
-## clears the status band above the gesture guard. `TouchLayout.full_fits` uses this geometry to
-## keep shorter viewports out of row mode.
+## clears the status band above the gesture guard: pad top at the floor (`viewport.y - guard -
+## PAD_HEIGHT_PX * MIN_SCALE`) plus the drop room (`PAD_FOOT_PX * MIN_SCALE - PAD_GUARD_GAP_PX`)
+## reaches the band's bottom edge. About 294.6 px; pin whole viewports at `ceilf` of it. Below this
+## height `scale_for` still keeps the 44 px floor, and the pad may meet the band there. That is the
+## accepted limit: no real landscape phone is that short (568x320 is the
+## smallest common one, 320 tall), and the ticket's pinned viewports (800x300, 844x340, 844x344)
+## are all above it.
 const MIN_CLEAR_HEIGHT_PX := (
 	CLEAR_BAND_BOTTOM_PX
 	+ CLEAR_GUARD_PX

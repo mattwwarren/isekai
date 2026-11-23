@@ -112,8 +112,8 @@ func test_applies_table() -> void:
 		)
 
 
-## The old #1166 compact region (fit_x of at least 0.5) is inside the row layout whenever the
-## floor pad has enough vertical room; impossible short heights stay in the column layout.
+## The old #1166 compact region (fit_x of at least 0.5) is inside the row layout, so nothing that
+## compacted before is left at the column layout.
 func test_applies_covers_the_old_compact_region() -> void:
 	for height: float in [108.0, 288.0, 360.0, 390.0, 412.0, 430.0, 648.0]:
 		for insets: Vector4 in [Vector4.ZERO, Vector4(47.0, 0.0, 47.0, 0.0)]:
@@ -125,10 +125,7 @@ func test_applies_covers_the_old_compact_region() -> void:
 					width - insets.z - clear_x - TouchLayout.CLEAR_GAP_PX >= 0.5 * 908.0
 					and not TouchLayout.full_fits(viewport, insets)
 				)
-				if (
-					old_compact
-					and viewport.y >= TouchBottomRow.MIN_CLEAR_HEIGHT_PX + insets.y + insets.w
-				):
+				if old_compact:
 					(
 						assert_bool(TouchTopRow.applies(viewport, insets))
 						. override_failure_message(
