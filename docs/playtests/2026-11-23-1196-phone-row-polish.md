@@ -17,6 +17,11 @@ floor-scale fixes below.
   bottom now sits at baseline + 7.407 at this viewport only. Everywhere else
   `pad_drop` is 0.0 and the #1194 numbers are unchanged, pinned at 844x340 and
   844x344.
+- The supported phone-row height range starts at 295 px with the default 84 px
+  gesture guard and zero top inset. This is the minimum height at which the
+  full pad halo can clear both the status band and the guard; shorter row-mode
+  viewports are outside the supported range rather than receiving a partial
+  pad clearance.
 - The compact skill row hides the "Skills +N" caption when no measured room is
   left beside the chips and the Armed entry. At 844x390, 667x375 and 576x390 with
   12 skills the caption is hidden and every top-row control stays inside the row.
@@ -56,8 +61,7 @@ synthesised. The orchestrator renders these with the #1192/#1194 method
 ## Findings for the operator
 
 - At 800x300 the D-pad now sits 7.4 px below the action row's circle baseline
-  (it previously shared it). Below about 295 px of height at the 84 px guard the
-  room runs out and the pad still meets the band by the shortfall; no ticket
-  viewport is in that range.
+  (it previously shared it). The supported row-mode range is 295 px and above
+  at the default guard; no ticket viewport is below that floor.
 - The downed keep row's circle size and placement (72 px full size against the
   36 px radius in code) is a separate decision and is not changed here.
