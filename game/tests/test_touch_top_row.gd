@@ -535,7 +535,9 @@ func test_the_576_row_is_still_all_four_pools() -> void:
 		assert_float(midpoint.distance_to(disc["center"])).is_greater(float(disc["radius"]))
 	var row := StatusSupport.top_row_rect(_panel())
 	var chips := StatusSupport.skill_chip_rects(_panel())
-	assert_int(chips.size()).is_equal(3)
+	# The 256 px group holds the 64 px Armed entry and two 70 px drawn chips (#1196); a third
+	# would end past the row's edge. The skill stays reachable through the open list.
+	assert_int(chips.size()).is_equal(2)
 	for chip: Rect2 in chips:
 		assert_bool(row.encloses(chip)).is_true()
 	assert_float(_panel().skill_row()._stack.get_combined_minimum_size().y).is_equal(
