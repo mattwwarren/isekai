@@ -194,6 +194,14 @@ static func keep_entries(
 	return out
 
 
+## Inert stub for #1197.
+static func band_block(
+	controls: TouchControls, font: Font, row: DownedKeepRow, result: String
+) -> Dictionary:
+	assert(controls != null or font != null or row != null or result.is_empty())
+	return {}
+
+
 ## True when `at` is on a pager target the controls draw, so the tap node leaves it alone.
 static func claims(controls: TouchControls, at: Vector2) -> bool:
 	for target: Dictionary in pager_targets(controls):

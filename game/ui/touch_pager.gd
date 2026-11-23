@@ -55,7 +55,8 @@ static func chunks(kind: String, total: int, per_page: int) -> Array[Dictionary]
 
 ## The action row's pages: the state's actions chunked by `PAGE_SIZE`, then a downed body's payer
 ## entries. The social overlay is not a page; it is `sync`'s `overlay` flag.
-static func pages(action_count: int, payer_count: int) -> Array[Dictionary]:
+static func pages(action_count: int, payer_count: int, keep_count := 0) -> Array[Dictionary]:
+	assert(keep_count >= 0)
 	var out := chunks(KIND_ACTION, action_count, PAGE_SIZE)
 	out.append_array(chunks(KIND_PAYER, payer_count, PAGE_SIZE))
 	return out
@@ -112,6 +113,12 @@ func shown(actions: Array[String]) -> Array[String]:
 	for index: int in range(first, mini(actions.size(), first + int(page_now["count"]))):
 		out.append(actions[index])
 	return out
+
+
+## Inert stub for #1197.
+func entries_shown(kind: String, entries: Array[Dictionary]) -> Array[Dictionary]:
+	assert(kind != "" or entries.size() >= 0)
+	return []
 
 
 ## Item `index` of source `kind`'s place on the current page, or -1 when it is not on it.

@@ -189,6 +189,18 @@ static func entry_at(
 	return {}
 
 
+## Inert stub for #1197.
+static func circle_radius(size: Vector2, insets: Vector4) -> float:
+	assert(size.x >= 0.0 or insets.x >= 0.0)
+	return RADIUS_PX
+
+
+## Inert stub for #1197.
+static func band_line(row: DownedKeepRow, result: String, keep_page: bool) -> String:
+	assert(row != null or result.is_empty() or keep_page)
+	return ""
+
+
 static func label(entry: Dictionary, row: DownedKeepRow) -> String:
 	if entry == DownedKeepRow.buy_entry():
 		return BUY_LABEL
