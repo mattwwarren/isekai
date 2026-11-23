@@ -633,3 +633,65 @@ func test_the_pager_target_is_a_disc_for_the_cluster_in_row_mode_only() -> void:
 	var last: Dictionary = discs.back()
 	assert_vector(last["center"]).is_equal_approx(pager.get_center(), Vector2.ONE * 0.01)
 	assert_float(float(last["radius"])).is_equal_approx(pager.size.length() * 0.5, 0.01)
+
+
+# --- The pager target ---------------------------------------------------------------------------
+
+
+func test_the_pager_target_is_listed_claimed_and_wins_over_the_circle_beside_it() -> void:
+	await _rig(CASES[0][0])
+	var rect := _pager_rect()
+	var targets := TouchBottomRow.pager_targets(_controls)
+	assert_int(targets.size()).is_equal(1)
+	assert_bool(targets[0]["rect"] == rect).is_true()
+	assert_int(targets[0]["page"]).is_equal(0)
+	assert_int(targets[0]["count"]).is_equal(3)
+	assert_bool(targets[0]["back"]).is_false()
+	assert_bool(TouchStatusTap.claimed(_controls, rect.get_center())).is_true()
+	(
+		assert_bool(TouchBottomRow.claims(_controls, rect.get_center() + Vector2(0.0, 100.0)))
+		. is_false()
+	)
+	# The right edge of the target is inside the Strike circle's reach; the target still wins.
+	var edge := Vector2(rect.end.x - 1.0, rect.get_center().y)
+	var reach := TouchLayout.button_radius(_controls) + HIT
+	assert_float(edge.distance_to(_controls.button_center("strike"))).is_less(reach)
+	_tap(1, edge)
+	assert_int(_controls.row_pager.page()).is_equal(1)
+	assert_array(_pressed_actions()).is_empty()
+	_tick()
+	_tick()
+	assert_array(_pressed_actions()).is_empty()
+
+
+func test_the_pager_target_reads_back_while_the_social_overlay_is_up() -> void:
+	await _rig(CASES[0][0])
+	await _fight()
+	_controls._social_menu_open = true
+	_controls.visible_button_actions()
+	var targets := TouchBottomRow.pager_targets(_controls)
+	assert_int(targets.size()).is_equal(1)
+	assert_bool(targets[0]["back"]).is_true()
+
+
+func test_reset_inputs_returns_the_row_to_its_first_page() -> void:
+	await _rig(CASES[0][0])
+	_controls.row_pager.go(2)
+	assert_int(_controls.row_pager.page()).is_equal(2)
+	_controls.reset_inputs()
+	assert_int(_controls.row_pager.page()).is_equal(0)
+
+
+func test_the_open_list_has_no_beside_pad_when_the_row_leaves_under_a_unit() -> void:
+	# 600x280: s is the 44 px floor, the row's tops are at 280 - 84 - 65.2 = 130.8, so 22 px above
+	# them is 108.8 and the run from the band's bottom (86) is 22.8, under one 28 px list unit.
+	await _rig(Vector2(600.0, 280.0))
+	(
+		assert_float(TouchBottomRow.circle_top_y(Vector2(600.0, 280.0), Vector4.ZERO, GUARD))
+		. is_equal_approx(130.8, 0.05)
+	)
+	var slot := _slot()
+	assert_str(String(slot["kind"])).is_not_equal("beside_pad")
+	assert_str(String(slot["kind"])).is_not_equal("middle")
+	var span := TouchCluster.middle_span(_controls, UITokens.SPACE_3)
+	assert_float(span.y - span.x).is_less(224.0)

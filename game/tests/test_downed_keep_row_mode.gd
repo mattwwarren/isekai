@@ -456,6 +456,52 @@ func test_the_text_lines_clear_the_stick_and_the_pager_at_576x390() -> void:
 	await _assert_text_clear(Vector2(576.0, 390.0))
 
 
+func test_the_pager_targets_list_the_keep_pager_only_while_the_row_pages() -> void:
+	await _downed_rig(Vector2(844.0, 390.0))
+	_controls.downed_keep_actions()
+	var targets := TouchBottomRow.pager_targets(_controls)
+	assert_int(targets.size()).is_equal(2)
+	var keep_rect := TouchKeepLayout.pager_rect(_controls.size, _keep_insets())
+	assert_bool(targets[1]["rect"] == keep_rect).is_true()
+	assert_int(targets[1]["count"]).is_equal(2)
+	assert_int(targets[1]["page"]).is_equal(0)
+	assert_bool(TouchStatusTap.claimed(_controls, keep_rect.get_center())).is_true()
+	_panel().status_strip().activate(StatusStrip.TARGET_MORE)
+	await StatusSupport.settle(self)
+	StatusSupport.quiet(_player, _panel())
+	assert_int(TouchBottomRow.pager_targets(_controls).size()).is_equal(1)
+	assert_bool(TouchBottomRow.claims(_controls, keep_rect.get_center())).is_false()
+
+
+func test_an_unpaged_keep_row_lists_no_keep_pager() -> void:
+	await _downed_rig(Vector2(844.0, 390.0), true, 5)
+	_controls.downed_keep_actions()
+	assert_int(TouchBottomRow.pager_targets(_controls).size()).is_equal(1)
+
+
+func test_standing_up_returns_the_keep_row_to_its_first_page() -> void:
+	await _downed_rig(Vector2(844.0, 390.0))
+	_controls.downed_keep_actions()
+	_controls.keep_pager.go(1)
+	assert_int(_controls.keep_pager.page()).is_equal(1)
+	_player.is_downed = false
+	_controls._process(0.0)
+	assert_int(_controls.keep_pager.page()).is_equal(0)
+
+
+func test_the_draw_yields_the_keep_row_while_the_list_is_open() -> void:
+	# `_draw` cannot be driven off the render thread, so this pins its guard in the source.
+	var source := FileAccess.get_file_as_string("res://ui/touch_controls.gd")
+	var start := source.find("func _draw() -> void:")
+	assert_int(start).is_greater_equal(0)
+	var body := source.substr(start, source.find("\nfunc ", start + 1) - start)
+	var guard := body.find("if not TouchBottomRow.list_open(self):")
+	assert_int(guard).is_greater_equal(0)
+	assert_int(body.find("TouchKeepLayout.draw(", guard)).is_greater(guard)
+	assert_int(body.find("TouchDownedResult.draw(", guard)).is_greater(guard)
+	assert_int(body.find("TouchBottomRow.draw_pagers(")).is_greater(guard)
+
+
 # --- Non-row mode, node for node --------------------
 
 

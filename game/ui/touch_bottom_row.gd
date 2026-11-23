@@ -196,19 +196,10 @@ static func keep_entries(
 
 ## True when `at` is on a pager target the controls draw, so the tap node leaves it alone.
 static func claims(controls: TouchControls, at: Vector2) -> bool:
-	var size := controls.size
-	var insets := controls.safe_insets()
-	if not TouchTopRow.applies(size, insets):
-		return false
-	var bottom := controls.safe_bottom_margin()
-	if controls.row_pager.visible() and pager_rect(size, insets, bottom).has_point(at):
-		return true
-	var keep_insets := TouchKeepLayout.with_bottom_margin(insets, bottom)
-	return (
-		not controls.downed_keep_actions().is_empty()
-		and controls.keep_pager.count() > 1
-		and TouchKeepLayout.pager_rect(size, keep_insets).has_point(at)
-	)
+	for target: Dictionary in pager_targets(controls):
+		if (target["rect"] as Rect2).has_point(at):
+			return true
+	return false
 
 
 ## True in row mode while the pool panel's open list is up: the keep row yields to it.
@@ -242,21 +233,41 @@ static func draw_pager(
 	draw_label.call(font, middle + Vector2(0.0, rect.size.y * 0.2), PAGE_LABEL % [page + 1, count])
 
 
-## Draws the action row's pager target while it shows, and the keep row's while that pages.
-static func draw_pagers(controls: TouchControls, font: Font, draw_label: Callable) -> void:
+## The pager targets on show, `{rect, page, count, back}`: the action row's while it shows, then the
+## keep row's while that pages.
+static func pager_targets(controls: TouchControls) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	var size := controls.size
 	var insets := controls.safe_insets()
 	if not TouchTopRow.applies(size, insets):
-		return
-	var bottom := controls.safe_bottom_margin()
+		return out
 	var action := controls.row_pager
 	if action.visible():
-		var rect := pager_rect(size, insets, bottom)
-		draw_pager(
-			controls, font, rect, action.page(), action.count(), action.overlay(), draw_label
+		out.append(
+			{
+				"rect": pager_rect(size, insets, controls.safe_bottom_margin()),
+				"page": action.page(),
+				"count": action.count(),
+				"back": action.overlay()
+			}
 		)
 	var keep := controls.keep_pager
 	if not controls.downed_keep_actions().is_empty() and keep.count() > 1:
-		var keep_insets := TouchKeepLayout.with_bottom_margin(insets, bottom)
-		var rect := TouchKeepLayout.pager_rect(size, keep_insets)
-		draw_pager(controls, font, rect, keep.page(), keep.count(), false, draw_label)
+		var keep_insets := TouchKeepLayout.with_bottom_margin(insets, controls.safe_bottom_margin())
+		out.append(
+			{
+				"rect": TouchKeepLayout.pager_rect(size, keep_insets),
+				"page": keep.page(),
+				"count": keep.count(),
+				"back": false
+			}
+		)
+	return out
+
+
+## Draws every pager target on show.
+static func draw_pagers(controls: TouchControls, font: Font, draw_label: Callable) -> void:
+	for target: Dictionary in pager_targets(controls):
+		var rect: Rect2 = target["rect"]
+		var count: int = target["count"]
+		draw_pager(controls, font, rect, target["page"], count, target["back"], draw_label)

@@ -205,6 +205,15 @@ func test_a_vertical_dominant_drag_is_dead_and_does_not_page() -> void:
 	assert_dict(pager.end(1)).is_empty()
 
 
+func test_a_drag_past_the_swipe_distance_that_is_more_vertical_than_horizontal_is_no_swipe(
+) -> void:
+	var pager := _pager()
+	pager.begin(1, START, _tap_hit())
+	pager.drag(1, START + Vector2(-30.0, 60.0))
+	assert_int(pager.page()).is_equal(0)
+	assert_dict(pager.end(1)).is_empty()
+
+
 func test_left_is_next_right_is_previous_clamped_and_one_page_per_gesture() -> void:
 	var pager := _pager()
 	pager.begin(1, START, _tap_hit())
