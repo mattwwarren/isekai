@@ -227,23 +227,7 @@ func safe_bottom_margin() -> float:
 static func safe_area_insets(
 	viewport_size: Vector2, window_size: Vector2i, safe_area: Rect2i, window_position: Vector2i
 ) -> Vector4:
-	if (
-		viewport_size.x <= 0.0
-		or viewport_size.y <= 0.0
-		or window_size.x <= 0
-		or window_size.y <= 0
-		or safe_area.size.x <= 0
-		or safe_area.size.y <= 0
-	):
-		return Vector4.ZERO
-	var scale := viewport_size / Vector2(window_size)
-	var local_position := Vector2(safe_area.position - window_position) * scale
-	var local_end := Vector2(safe_area.end - window_position) * scale
-	var left := clampf(local_position.x, 0.0, viewport_size.x)
-	var top := clampf(local_position.y, 0.0, viewport_size.y)
-	var right := clampf(viewport_size.x - local_end.x, 0.0, viewport_size.x)
-	var bottom := clampf(viewport_size.y - local_end.y, 0.0, viewport_size.y)
-	return Vector4(left, top, right, bottom)
+	return TouchSafeArea.insets(viewport_size, window_size, safe_area, window_position)
 
 
 func _display_safe_insets() -> Vector4:
