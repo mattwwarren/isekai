@@ -384,7 +384,7 @@ func test_entry_at_picks_the_nearest_circle_between_two() -> void:
 	var entries: Array[Dictionary] = [first, second]
 	var c0 := TouchKeepLayout.center(0, size, GUARDED)
 	var c1 := TouchKeepLayout.center(1, size, GUARDED)
-	assert_vector(c1 - c0).is_equal_approx(Vector2(136.0 * s, 0.0), Vector2.ONE * 0.01)
+	assert_vector(c1 - c0).is_equal_approx(Vector2(144.0 * s, 0.0), Vector2.ONE * 0.01)
 	var at := c0.lerp(c1, 0.6)
 	var reach := TouchKeepLayout.circle_radius(size, GUARDED) + TouchControls.BUTTON_HIT_MARGIN_PX
 	assert_float(at.distance_to(c0)).is_less_equal(reach)
