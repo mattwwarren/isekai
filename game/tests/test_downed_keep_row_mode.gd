@@ -390,6 +390,11 @@ func test_entry_at_picks_the_nearest_circle_between_two() -> void:
 	assert_float(at.distance_to(c0)).is_less_equal(reach)
 	assert_dict(TouchKeepLayout.entry_at(at, entries, size, GUARDED)).is_equal(second)
 	assert_dict(TouchKeepLayout.entry_at(c0, entries, size, GUARDED)).is_equal(first)
+	# Inside the hit margin, outside the drawn circle: still the circle's, as for an action circle.
+	var below := c0 + Vector2(0.0, 60.0 * s + TouchControls.BUTTON_HIT_MARGIN_PX * 0.5)
+	assert_dict(TouchKeepLayout.entry_at(below, entries, size, GUARDED)).is_equal(first)
+	var outside := c0 + Vector2(0.0, 60.0 * s + TouchControls.BUTTON_HIT_MARGIN_PX + 1.0)
+	assert_dict(TouchKeepLayout.entry_at(outside, entries, size, GUARDED)).is_empty()
 
 
 func _buy_row() -> DownedKeepRow:
