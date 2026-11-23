@@ -3,27 +3,21 @@ extends RefCounted
 
 ## Where the touch cluster goes on a touch screen (#1166, #1192). Where the full-size grid fits
 ## right of the pool column the layout is full size, node for node. Below that width the pools run
-## across the top as one row (`TouchTopRow`, #1192), and the cluster sits under the band at a scale
-## that fits the height left below it, never under `TouchTopRow.MIN_SCALE`.
+## across the top as one row (`TouchTopRow`, #1192), and the cluster is one row of action circles
+## on a baseline the D-pad shares (`TouchBottomRow`, #1194), at one scale, never under
+## `TouchTopRow.MIN_SCALE`.
 ##
 ## Static and value-taking, like `TouchKeepLayout`, so the geometry is testable without a node and
 ## `touch_controls.gd` stays under its line ceiling. The scale is a pure function of the viewport,
 ## the safe insets and the bottom margin, so a node, a static caller and a test all get the one
-## number. `TouchControls`, `PoolPanel` and `TouchCluster` are read by class name inside function
-## bodies, never folded into a const here, so the classes never form a load cycle.
+## number. `TouchControls`, `PoolPanel`, `TouchCluster` and `TouchBottomRow` are read by class name
+## inside function bodies, never folded into a const here, so the classes never form a load cycle.
 ##
 ## Insets are `Vector4(left, top, right, bottom)`.
 
 ## The gap kept between the pool panel's right edge and the pad's left edge, and between the pad
 ## and the grid. Used by the column layout only.
 const CLEAR_GAP_PX := float(UITokens.SPACE_4)
-## The grid's design height: its bottom margin and three rows of circles, so the third row stays
-## on screen.
-const GRID_ROWS := 3
-## The room kept between the viewport's middle and the nearest circle on either side.
-const CENTRE_CLEAR_PX := float(UITokens.SPACE_1)
-## The gap between the pad and the overflow row's first column.
-const OVERFLOW_GAP_PX := float(UITokens.SPACE_2)
 ## The status strip (#1184): its top inset below the safe area, its height, and its horizontal
 ## text padding.
 const STATUS_TOP_PX := 18.0
@@ -37,29 +31,14 @@ const STATUS_ELLIPSIS := "…"
 
 
 ## The cluster scale for a viewport: 1.0 wherever `TouchTopRow` does not apply (the full-size grid
-## fits right of the pool column, or the usable width is under the row floor), else the largest
-## scale at which the grid's full height fits between the row's band and the bottom margin and
-## both halves of the cluster stay out of the middle of the screen, kept at or above
-## `TouchTopRow.MIN_SCALE` (`bottom_margin` is the gesture guard or bottom inset). Every circle's
-## place is a function of this one number, so the sub-menu rows, the overflow row and the payer
-## row cannot disagree with the grid about where the middle is.
+## fits right of the pool column, or the usable width is under the row floor), else the bottom
+## row's one scale (`TouchBottomRow.scale_for`, #1194), kept at or above `TouchTopRow.MIN_SCALE`
+## (`bottom_margin` is the gesture guard or bottom inset). Every circle's place is a function of
+## this one number, so the pad, the D-pad, the action row and its pages cannot disagree about it.
 static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin := 0.0) -> float:
 	if viewport.x <= 0.0 or not TouchTopRow.applies(viewport, insets):
 		return 1.0
-	var fit_y := (
-		(viewport.y - bottom_margin - TouchTopRow.cluster_top(viewport, insets)) / _grid_height()
-	)
-	return clampf(minf(fit_y, _centre_fit(viewport, insets)), TouchTopRow.MIN_SCALE, 1.0)
-
-
-## The largest scale at which the action grid (right of the viewport's middle) and the overflow
-## row (left of it) both clear the middle by `CENTRE_CLEAR_PX`. Under `TouchTopRow.MIN_SCALE` the
-## 44 px floor wins over the middle, which only a safe inset wider than a notch can reach.
-static func _centre_fit(viewport: Vector2, insets: Vector4) -> float:
-	var half := viewport.x * 0.5 - CENTRE_CLEAR_PX
-	return minf(
-		(half - insets.z) / _grid_span(), (half - insets.x - OVERFLOW_GAP_PX) / _overflow_extent()
-	)
+	return TouchBottomRow.scale_for(viewport, insets, bottom_margin)
 
 
 ## True when the full-size grid fits right of the pool column: today's #1166 trigger, which the
@@ -101,8 +80,11 @@ static func clear_x_for(viewport: Vector2, insets: Vector4) -> float:
 
 
 ## The stick and D-pad centre: at the left safe inset and the bottom margin, at the cluster's scale
-## (1.0 full size, so wide viewports are where they always were).
+## (1.0 full size, so wide viewports are where they always were). In the top-row mode its bottom
+## button sits on the action row's baseline (`TouchBottomRow.stick_center`).
 static func stick_center(viewport: Vector2, insets: Vector4, bottom_margin: float) -> Vector2:
+	if TouchTopRow.applies(viewport, insets):
+		return TouchBottomRow.stick_center(viewport, insets, bottom_margin)
 	var scale := scale_for(viewport, insets, bottom_margin)
 	var edge := TouchControls.STICK_EDGE_MARGIN_PX + TouchControls.STICK_RADIUS_PX
 	return Vector2(insets.x + edge * scale, viewport.y - bottom_margin - edge * scale)
@@ -122,60 +104,33 @@ static func grid_column_x(
 	)
 
 
-## Button `index` of the grid, filled left to right then upward from the bottom row.
+## Button `index` of the grid, filled left to right then upward from the bottom row. In the
+## top-row mode the grid is one row and `index` is the page-local slot (0 to 3).
 static func button_center(
 	index: int, viewport: Vector2, insets: Vector4, bottom_margin: float
 ) -> Vector2:
-	return stacked_center(
-		index % TouchControls.BUTTON_COLUMNS,
-		index / TouchControls.BUTTON_COLUMNS,
-		viewport,
-		insets,
-		bottom_margin
-	)
-
-
-## Item `index` of a sub-menu laid out above `button_rows` rows of grid buttons: the social
-## actions and a downed body's payer row. Same arithmetic as `button_center`, `button_rows` up.
-static func above_grid_center(
-	index: int, button_rows: int, viewport: Vector2, insets: Vector4, bottom_margin: float
-) -> Vector2:
-	var row := button_rows + index / TouchControls.BUTTON_COLUMNS
-	if TouchTopRow.applies(viewport, insets) and row >= GRID_ROWS:
-		# The overflow slot counts from its own first entry, not from the first
-		# item of the list: a downed payer's fifth entry (index 4 with two button
-		# rows) is overflow entry 0.
-		var first_overflow := maxi(0, GRID_ROWS - button_rows) * TouchControls.BUTTON_COLUMNS
-		return _overflow_center(index - first_overflow, viewport, insets, bottom_margin)
+	var row := 0 if TouchTopRow.applies(viewport, insets) else index / TouchControls.BUTTON_COLUMNS
 	return stacked_center(
 		index % TouchControls.BUTTON_COLUMNS, row, viewport, insets, bottom_margin
 	)
 
 
-## A fourth grid row would cross the pool row at the minimum scale. Overflow entries instead use
-## the free strip between the movement pad and the action grid, in two columns, still below the
-## status band and above the gesture guard. Keep the lane's right edge explicit: it must not enter
-## the leftmost action-grid column, even when a taller row-mode viewport permits a larger scale.
-static func _overflow_center(
-	index: int, viewport: Vector2, insets: Vector4, bottom_margin: float
+## Item `index` of a sub-menu laid out above `button_rows` rows of grid buttons: the social
+## actions and a downed body's payer row. Same arithmetic as `button_center`, `button_rows` up. In
+## the top-row mode there is no room above the one row, so it is the row's own slot `index % 4`:
+## the sub-menu takes the row's place and the pager's page decides what shows (#1194).
+static func above_grid_center(
+	index: int, button_rows: int, viewport: Vector2, insets: Vector4, bottom_margin: float
 ) -> Vector2:
-	var scale := scale_for(viewport, insets, bottom_margin)
-	var radius := TouchControls.BUTTON_RADIUS_PX * scale
-	var pad := _pad_radius_for(viewport, insets, bottom_margin)
-	var stick := stick_center(viewport, insets, bottom_margin)
-	var desired_x := stick.x + pad + radius + OVERFLOW_GAP_PX
-	var grid_left := grid_column_x(viewport, insets, 0, bottom_margin)
-	# `x` is the first circle's centre, so the lane reaches one step plus one radius
-	# to the right, not a full two-radius circle width beyond that centre.
-	var lane_extent := _step() * scale + radius
-	var lane_right := grid_left - radius - OVERFLOW_GAP_PX
-	var x := minf(desired_x, lane_right - lane_extent)
-	var y := TouchTopRow.cluster_top(viewport, insets) + radius
-	return Vector2(x + float(index % 2) * _step() * scale, y + float(index / 2) * _step() * scale)
-
-
-static func _pad_radius_for(viewport: Vector2, insets: Vector4, bottom_margin: float) -> float:
-	return TouchCluster.PAD_DRAWN_RADIUS_PX * scale_for(viewport, insets, bottom_margin)
+	if TouchTopRow.applies(viewport, insets):
+		return button_center(index, viewport, insets, bottom_margin)
+	return stacked_center(
+		index % TouchControls.BUTTON_COLUMNS,
+		button_rows + index / TouchControls.BUTTON_COLUMNS,
+		viewport,
+		insets,
+		bottom_margin
+	)
 
 
 ## The circle at `column` of grid row `row` (row 0 is the bottom one).
@@ -199,18 +154,6 @@ static func _step() -> float:
 	return TouchControls.BUTTON_RADIUS_PX * 2.0 + TouchControls.BUTTON_GAP_PX
 
 
-## The overflow row's full-size width from the left safe inset: the stick's edge and radius, the
-## pad, the gap, then two columns of circles.
-static func _overflow_extent() -> float:
-	return (
-		TouchControls.STICK_EDGE_MARGIN_PX
-		+ TouchControls.STICK_RADIUS_PX
-		+ TouchCluster.PAD_DRAWN_RADIUS_PX
-		+ TouchControls.BUTTON_RADIUS_PX * 2.0
-		+ _step()
-	)
-
-
 ## The grid's full-size width plus its right margin: 612.
 static func _grid_span() -> float:
 	var columns := float(TouchControls.BUTTON_COLUMNS - 1)
@@ -218,15 +161,6 @@ static func _grid_span() -> float:
 		TouchControls.BUTTON_EDGE_MARGIN_PX
 		+ TouchControls.BUTTON_RADIUS_PX * 2.0
 		+ columns * _step()
-	)
-
-
-## The grid's full-size height: its bottom margin, then `GRID_ROWS` rows of circles.
-static func _grid_height() -> float:
-	return (
-		TouchControls.BUTTON_BOTTOM_MARGIN_PX
-		+ TouchControls.BUTTON_RADIUS_PX * 2.0
-		+ float(GRID_ROWS - 1) * _step()
 	)
 
 
