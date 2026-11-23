@@ -253,7 +253,7 @@ func set_compact(on: bool) -> void:
 	_header.alignment = BoxContainer.ALIGNMENT_END if on else BoxContainer.ALIGNMENT_BEGIN
 	_header.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
 	if not on:
-		_stack.size = Vector2.ZERO
+		_stack.size = _rect_size()
 	_reorder_for_form()
 	for cell: Dictionary in _cells:
 		(cell["name"] as Label).visible = not on

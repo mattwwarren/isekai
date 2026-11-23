@@ -32,8 +32,8 @@ const STATUS_ELLIPSIS := "…"
 
 ## The cluster scale for a viewport: 1.0 wherever `TouchTopRow` does not apply (the full-size grid
 ## fits right of the pool column, or the usable width is under the row floor), else the bottom
-## row's one scale (`TouchBottomRow.scale_for`, #1194), kept at or above `TouchTopRow.MIN_SCALE`
-## (`bottom_margin` is the gesture guard or bottom inset). Every circle's place is a function of
+## row's one scale (`TouchBottomRow.scale_for`, #1194), kept at the minimum when room allows
+## it (`bottom_margin` is the gesture guard or bottom inset). Every circle's place is a function of
 ## this one number, so the pad, the D-pad, the action row and its pages cannot disagree about it.
 static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin := 0.0) -> float:
 	if viewport.x <= 0.0 or not TouchTopRow.applies(viewport, insets):

@@ -61,7 +61,8 @@ const PAGE_LABEL := "%d/%d"
 
 ## The one scale for the pad, the D-pad and the circles: the largest at which the pad's top clears
 ## the band, the circles' tops clear a hostile one step right of the player, and the pad, the pager
-## target and the row fit across, never under `TouchTopRow.MIN_SCALE` and never over 1.
+## target and the row fit across, normally at or above `TouchTopRow.MIN_SCALE`; a too-short row uses
+## its vertical fit so the pad still clears the band and the gesture guard, and never goes over 1.
 static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin: float) -> float:
 	var fit_y := (
 		(viewport.y - bottom_margin - TouchTopRow.cluster_top(viewport, insets)) / PAD_HEIGHT_PX
@@ -71,7 +72,25 @@ static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin: float) 
 		(viewport.x - insets.x - insets.z - PAGER_W_PX - 2.0 * PAGER_GAP_PX)
 		/ (PAD_RIGHT_PX + ROW_SPAN_PX)
 	)
-	return clampf(minf(fit_y, minf(fit_row, fit_x)), TouchTopRow.MIN_SCALE, 1.0)
+	var fit := minf(fit_y, minf(fit_row, fit_x))
+	var floor := TouchTopRow.MIN_SCALE
+	if (
+		TouchTopRow.applies(viewport, insets)
+		and fit < floor
+		and not _floor_pad_clears_band(viewport, insets, bottom_margin, floor)
+	):
+		floor = maxf(fit, 0.0)
+	return clampf(fit, floor, 1.0)
+
+
+## The 44 px floor is retained when its pad can drop into the space above the gesture guard. If
+## that space is too short, use the vertical fit instead of accepting a pad that overlaps the band.
+static func _floor_pad_clears_band(
+	viewport: Vector2, insets: Vector4, bottom_margin: float, floor: float
+) -> bool:
+	var pad_top := viewport.y - bottom_margin - PAD_HEIGHT_PX * floor
+	var room := maxf(PAD_FOOT_PX * floor - PAD_GUARD_GAP_PX, 0.0)
+	return pad_top + room >= TouchTopRow.band_rect(viewport, insets).end.y
 
 
 ## How far the stick and pad drop below the baseline so the pad clears the status band (#1196).

@@ -175,6 +175,29 @@ func test_pad_drop_is_the_room_under_the_band_only_at_the_floor() -> void:
 	)
 
 
+func test_short_row_mode_scales_down_when_the_floor_cannot_clear_the_band() -> void:
+	var viewport := Vector2(600.0, 280.0)
+	var insets := Vector4.ZERO
+	var scale := TouchBottomRow.scale_for(viewport, insets, GUARD)
+	assert_float(scale).is_less(TouchTopRow.MIN_SCALE)
+	var stick := TouchBottomRow.stick_center(viewport, insets, GUARD)
+	var radius := TouchCluster.PAD_DRAWN_RADIUS_PX * scale
+	(
+		assert_bool(
+			StatusSupport.circle_misses_rect(stick, radius, TouchTopRow.band_rect(viewport, insets))
+		)
+		. is_true()
+	)
+	(
+		assert_bool(
+			StatusSupport.circle_misses_rect(
+				stick, radius, Rect2(0.0, viewport.y - GUARD, viewport.x, GUARD)
+			)
+		)
+		. is_true()
+	)
+
+
 func test_pad_clears_the_band_and_the_guard_at_800x300() -> void:
 	await _rig(Vector2(800.0, 300.0), true, 3)
 	var controls := _controls
@@ -347,5 +370,9 @@ func test_compact_caption_shown_when_it_fits() -> void:
 func test_column_form_keeps_its_caption() -> void:
 	await _rig(StatusSupport.WIDE, false, 6)
 	var row := _panel().skill_row()
+	row.set_compact(true)
 	row.set_compact(false)
+	await StatusSupport.settle(self)
 	assert_bool(row._caption.visible).is_true()
+	assert_float(row._stack.size.y).is_equal_approx(SkillRow.design_height(), 0.01)
+	assert_float(row._cells_box.size.y).is_greater(0.0)
