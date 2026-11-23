@@ -608,7 +608,7 @@ func _press_button(index: int, action: String) -> void:
 		_submit_turn_action(action)
 		return
 	if action in LOCAL_MENU_ACTIONS:
-		_toggle_local_menu(action)
+		TouchArmedEntry.toggle_local(player, action)
 		return
 	if action in TOGGLE_ACTIONS:
 		var on: bool = _toggle_states[action]
@@ -767,21 +767,6 @@ func _can_choose_turn_action() -> bool:
 		and arena.turn_controller.enabled
 		and arena.turn_controller.is_player_turn(player)
 	)
-
-
-func _toggle_local_menu(action: String) -> void:
-	if player == null or not is_instance_valid(player):
-		return
-	if action == "build_menu":
-		var build := player.screens.build_screen()
-		if build != null:
-			build.toggle()
-	elif action == "warp_menu":
-		var warp := player.screens.warp_menu()
-		if warp != null:
-			warp.toggle()
-	elif action == TouchArmedEntry.ACTION:
-		TouchArmedEntry.toggle(player)
 
 
 func reset_inputs() -> void:

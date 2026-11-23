@@ -17,3 +17,19 @@ static func toggle(player: PlayerActor) -> void:
 	var screen := player.screens.armed_screen()
 	if screen != null:
 		screen.toggle()
+
+
+## Toggles the screen a local-menu button names: the build or warp screen, or the Armed screen.
+static func toggle_local(player: PlayerActor, action: String) -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	if action == "build_menu":
+		var build := player.screens.build_screen()
+		if build != null:
+			build.toggle()
+	elif action == "warp_menu":
+		var warp := player.screens.warp_menu()
+		if warp != null:
+			warp.toggle()
+	elif action == ACTION:
+		toggle(player)
