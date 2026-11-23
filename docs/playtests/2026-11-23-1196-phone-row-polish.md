@@ -20,14 +20,40 @@ floor-scale fixes below.
 - The compact skill row hides the "Skills +N" caption when no measured room is
   left beside the chips and the Armed entry. At 844x390, 667x375 and 576x390 with
   12 skills the caption is hidden and every top-row control stays inside the row.
+- Capture review (R-CAP) found acceptance 3 still failing on screen: the chips and
+  the Armed entry drew past the row's right edge (576x390: fourth chip 24 px past,
+  Armed off screen; 844x390 and 800x300: a 2 px sliver of Armed at the screen edge).
+  Cause: `SkillRow._compact_slots` counted chips at the `SKILL_ROW_CHIP_WIDTH`
+  token (48 px), but a compact chip line draws 70 px (35 sigil, 4 gap, 31 cost
+  chip). Four chips plus the 64 px Armed entry take 344 px in a 300 px group.
+  Fix: slots count whole chips by their measured line width after the Armed
+  entry's measured width, so a short row shows fewer chips (3 in the 300 px group,
+  2 in the 256 px group at 576 wide). The caption gate uses the same widths. The
+  header end-aligns so the Armed entry sits at the row's right end, where its tap
+  zone is, and a tap on a chip hits the chip it lands on. Skills not shown as chips
+  stay reachable through the open list (tap the row, D-INPUT).
 
 ## What the suites pin
 
-- `game/tests/test_touch_phone_polish.gd`, 17 cases: label fit at four viewports,
+- `game/tests/test_touch_phone_polish.gd`, 22 cases: label fit at four viewports,
   social labels at the floor, desktop/non-row identity, pad drop unit value,
   pad clear at 800x300 with the baseline invariant, regression pins at 844x340
   and 844x344, keep first centre at 800x300 (193.54, 140.0), and the caption
-  hidden/shown/column cases.
+  hidden/shown/column cases, and (R-CAP fix) the acceptance-3 walk: downed, 12
+  skills, two held slots, every visible `Control` under `TopRow` (recursive, the
+  Armed entry and chips included) ends inside the row's right edge at 844x390,
+  667x375, 576x390 and 800x300, with the Armed entry ending at it, plus a tap on
+  each drawn chip hitting that chip.
+- Why the old walk passed: it did walk the Armed entry and the chips, but it read
+  rects without awaiting a frame after `refresh()` rebuilt the chip lines. At that
+  moment the chips box was 0 px wide and the Armed entry sat at the row's start, so
+  nothing was past the edge. It measured an unsettled width, not the drawn one, and
+  it never downed the body or visited 800x300. The new tests settle first.
+- `game/tests/test_touch_top_row.gd`: the 576x390 row holds two chips, not three.
+- Kill-check (R-CAP fix): with `skill_row.gd` reverted to its pre-fix state the
+  downed walk is red at all four viewports (Armed end 880 against 836 at 844x390),
+  the caption tests are red on the chip count, and the tap test is red. The file
+  was restored with `git checkout`.
 - `game/tests/test_downed_keep_row_mode.gd`: the 800x300 first-centre pin moves
   194.07 to 193.54. Capacities and pager positions are unchanged.
 - Kill-check: forcing `pad_drop` to 0.0 turns three tests red (6 assertions).
@@ -35,9 +61,9 @@ floor-scale fixes below.
 
 ## Gates run
 
-- Full game suite (`scripts/game-tests.sh`): 4809 cases, 0 failures.
-- `scripts/ci-local.sh`: exit 0, 4826 cases, 0 failures.
-- `scripts/loop-test.sh`: exit 0.
+- Full game suite (`scripts/game-tests.sh`) after the R-CAP fix: 4831 cases, 0 failures.
+- `scripts/ci-local.sh`: exit 0, 4826 cases, 0 failures (before the R-CAP fix; not re-run for it).
+- `scripts/loop-test.sh`: exit 0 (before the R-CAP fix; not re-run for it).
 - gdformat and both gdlint passes clean on the changed files.
 
 ## Owed: captures (not produced)
