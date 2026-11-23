@@ -390,9 +390,10 @@ static func list_slot(
 	return {"kind": &"none", "rect": Rect2()}
 
 
-## The open list in the top-row mode (#1192): the state slot's column, under the band, in the
-## tallest run no control's touch reach comes within `BUTTON_HIT_MARGIN_PX` of. `&"gap"`, or
-## `&"none"` when no run is a compact unit tall.
+## The open list in the top-row mode (#1192): `&"middle"` where the free span between the pad and
+## the action row is wide enough, else `&"beside_pad"` right of the pad and above the row (#1194),
+## else the state slot's column, under the band, in the tallest run no control's touch reach comes
+## within `BUTTON_HIT_MARGIN_PX` of: `&"gap"`, or `&"none"` when no run is a compact unit tall.
 static func _row_list_slot(
 	viewport_size: Vector2, inset: Vector4, bar: float, controls: TouchControls
 ) -> Dictionary:
@@ -408,7 +409,20 @@ static func _row_list_slot(
 	if span.y - span.x >= width:
 		var left := (span.x + span.y - width) / 2.0
 		return {"kind": &"middle", "rect": Rect2(left, top, width, bottom - top)}
-	# No free middle (a narrow phone): the list stays in the state column and scrolls in the run
+	# No free middle: right of the pad, above the action row's circle tops (#1194). The extra
+	# `SPACE_1` keeps every circle's centre strictly farther than its reach from the rect.
+	var row_top := TouchBottomRow.circle_top_y(
+		viewport_size, controls.safe_insets(), controls.safe_bottom_margin()
+	)
+	var beside_bottom := minf(
+		bottom, row_top - (TouchControls.BUTTON_HIT_MARGIN_PX + float(UITokens.SPACE_1))
+	)
+	if (
+		span.x + width <= viewport_size.x - inset.z
+		and beside_bottom - top >= UITokens.STATUS_COMPACT_UNIT_PX
+	):
+		return {"kind": &"beside_pad", "rect": Rect2(span.x, top, width, beside_bottom - top)}
+	# No room beside the pad (a narrow phone): the list stays in the state column and scrolls in the run
 	# the pad leaves right under the band. A run that starts lower is not a placement here.
 	var x := TouchTopRow.row_rect(viewport_size, inset).position.x
 	for gap: Vector2 in TouchCluster.free_gaps(
