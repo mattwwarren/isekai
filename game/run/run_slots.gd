@@ -24,8 +24,11 @@ const DEFAULT_HELD := 1
 ## The contract's own reading of `next_price`: meaningful only while `held` is
 ## below this. The price itself is tuning, owned by the oracle, not contract.
 const SOFT_MAX_HELD := 5
-## The build screen's copy, in the plain register (not the world's voice).
-const HELD_LINE := "Skills kept through a death: %d"
+## The build screen's copy, in the plain register (not the world's voice). A
+## capacity ("can keep"), not a past event: `held` is how many skills the body
+## may keep if it dies. One form per number, like `StatusReadout.states_text`.
+const HELD_LINE_ONE := "If you die, you can keep %d skill"
+const HELD_LINE_MANY := "If you die, you can keep %d skills"
 const PRICE_LINE := "One more costs %.0f proficiency, taken from the skills you do not keep"
 
 
@@ -81,6 +84,11 @@ static func price_shown(entry: Dictionary) -> bool:
 	)
 
 
+## The held-slot line for `held`: "skill" at one, "skills" otherwise.
+static func held_line(held: int) -> String:
+	return (HELD_LINE_ONE if held == 1 else HELD_LINE_MANY) % held
+
+
 ## The build screen's lines for one body: none before a `slots` object arrives,
 ## else the held count and, when `price_shown`, the next price.
 static func build_lines(by_actor: Dictionary, actor_id: String) -> Array[String]:
@@ -88,7 +96,7 @@ static func build_lines(by_actor: Dictionary, actor_id: String) -> Array[String]
 	if not has_entry(by_actor, actor_id):
 		return lines
 	var entry := _entry(by_actor, actor_id)
-	lines.append(HELD_LINE % int(entry.get(HELD_KEY, DEFAULT_HELD)))
+	lines.append(held_line(int(entry.get(HELD_KEY, DEFAULT_HELD))))
 	if price_shown(entry):
 		lines.append(PRICE_LINE % float(entry.get(NEXT_PRICE_KEY, 0.0)))
 	return lines
