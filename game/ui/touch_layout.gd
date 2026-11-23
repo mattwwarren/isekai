@@ -31,20 +31,39 @@ const STATUS_ELLIPSIS := "…"
 
 
 ## The cluster scale for a viewport: 1.0 wherever `TouchTopRow` does not apply (the full-size grid
-## fits right of the pool column, or the usable width is under the row floor), else the bottom
-## row's one scale (`TouchBottomRow.scale_for`, #1194), kept at or above `TouchTopRow.MIN_SCALE`
-## (`bottom_margin` is the gesture guard or bottom inset). Every circle's place is a function of
-## this one number, so the pad, the D-pad, the action row and its pages cannot disagree about it.
+## fits right of the pool column, the usable width is under the row floor, or the floor pad cannot
+## clear the band and guard), else the bottom row's one scale (`TouchBottomRow.scale_for`, #1194),
+## kept at or above `TouchTopRow.MIN_SCALE` (`bottom_margin` is the gesture guard or bottom inset).
+## Every circle's place is a function of this one number, so the pad, the D-pad, the action row and
+## its pages cannot disagree about it.
 static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin := 0.0) -> float:
 	if viewport.x <= 0.0 or not TouchTopRow.applies(viewport, insets):
 		return 1.0
 	return TouchBottomRow.scale_for(viewport, insets, bottom_margin)
 
 
-## True when the full-size grid fits right of the pool column: today's #1166 trigger, which the
-## row layout applies to every viewport where it does not hold.
+## True when the full-size grid fits right of the pool column, or when the row cannot fit its floor
+## pad between the status band and the gesture guard. The latter keeps `TouchTopRow.applies` from
+## entering a physically impossible short-height row mode.
 static func full_fits(viewport: Vector2, insets: Vector4) -> bool:
+	if not _row_floor_fits(viewport, insets):
+		return true
 	return viewport.x - insets.z - _grid_span() >= clear_x_for(viewport, insets)
+
+
+## The row mode keeps its 44 px touch target only where the floor pad can clear both vertical
+## boundaries. Safe-area top and bottom insets are part of the available height.
+static func _row_floor_fits(viewport: Vector2, insets: Vector4) -> bool:
+	var bottom_margin := maxf(insets.w, TouchControls.GESTURE_GUARD_PX)
+	var scale := TouchTopRow.MIN_SCALE
+	var room := maxf(TouchBottomRow.PAD_FOOT_PX * scale - TouchBottomRow.PAD_GUARD_GAP_PX, 0.0)
+	var required_height := (
+		TouchTopRow.band_rect(viewport, insets).end.y
+		+ bottom_margin
+		+ TouchBottomRow.PAD_HEIGHT_PX * scale
+		- room
+	)
+	return viewport.y >= required_height
 
 
 ## The scale for `controls`' live size and insets, so a test that sets either sees it at once.

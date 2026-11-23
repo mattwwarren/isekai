@@ -86,9 +86,7 @@ synthesised. The orchestrator renders these with the #1192/#1194 method
   at the ticketed floor and regression-pin viewports.
 - The downed keep row's circle size and placement (72 px full size against the
   36 px radius in code) is a separate decision and is not changed here.
-- Supported row-mode height floor: `TouchBottomRow.MIN_CLEAR_HEIGHT_PX`, about
-  294.6 px (whole-pixel viewports from 295 up). Row-mode viewports shorter than
-  it keep the 44 px touch target, and the pad may meet the status band there.
-  This is an explicit, tested limit, not an accident. No real landscape phone
-  is that short (568x320 is the smallest common one, 320 tall), and the
-  ticket's pinned viewports (800x300, 844x340, 844x344) all sit above it.
+- Row mode now excludes heights below `TouchBottomRow.MIN_CLEAR_HEIGHT_PX`,
+  about 294.6 px at zero insets and the 84 px gesture guard. This preserves the
+  44 px floor while guaranteeing the pad clears both the status band and guard;
+  safe-area top and bottom insets are included in the predicate.
