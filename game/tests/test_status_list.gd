@@ -681,18 +681,19 @@ func _pad_top() -> float:
 
 
 func test_at_844x390_headless_the_list_takes_the_column_and_every_line_fits() -> void:
-	# #1192: the top row takes the top, so at 844x390 the list takes the tallest run under the band
-	# in the state slot's column. The guardless pad's chord (y 160.1, less the 18 px hit margin)
-	# bounds it from below, so the run is the band's bottom (86) to 142.1.
+	# #1194: guardless, the one scale is (844 - 60) / 960 = 49 / 60 and the pager target's disc
+	# leaves no free middle, so the list opens right of the pad (x 348s + 12 = 296.2, 224 wide),
+	# from the band's bottom (86) to a hit margin and a gap above the row's tops (390 - 160s less
+	# 22 = 237.3).
 	for fight: bool in [false, true]:
 		await _placed(PHONE, false, fight)
 		var rect := _list().list_rect()
 		var label := "rig A fight=%s" % fight
-		assert_str(String(_slot_kind())).override_failure_message(label).is_equal("gap")
-		assert_float(rect.position.x).override_failure_message(label).is_equal_approx(8.0, 1.0)
-		assert_float(rect.end.x).is_equal_approx(232.0, 1.0)
+		assert_str(String(_slot_kind())).override_failure_message(label).is_equal("beside_pad")
+		assert_float(rect.position.x).override_failure_message(label).is_equal_approx(296.2, 1.0)
+		assert_float(rect.end.x).is_equal_approx(520.2, 1.0)
 		assert_float(rect.position.y).override_failure_message(label).is_equal_approx(86.0, 1.0)
-		assert_float(rect.end.y).override_failure_message(label).is_equal_approx(142.07, 1.0)
+		assert_float(rect.end.y).override_failure_message(label).is_equal_approx(237.33, 1.0)
 		assert_float(_list().scroll_max()).override_failure_message(label).is_greater(0.0)
 		_assert_clear_and_reachable(PHONE, label)
 		_strip().activate(StatusStrip.TARGET_MORE)
@@ -702,7 +703,7 @@ func test_at_844x390_headless_the_list_takes_the_column_and_every_line_fits() ->
 
 
 func test_at_844x390_on_a_phone_the_list_takes_the_column_and_every_line_fits() -> void:
-	# The guard rig (s = 212 / 448): the free span between the pad and the action grid is wide
+	# The guard rig (s = 83 / 160): the free span between the pad and the action grid is wide
 	# enough, so the list opens under the band (y 86) and ends at the gesture guard (390 - 84).
 	await _placed(PHONE, true)
 	var list := _list()
@@ -803,12 +804,18 @@ func test_the_placement_ladder() -> void:
 	# A bar at y 340 leaves the gap (from y 332) 8 px, under one list line: no placement.
 	var none := PoolPanel.list_slot(StatusSupport.NARROW, block, Vector4.ZERO, 340.0, _controls)
 	assert_str(String(none["kind"])).is_equal("none")
-	# The top row at 640x360: the run under the band, and none once a bar leaves under one line.
+	# The top row at 640x360 (#1194): no free middle, so the list sits beside the pad (x 348s + 12
+	# with s = 580 / 960 = 0.604167, 224 wide, down to 22 px above the row's tops at 360 - 160s),
+	# and none once a bar leaves under one line.
 	_controls.size = SMALL
 	_quiet()
-	var row_gap := PoolPanel.list_slot(SMALL, block, Vector4.ZERO, INF, _controls)
-	assert_str(String(row_gap["kind"])).is_equal("gap")
-	assert_float((row_gap["rect"] as Rect2).position.y).is_equal_approx(86.0, 0.5)
+	var row_side := PoolPanel.list_slot(SMALL, block, Vector4.ZERO, INF, _controls)
+	assert_str(String(row_side["kind"])).is_equal("beside_pad")
+	var side_rect: Rect2 = row_side["rect"]
+	assert_float(side_rect.position.x).is_equal_approx(348.0 * 0.604167 + 12.0, 0.5)
+	assert_float(side_rect.position.y).is_equal_approx(86.0, 0.5)
+	assert_float(side_rect.size.x).is_equal_approx(224.0, 0.5)
+	assert_float(side_rect.end.y).is_equal_approx(360.0 - 160.0 * 0.604167 - 22.0, 0.5)
 	var row_none := PoolPanel.list_slot(SMALL, block, Vector4.ZERO, 100.0, _controls)
 	assert_str(String(row_none["kind"])).is_equal("none")
 	_controls.size = StatusSupport.NARROW

@@ -68,8 +68,13 @@ static func claimed(controls: TouchControls, at: Vector2) -> bool:
 	for action: String in controls.visible_button_actions():
 		if at.distance_to(controls.button_center(action)) <= button_reach:
 			return true
+	if TouchBottomRow.claims(controls, at):
+		return true
 	var keep := TouchKeepLayout.entry_at(
-		at, controls.downed_keep_actions(), controls.size, controls.safe_insets()
+		at,
+		controls.downed_keep_actions(),
+		controls.size,
+		TouchKeepLayout.with_bottom_margin(controls.safe_insets(), controls.safe_bottom_margin())
 	)
 	return not keep.is_empty()
 
