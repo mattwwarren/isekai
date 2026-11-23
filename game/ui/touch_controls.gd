@@ -421,39 +421,11 @@ func _input(event: InputEvent) -> void:
 ## only the controls that already own the decision, then consume the backdrop so
 ## a tap cannot leak through a pause screen into movement or combat.
 func _handle_modal_touch(surface: Control, at: Vector2) -> bool:
-	# A tap anywhere closes the account screen, as any press does (RFC 0010 B2).
-	if surface is AccountScreen:
-		return (surface as AccountScreen).choose(AccountScreen.DISMISS)
-	var target := _touch_target(surface, at)
-	if target is Button:
-		var button := target as Button
-		if button.disabled:
-			return false
-		button.emit_signal("pressed")
-		return true
-	if target is LineEdit:
-		(target as LineEdit).grab_focus()
-		return true
-	return false
+	return TouchModalTap.handle(surface, at)
 
 
 func _touch_target(node: Node, at: Vector2) -> Control:
-	var children := node.get_children()
-	children.reverse()
-	for child: Node in children:
-		if not child is Control:
-			continue
-		var control := child as Control
-		if not control.visible or control.mouse_filter == Control.MOUSE_FILTER_IGNORE:
-			continue
-		if not control.get_global_rect().has_point(at):
-			continue
-		var nested := _touch_target(control, at)
-		if nested != null:
-			return nested
-		if control is Button or control is LineEdit:
-			return control
-	return null
+	return TouchModalTap.target(node, at)
 
 
 func _begin_touch(index: int, at: Vector2) -> void:
