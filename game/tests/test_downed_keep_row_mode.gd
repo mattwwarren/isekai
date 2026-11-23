@@ -1,38 +1,24 @@
 extends GdUnitTestSuite
 
-# #1194: a downed body's keep row on a phone (`TouchTopRow.applies`). In row mode the keep band is
-# one
-# row of 36 px circles under the status band, clear of the pool row, the stick zone and the action
-# row, and it pages (a swipe on the row, or a tap on a pager target at its right end) when it holds
-# fewer circles than there are options. The literals are the plan's arithmetic written as numbers:
-# stick zone clear = 144 s + 18 + 36, first centre = the larger of 92 and where that zone ends at
-# the
-# circles' height, edge = the screen edge when the row is vertically clear of the action row's tops
-# (keep bottom + 18 at or above them) else the action pager's left less 18.
-# Non-row output is pinned node for node, with and without a bottom margin. No test hits a model.
+# #1197: a downed body's keep choices on a phone (`TouchTopRow.applies`) are pages of the one
+# bottom row. The row's pages run: the downed options, then the keep group, then the payers, four
+# to a page in the action row's own slots and at its circle size, behind the one pager target
+# (`› p/N`). Nothing draws between the status band and the row: the keep status, the price and
+# the last result are one clipped line in the band. The literals are the plan's arithmetic
+# written as numbers: with the 84 px guard the row's centre y is `vy - 84 - 100 s` and its radius
+# `60 s`; 12 skills on two held slots (buy hidden) is 2 + 3 + 4 = 9 pages, and the payers are 14
+# (12 skills, the ceiling and the scar). Non-row output is pinned node for node, with and without
+# a bottom margin. No test hits a model.
 
 const GUARD := 84.0
 const GUARDED := Vector4(0.0, 0.0, 0.0, GUARD)
-const FONT_SIZE := TouchKeepLayout.TEXT_FONT_SIZE
-## Viewport, scale, unpaged and paged capacity (guard on), first centre x, keep pager's left x.
-const CASES := [
-	[Vector2(844.0, 390.0), 0.51875, 9, 8, 208.553, 800.0],
-	[Vector2(667.0, 375.0), 0.471875, 7, 6, 195.640, 623.0],
-	[Vector2(640.0, 360.0), 0.425, 6, 6, 182.604, 596.0],
-	[Vector2(576.0, 390.0), 0.51875, 5, 4, 208.553, 532.0],
-	[Vector2(844.0, 344.0), 44.0 / 108.0, 9, 9, 183.27, 800.0],
-	[Vector2(844.0, 340.0), 44.0 / 108.0, 5, 4, 185.07, 480.67],
-	[Vector2(800.0, 300.0), 44.0 / 108.0, 4, 3, 193.54, 436.67],
-]
-## The same four phone viewports with the guard off: unpaged, paged.
-const GUARDLESS := [
-	[Vector2(844.0, 390.0), 8, 7],
-	[Vector2(667.0, 375.0), 6, 6],
-	[Vector2(640.0, 360.0), 6, 5],
-	[Vector2(576.0, 390.0), 7, 6],
-]
-## Main's capacity at the four named viewports, the floor every new capacity meets.
-const MAIN_CAPACITY := [8, 6, 6, 4]
+const A := TouchPager.KIND_ACTION
+const K := TouchPager.KIND_KEEP
+const P := TouchPager.KIND_PAYER
+## The page kinds of a 12-skill, two-slot downed row.
+const KINDS := [A, A, K, K, K, P, P, P, P]
+const FIRST_KEEP_PAGE := 2
+const PAGES := 9
 
 var _arena: Arena
 var _player: PlayerActor
@@ -66,26 +52,14 @@ func _panel() -> PoolPanel:
 	return _player.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
 
 
-func _downed_rig(viewport: Vector2, phone := true, skills := 12) -> void:
+func _downed_rig(
+	viewport: Vector2, phone := true, skills := 12, held := 2, insets := Vector4.ZERO
+) -> void:
 	_controls = await StatusSupport.phone_rig(self, _player, viewport, phone, "six", skills)
-	StatusSupport.down_with_keep(self, _arena, _player)
+	_controls._safe_insets = insets
+	StatusSupport.down_with_keep(self, _arena, _player, held)
 	await StatusSupport.settle(self)
-
-
-func _tap(index: int, at: Vector2) -> void:
-	StatusSupport.send_touch(self, index, at, true)
-	StatusSupport.send_touch(self, index, at, false)
-
-
-func _keep_pages() -> Array:
-	var seen: Array = []
-	_controls.keep_pager.reset()
-	_controls.downed_keep_actions()
-	for _page: int in _controls.keep_pager.count():
-		seen.append_array(_controls.downed_keep_actions())
-		_controls.keep_pager.go(1)
-	_controls.keep_pager.reset()
-	return seen
+	_controls.visible_button_actions()
 
 
 func _keep_insets() -> Vector4:
@@ -94,412 +68,400 @@ func _keep_insets() -> Vector4:
 	)
 
 
-# --- Capacity and geometry, pure --------------------
+func _go_to(page: int) -> void:
+	_controls.visible_button_actions()
+	_controls.row_pager.go(page - _controls.row_pager.page())
+	assert_int(_controls.row_pager.page()).is_equal(page)
 
 
-func test_capacity_unpaged_and_paged_at_the_phone_viewports_with_the_guard_on() -> void:
-	for case: Array in CASES:
-		var size: Vector2 = case[0]
-		(
-			assert_int(TouchKeepLayout.capacity(size, GUARDED))
-			. override_failure_message("unpaged %s" % size)
-			. is_equal(case[2])
-		)
-		(
-			assert_int(TouchKeepLayout.capacity(size, GUARDED, 99))
-			. override_failure_message("paged %s" % size)
-			. is_equal(case[3])
-		)
-		(
-			assert_int(TouchKeepLayout.capacity(size, GUARDED, case[2]))
-			. override_failure_message("exactly full %s" % size)
-			. is_equal(case[2])
-		)
-		assert_int(TouchKeepLayout.capacity(size, GUARDED, int(case[2]) + 1)).is_equal(case[3])
-
-
-func test_capacity_is_never_under_mains_at_the_four_named_viewports() -> void:
-	for index: int in MAIN_CAPACITY.size():
-		var size: Vector2 = CASES[index][0]
-		assert_int(TouchKeepLayout.capacity(size, GUARDED)).is_greater_equal(MAIN_CAPACITY[index])
-		assert_int(TouchKeepLayout.capacity(size, GUARDED, 99)).is_greater_equal(
-			MAIN_CAPACITY[index]
-		)
-
-
-func test_capacity_with_the_guard_off() -> void:
-	for case: Array in GUARDLESS:
-		var size: Vector2 = case[0]
-		(
-			assert_int(TouchKeepLayout.capacity(size, Vector4.ZERO))
-			. override_failure_message("unpaged %s" % size)
-			. is_equal(case[1])
-		)
-		(
-			assert_int(TouchKeepLayout.capacity(size, Vector4.ZERO, 99))
-			. override_failure_message("paged %s" % size)
-			. is_equal(case[2])
-		)
-	for index: int in MAIN_CAPACITY.size():
-		assert_int(TouchKeepLayout.capacity(GUARDLESS[index][0], Vector4.ZERO)).is_greater_equal(
-			MAIN_CAPACITY[index]
-		)
-
-
-func test_capacity_with_side_insets() -> void:
-	var insets := Vector4(47.0, 0.0, 47.0, GUARD)
-	var size := Vector2(844.0, 390.0)
-	assert_int(TouchKeepLayout.capacity(size, insets)).is_equal(8)
-	assert_int(TouchKeepLayout.capacity(size, insets, 99)).is_equal(7)
-	assert_float(TouchKeepLayout.center(0, size, insets).x).is_equal_approx(255.553, 0.05)
-
-
-func test_the_first_centre_the_last_centre_and_the_pager_rect() -> void:
-	for case: Array in CASES:
-		var size: Vector2 = case[0]
-		var first := TouchKeepLayout.center(0, size, GUARDED)
-		assert_vector(first).override_failure_message("first %s" % size).is_equal_approx(
-			Vector2(case[4], 140.0), Vector2.ONE * 0.05
-		)
-		var pager := TouchKeepLayout.pager_rect(size, GUARDED)
-		(
-			assert_float(pager.position.x)
-			. override_failure_message("pager x %s" % size)
-			. is_equal_approx(case[5], 0.05)
-		)
-		assert_float(pager.position.y).is_equal_approx(104.0, 0.001)
-		assert_vector(pager.size).is_equal(Vector2(44.0, 72.0))
-		var unpaged: int = case[2]
-		var paged: int = case[3]
-		assert_float(TouchKeepLayout.center(unpaged - 1, size, GUARDED).x).is_less_equal(
-			size.x - 36.0 + 0.05
-		)
-		assert_float(TouchKeepLayout.center(paged - 1, size, GUARDED).x).is_less_equal(
-			pager.position.x - 4.0 - 36.0 + 0.05
-		)
-		for slot: int in paged:
-			assert_float(TouchKeepLayout.center(slot, size, GUARDED).y).is_equal(140.0)
-
-
-func test_a_page_local_slot_wraps_to_the_row() -> void:
-	var size := Vector2(844.0, 390.0)
-	assert_vector(TouchKeepLayout.center(0, size, GUARDED)).is_equal(
-		TouchKeepLayout.center(9, size, GUARDED)
+func _pager_centre() -> Vector2:
+	return (
+		TouchBottomRow
+		. pager_rect(_controls.size, _controls.safe_insets(), _controls.safe_bottom_margin())
+		. get_center()
 	)
 
 
-func test_the_text_band_starts_under_the_circles_in_row_mode() -> void:
-	var size := Vector2(844.0, 390.0)
-	assert_float(TouchKeepLayout.band_bottom(size, GUARDED)).is_equal_approx(176.0, 0.001)
-	var left := TouchKeepLayout.text_left(size, GUARDED)
-	assert_float(left).is_greater_equal(
-		TouchLayout.stick_center(size, GUARDED, GUARD).x + 144.0 * 0.51875 + 18.0 - 0.05
+func _width(text: String) -> float:
+	return (
+		ThemeDB
+		. fallback_font
+		. get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, TouchControls.LABEL_FONT_SIZE)
+		. x
 	)
 
 
-# --- Clearance, real controls --------------------
+# --- The matrix: every viewport, every page --------------------
 
 
-func _assert_every_page_clear(label: String, options: int, paged: int, expect_pages: int) -> void:
-	var seen := _keep_pages()
-	assert_int(_controls._keep.entries().size()).is_equal(options)
-	assert_int(_controls.keep_pager.count()).override_failure_message(label + " pages").is_equal(
-		expect_pages
+## `s` above zero is the plan's scale with the guard on, and pins the row's y and radius to the
+## arithmetic; otherwise they are read off the action circles of page 0.
+func _matrix(
+	label: String, viewport: Vector2, s: float, phone := true, insets := Vector4.ZERO
+) -> void:
+	await _downed_rig(viewport, phone, 12, 2, insets)
+	var size := viewport
+	# (a) Reach: every option, keep entry and payer once, in order, on the literal pages.
+	var walk := StatusSupport.row_pages(_controls)
+	assert_array(walk["actions"]).override_failure_message(label + " options").is_equal(
+		DownedResolver.OPTIONS
 	)
-	assert_int(seen.size()).is_equal(options)
-	assert_array(seen).is_equal(_controls._keep.entries())
-	for page: int in expect_pages:
+	var keep := _controls._keep.entries()
+	assert_int(keep.size()).override_failure_message(label + " keep size").is_equal(12)
+	assert_array(walk["keep"]).override_failure_message(label + " keep").is_equal(keep)
+	var payers := _controls._downed_source_actions()
+	assert_int(payers.size()).is_equal(14)
+	assert_array(walk["payers"]).override_failure_message(label + " payers").is_equal(payers)
+	assert_int(_controls.row_pager.count()).override_failure_message(label + " pages").is_equal(
+		PAGES
+	)
+	assert_array(walk["kinds"]).override_failure_message(label + " kinds").is_equal(KINDS)
+	# (b) One y and one radius for every circle on every page.
+	var row_y := _controls.button_center(DownedResolver.OPTIONS[0]).y
+	var radius := TouchLayout.button_radius(_controls)
+	if s > 0.0:
+		assert_float(row_y).override_failure_message(label + " row y").is_equal_approx(
+			size.y - GUARD - 100.0 * s, 0.01
+		)
+		assert_float(radius).is_equal_approx(60.0 * s, 0.001)
+	var circle_top := TouchBottomRow.circle_top_y(
+		size, _controls.safe_insets(), _controls.safe_bottom_margin()
+	)
+	var player_square := Rect2(size * 0.5 - Vector2.ONE * 24.0, Vector2.ONE * 48.0)
+	for page: int in PAGES:
+		_go_to(page)
+		var where := "%s page %d" % [label, page]
+		for action: String in _controls.visible_button_actions():
+			assert_float(_controls.button_center(action).y).is_equal_approx(row_y, 0.01)
+		for index: int in payers.size():
+			if _controls.row_pager.slot(P, index) >= 0:
+				var at := _controls.downed_source_button_center(payers[index])
+				assert_float(at.y).override_failure_message(where + " payer").is_equal_approx(
+					row_y, 0.01
+				)
 		var shown := _controls.downed_keep_actions()
-		assert_int(shown.size()).is_less_equal(paged)
-		StatusSupport.assert_keep_page_clear(self, _controls, "%s page %d" % [label, page])
-		_controls.keep_pager.go(1)
-	_controls.keep_pager.reset()
+		assert_bool(shown.is_empty()).override_failure_message(where + " keep shown").is_equal(
+			KINDS[page] != K
+		)
+		(
+			assert_float(TouchKeepLayout.circle_radius(size, _keep_insets()))
+			. override_failure_message(where + " keep radius")
+			. is_equal_approx(radius, 0.001)
+		)
+		for entry: Dictionary in shown:
+			var at := _controls.downed_keep_button_center(entry)
+			assert_float(at.y).override_failure_message(where + " keep y").is_equal_approx(
+				row_y, 0.01
+			)
+			# (c) Nothing in the gap: the circle's top is the row's.
+			assert_float(at.y - radius).is_greater_equal(circle_top - 0.01)
+			# (d) The player's square is uncovered.
+			(
+				assert_bool(StatusSupport.circle_misses_rect(at, radius, player_square))
+				. override_failure_message(where + " covers the player")
+				. is_true()
+			)
+			assert_float(at.distance_to(size * 0.5)).is_greater(radius)
+		if KINDS[page] == K:
+			StatusSupport.assert_keep_page_in_row(self, _controls, where)
+	# (c) No keep text and no result block under the band; the band line stays in the band.
+	var font := ThemeDB.fallback_font
+	_go_to(FIRST_KEEP_PAGE)
+	(
+		assert_array(TouchKeepLayout.text_blocks(font, _controls._keep, size, _keep_insets()))
+		. is_empty()
+	)
+	(
+		assert_dict(TouchDownedResult.block(font, "x", size, _keep_insets(), _controls._keep))
+		. is_empty()
+	)
+	var band := TouchBottomRow.band_block(_controls, font, _controls._keep, "the hit landed")
+	assert_dict(band).override_failure_message(label + " band block").is_not_empty()
+	var rect: Rect2 = band["rect"]
+	(
+		assert_bool(TouchTopRow.band_rect(size, _controls.safe_insets()).encloses(rect))
+		. override_failure_message("%s band rect %s" % [label, rect])
+		. is_true()
+	)
+	assert_array(StatusSupport.discs_touching(_controls, rect)).is_empty()
+	# (e) A real tap on a keep circle toggles it on release, through `DownedKeepRow.toggle`.
+	var entry: Dictionary = _controls.downed_keep_actions()[0]
+	var at := _controls.downed_keep_button_center(entry)
+	StatusSupport.send_touch(self, 1, at, true)
+	assert_array(_controls._keep.ids).override_failure_message(label + " on press").is_empty()
+	StatusSupport.send_touch(self, 1, at, false)
+	var skill_name := _controls._keep.name_of(entry)
+	assert_bool(_controls._keep.ids.has(String(entry["skill_id"]))).is_true()
+	assert_str(_controls._keep.status_line()).is_equal(DownedKeepRow.STATUS_LINE % skill_name)
 
 
-func _clear_case(index: int, phone: bool) -> void:
-	var case: Array = CASES[index]
-	await _downed_rig(case[0], phone)
-	var label := "%s guard %s" % [case[0], phone]
-	var paged: int = case[3]
-	if not phone:
-		paged = GUARDLESS[index][2] if index < GUARDLESS.size() else paged
-	_assert_every_page_clear(label, 12, paged, int(ceil(12.0 / float(paged))))
+func test_844x390_downed_keep_pages_in_the_bottom_row() -> void:
+	await _matrix("844x390", Vector2(844.0, 390.0), 0.51875)
 
 
-func test_844x390_every_page_is_clear_with_the_guard_on() -> void:
-	await _clear_case(0, true)
+func test_667x375_downed_keep_pages_in_the_bottom_row() -> void:
+	await _matrix("667x375", Vector2(667.0, 375.0), 0.471875)
 
 
-func test_667x375_every_page_is_clear_with_the_guard_on() -> void:
-	await _clear_case(1, true)
+func test_640x360_downed_keep_pages_in_the_bottom_row() -> void:
+	await _matrix("640x360", Vector2(640.0, 360.0), 0.425)
 
 
-func test_640x360_every_page_is_clear_with_the_guard_on() -> void:
-	await _clear_case(2, true)
+func test_576x390_downed_keep_pages_in_the_bottom_row() -> void:
+	await _matrix("576x390", Vector2(576.0, 390.0), 0.51875)
 
 
-func test_576x390_every_page_is_clear_with_the_guard_on() -> void:
-	await _clear_case(3, true)
+func test_800x300_downed_keep_pages_in_the_bottom_row() -> void:
+	await _matrix("800x300", Vector2(800.0, 300.0), 44.0 / 108.0)
 
 
-func test_844x390_every_page_is_clear_with_the_guard_off() -> void:
-	await _clear_case(0, false)
+func test_844x344_downed_keep_pages_in_the_bottom_row() -> void:
+	await _matrix("844x344", Vector2(844.0, 344.0), 44.0 / 108.0)
 
 
-func test_576x390_every_page_is_clear_with_the_guard_off() -> void:
-	await _clear_case(3, false)
+func test_844x340_downed_keep_pages_in_the_bottom_row() -> void:
+	await _matrix("844x340", Vector2(844.0, 340.0), 44.0 / 108.0)
 
 
-func test_844x344_is_vertically_clear_and_pages_nine_a_page() -> void:
-	await _clear_case(4, true)
+func test_844x390_downed_keep_pages_in_the_bottom_row_with_the_guard_off() -> void:
+	await _matrix("844x390 guard off", Vector2(844.0, 390.0), 0.0, false)
 
 
-func test_844x340_pages_four_a_page_and_reaches_every_option() -> void:
-	await _clear_case(5, true)
+func test_576x390_downed_keep_pages_in_the_bottom_row_with_the_guard_off() -> void:
+	await _matrix("576x390 guard off", Vector2(576.0, 390.0), 0.0, false)
 
 
-func test_800x300_pages_three_a_page_and_reaches_every_option() -> void:
-	await _clear_case(6, true)
+func test_844x390_downed_keep_pages_in_the_bottom_row_with_side_insets() -> void:
+	await _matrix("844x390 side insets", Vector2(844.0, 390.0), 0.0, true, Vector4(47, 0, 47, 0))
 
 
-func test_the_side_inset_case_is_clear_on_every_page() -> void:
-	var size := Vector2(844.0, 390.0)
-	_controls = await StatusSupport.phone_rig(self, _player, size, true, "six", 12)
-	_controls._safe_insets = Vector4(47.0, 0.0, 47.0, 0.0)
-	StatusSupport.down_with_keep(self, _arena, _player)
-	assert_int(TouchKeepLayout.capacity(size, _keep_insets(), 99)).is_equal(7)
-	_assert_every_page_clear("inset", 12, 7, 2)
-
-
-func test_unpaged_at_844x390() -> void:
-	await _one_page_case(0)
-
-
-func test_unpaged_at_667x375() -> void:
-	await _one_page_case(1)
-
-
-func test_unpaged_at_640x360() -> void:
-	await _one_page_case(2)
-
-
-func test_unpaged_at_576x390() -> void:
-	await _one_page_case(3)
-
-
-func _one_page_case(index: int) -> void:
-	var viewport: Vector2 = CASES[index][0]
-	await _downed_rig(viewport, true, 5)
-	_controls.downed_keep_actions()
-	assert_int(_controls.keep_pager.count()).is_equal(1)
-	assert_bool(_controls.keep_pager.visible()).is_false()
-	assert_int(_controls.downed_keep_actions().size()).is_equal(5)
-	StatusSupport.assert_keep_page_clear(self, _controls, "%s unpaged" % viewport)
-
-
-# --- Swipe and tap --------------------
-
-
-func _keep_centre(slot: int) -> Vector2:
-	return TouchKeepLayout.center(slot, _controls.size, _keep_insets())
+# --- Paging, tapping and the marker --------------------
 
 
 func test_a_left_swipe_on_a_keep_circle_pages_and_toggles_nothing() -> void:
 	await _downed_rig(Vector2(844.0, 390.0))
-	_controls.downed_keep_actions()
+	_go_to(FIRST_KEEP_PAGE)
 	var events := EventSink.events().size()
-	var at := _keep_centre(2)
+	var at := _controls.downed_keep_button_center(_controls.downed_keep_actions()[2])
 	StatusSupport.send_touch(self, 1, at, true)
 	StatusSupport.send_drag(self, 1, at + Vector2(-60.0, 0.0), Vector2(-60.0, 0.0))
 	StatusSupport.send_touch(self, 1, at + Vector2(-60.0, 0.0), false)
-	assert_int(_controls.keep_pager.page()).is_equal(1)
+	assert_int(_controls.row_pager.page()).is_equal(FIRST_KEEP_PAGE + 1)
 	assert_array(_controls._keep.ids).is_empty()
 	StatusSupport.send_touch(self, 1, at, true)
 	StatusSupport.send_drag(self, 1, at + Vector2(60.0, 0.0), Vector2(60.0, 0.0))
 	StatusSupport.send_touch(self, 1, at + Vector2(60.0, 0.0), false)
-	assert_int(_controls.keep_pager.page()).is_equal(0)
+	assert_int(_controls.row_pager.page()).is_equal(FIRST_KEEP_PAGE)
 	assert_array(_controls._keep.ids).is_empty()
 	assert_int(EventSink.events().size()).is_equal(events)
 	assert_str(_controls._turn_feedback).is_empty()
 	assert_bool(_player.is_downed).is_true()
 
 
-func test_a_tap_on_a_keep_circle_toggles_it_on_release() -> void:
+func test_a_tap_on_the_pager_target_from_a_keep_page_pages_and_wraps() -> void:
 	await _downed_rig(Vector2(844.0, 390.0))
-	var entries := _controls.downed_keep_actions()
-	var at := _keep_centre(1)
-	StatusSupport.send_touch(self, 1, at, true)
-	assert_array(_controls._keep.ids).is_empty()
-	StatusSupport.send_touch(self, 1, at, false)
-	assert_bool(_controls._keep.is_on(entries[1])).is_true()
-
-
-func test_a_tap_on_the_keep_pager_pages_and_wraps() -> void:
-	await _downed_rig(Vector2(844.0, 390.0))
-	_controls.downed_keep_actions()
-	var target := TouchKeepLayout.pager_rect(_controls.size, _keep_insets()).get_center()
+	_go_to(FIRST_KEEP_PAGE)
 	var events := EventSink.events().size()
-	_tap(1, target)
-	assert_int(_controls.keep_pager.page()).is_equal(1)
-	_tap(1, target)
-	assert_int(_controls.keep_pager.page()).is_equal(0)
+	for page: int in range(FIRST_KEEP_PAGE + 1, FIRST_KEEP_PAGE + 4):
+		StatusSupport.tap(self, 1, _pager_centre())
+		assert_int(_controls.row_pager.page()).is_equal(page)
+	assert_str(String(_controls.row_pager.current()["kind"])).is_equal(P)
+	_go_to(PAGES - 1)
+	StatusSupport.tap(self, 1, _pager_centre())
+	assert_int(_controls.row_pager.page()).is_equal(0)
 	assert_array(_controls._keep.ids).is_empty()
 	assert_int(EventSink.events().size()).is_equal(events)
 	assert_str(_controls._turn_feedback).is_empty()
 
 
-func test_an_unpaged_keep_row_keeps_press_on_touch_down() -> void:
-	await _downed_rig(Vector2(844.0, 390.0), true, 5)
-	var entries := _controls.downed_keep_actions()
-	var at := _keep_centre(0)
-	StatusSupport.send_touch(self, 1, at, true)
-	assert_bool(_controls._keep.is_on(entries[0])).is_true()
-	StatusSupport.send_touch(self, 1, at, false)
-
-
-# --- The open list --------------------
-
-
-func test_the_keep_row_yields_to_the_open_list_and_comes_back() -> void:
+func test_paging_across_the_keep_pages_submits_nothing() -> void:
 	await _downed_rig(Vector2(844.0, 390.0))
-	var centres: Array[Vector2] = []
-	for slot: int in 3:
-		centres.append(_keep_centre(slot))
-	assert_int(_controls.downed_keep_actions().size()).is_equal(8)
+	var events := EventSink.events().size()
+	for _step: int in PAGES:
+		StatusSupport.tap(self, 1, _pager_centre())
+	assert_int(_controls.row_pager.page()).is_equal(0)
+	_go_to(FIRST_KEEP_PAGE)
+	for _step: int in 2:
+		var at := _controls.downed_keep_button_center(_controls.downed_keep_actions()[0])
+		StatusSupport.send_touch(self, 2, at, true)
+		StatusSupport.send_drag(self, 2, at + Vector2(-60.0, 0.0), Vector2(-60.0, 0.0))
+		StatusSupport.send_touch(self, 2, at + Vector2(-60.0, 0.0), false)
+	assert_int(_controls.row_pager.page()).is_equal(FIRST_KEEP_PAGE + 2)
+	assert_int(EventSink.events().size()).is_equal(events)
+	assert_bool(_player.is_downed).is_true()
+	assert_array(_controls._keep.ids).is_empty()
+	assert_str(_controls._turn_feedback).is_empty()
+
+
+func test_the_pager_targets_list_one_target_and_the_marker_reads_p_over_n() -> void:
+	await _downed_rig(Vector2(844.0, 390.0))
+	_go_to(FIRST_KEEP_PAGE)
+	var targets := TouchBottomRow.pager_targets(_controls)
+	assert_int(targets.size()).is_equal(1)
+	assert_int(targets[0]["page"]).is_equal(FIRST_KEEP_PAGE)
+	assert_int(targets[0]["count"]).is_equal(PAGES)
+	assert_bool(targets[0]["back"]).is_false()
+
+
+func test_option_n_is_still_the_nth_downed_option() -> void:
+	await _downed_rig(Vector2(844.0, 390.0))
+	_go_to(0)
+	assert_array(_controls.visible_button_actions()).is_equal(DownedResolver.OPTIONS.slice(0, 4))
+	_go_to(1)
+	assert_array(_controls.visible_button_actions()).is_equal(DownedResolver.OPTIONS.slice(4))
+
+
+func test_the_keep_circles_stay_while_the_list_is_open() -> void:
+	await _downed_rig(Vector2(844.0, 390.0))
 	_panel().status_strip().activate(StatusStrip.TARGET_MORE)
 	await StatusSupport.settle(self)
 	StatusSupport.quiet(_player, _panel())
 	var list := _panel().get_node("StatusList") as StatusList
 	assert_bool(list.is_open()).is_true()
-	assert_array(_controls.downed_keep_actions()).is_empty()
-	for at: Vector2 in centres:
+	_go_to(FIRST_KEEP_PAGE)
+	var shown := _controls.downed_keep_actions()
+	assert_int(shown.size()).is_equal(TouchPager.PAGE_SIZE)
+	var radius := TouchLayout.button_radius(_controls)
+	for entry: Dictionary in shown:
+		var at := _controls.downed_keep_button_center(entry)
 		(
-			assert_bool(TouchStatusTap.claimed(_controls, at))
-			. override_failure_message("%s" % at)
-			. is_false()
-		)
-	StatusSupport.send_touch(self, 1, centres[0], true)
-	assert_bool(list.is_open()).is_true()
-	assert_array(_controls._keep.ids).is_empty()
-	StatusSupport.send_touch(self, 1, centres[0], false)
-	assert_array(_controls._keep.ids).is_empty()
-	if not list.is_open():
-		_panel().status_strip().activate(StatusStrip.TARGET_MORE)
-	_panel().status_strip().activate(StatusStrip.TARGET_MORE)
-	assert_bool(list.is_open()).is_false()
-	assert_int(_controls.downed_keep_actions().size()).is_equal(8)
-
-
-# --- Text --------------------
-
-
-func _assert_text_clear(viewport: Vector2) -> void:
-	await _downed_rig(viewport)
-	var font := ThemeDB.fallback_font
-	var insets := _keep_insets()
-	var s := TouchLayout.scale_of(_controls)
-	var stick := _controls.stick_center()
-	var pager := (
-		TouchBottomRow
-		. pager_rect(_controls.size, _controls.safe_insets(), _controls.safe_bottom_margin())
-		. grow(18.0)
-	)
-	var circles_bottom := TouchKeepLayout.center(0, _controls.size, insets).y + 36.0
-	var blocks := TouchKeepLayout.text_blocks(font, _controls._keep, _controls.size, insets)
-	var result := TouchDownedResult.block(
-		font, "last: the hit landed", _controls.size, insets, _controls._keep
-	)
-	if not result.is_empty():
-		blocks.append(result)
-	for block: Dictionary in blocks:
-		if String(block["text"]).is_empty():
-			continue
-		var rect := Rect2(
-			Vector2(block["left"], block["top"]),
-			Vector2(
-				float(block["right"]) - float(block["left"]),
-				float(block["bottom"]) - float(block["top"])
-			)
-		)
-		var where := "%s %s" % [viewport, block["text"]]
-		(
-			assert_float(rect.position.y)
-			. override_failure_message(where + " under the circles")
-			. is_greater_equal(circles_bottom + 4.0 - 0.001)
-		)
-		(
-			assert_bool(
-				StatusSupport.circle_misses_rect(
-					stick, 144.0 * s + 18.0 - StatusSupport.TANGENT_PX, rect
-				)
-			)
-			. override_failure_message(where + " in the stick zone")
+			assert_bool(StatusSupport.circle_misses_rect(at, radius, list.list_rect()))
+			. override_failure_message("%s under the list" % at)
 			. is_true()
 		)
-		(
-			assert_bool(rect.intersects(pager))
-			. override_failure_message(where + " meets the action pager")
-			. is_false()
-		)
-		assert_bool(Rect2(Vector2.ZERO, viewport).encloses(rect)).is_true()
+		assert_bool(TouchStatusTap.claimed(_controls, at)).is_true()
 
 
-func test_the_text_lines_clear_the_stick_and_the_pager_at_844x390() -> void:
-	await _assert_text_clear(Vector2(844.0, 390.0))
+func test_a_hidden_keep_row_adds_no_keep_pages() -> void:
+	await _downed_rig(Vector2(844.0, 390.0), true, 3, 1)
+	assert_bool(_controls._keep.shown()).is_false()
+	var walk := StatusSupport.row_pages(_controls)
+	assert_array(walk["kinds"]).is_equal([A, A, P, P])
+	assert_array(walk["keep"]).is_empty()
+	var font := ThemeDB.fallback_font
+	var band := TouchBottomRow.band_block(_controls, font, _controls._keep, "Strike landed.")
+	assert_str(String(band["text"])).is_equal("Strike landed.")
+	assert_dict(TouchBottomRow.band_block(_controls, font, _controls._keep, "")).is_empty()
 
 
-func test_the_text_lines_clear_the_stick_and_the_pager_at_667x375() -> void:
-	await _assert_text_clear(Vector2(667.0, 375.0))
-
-
-func test_the_text_lines_clear_the_stick_and_the_pager_at_576x390() -> void:
-	await _assert_text_clear(Vector2(576.0, 390.0))
-
-
-func test_the_pager_targets_list_the_keep_pager_only_while_the_row_pages() -> void:
+func test_standing_up_returns_the_row_to_page_zero() -> void:
 	await _downed_rig(Vector2(844.0, 390.0))
-	_controls.downed_keep_actions()
-	var targets := TouchBottomRow.pager_targets(_controls)
-	assert_int(targets.size()).is_equal(2)
-	var keep_rect := TouchKeepLayout.pager_rect(_controls.size, _keep_insets())
-	assert_bool(targets[1]["rect"] == keep_rect).is_true()
-	assert_int(targets[1]["count"]).is_equal(2)
-	assert_int(targets[1]["page"]).is_equal(0)
-	assert_bool(TouchStatusTap.claimed(_controls, keep_rect.get_center())).is_true()
-	_panel().status_strip().activate(StatusStrip.TARGET_MORE)
-	await StatusSupport.settle(self)
-	StatusSupport.quiet(_player, _panel())
-	assert_int(TouchBottomRow.pager_targets(_controls).size()).is_equal(1)
-	assert_bool(TouchBottomRow.claims(_controls, keep_rect.get_center())).is_false()
-
-
-func test_an_unpaged_keep_row_lists_no_keep_pager() -> void:
-	await _downed_rig(Vector2(844.0, 390.0), true, 5)
-	_controls.downed_keep_actions()
-	assert_int(TouchBottomRow.pager_targets(_controls).size()).is_equal(1)
-
-
-func test_standing_up_returns_the_keep_row_to_its_first_page() -> void:
-	await _downed_rig(Vector2(844.0, 390.0))
-	_controls.downed_keep_actions()
-	_controls.keep_pager.go(1)
-	assert_int(_controls.keep_pager.page()).is_equal(1)
+	_go_to(FIRST_KEEP_PAGE + 1)
 	_player.is_downed = false
 	_controls._process(0.0)
-	assert_int(_controls.keep_pager.page()).is_equal(0)
+	_controls.visible_button_actions()
+	assert_int(_controls.row_pager.page()).is_equal(0)
+	assert_array(StatusSupport.row_pages(_controls)["kinds"]).is_equal([A, A, A])
+	assert_array(_controls.downed_keep_actions()).is_empty()
 
 
-func test_the_draw_yields_the_keep_row_while_the_list_is_open() -> void:
-	# `_draw` cannot be driven off the render thread, so this pins its guard in the source.
-	var source := FileAccess.get_file_as_string("res://ui/touch_controls.gd")
-	var start := source.find("func _draw() -> void:")
-	assert_int(start).is_greater_equal(0)
-	var body := source.substr(start, source.find("\nfunc ", start + 1) - start)
-	var guard := body.find("if not TouchBottomRow.list_open(self):")
-	assert_int(guard).is_greater_equal(0)
-	assert_int(body.find("TouchKeepLayout.draw(", guard)).is_greater(guard)
-	assert_int(body.find("TouchDownedResult.draw(", guard)).is_greater(guard)
-	assert_int(body.find("TouchBottomRow.draw_pagers(")).is_greater(guard)
+func test_dropping_skills_on_a_payer_page_clamps_and_submits_nothing() -> void:
+	await _downed_rig(Vector2(844.0, 390.0))
+	_go_to(PAGES - 1)
+	var events := EventSink.events().size()
+	var kept := PackedStringArray()
+	for index: int in 8:
+		kept.append("skill:s%02d" % index)
+	SkillLedger.keep_only(_player.actor_id, kept)
+	_controls._process(0.0)
+	_controls.visible_button_actions()
+	# 8 skills: two option pages, two keep pages, and 10 payers on three pages.
+	assert_int(_controls.row_pager.count()).is_equal(7)
+	assert_int(_controls.row_pager.page()).is_equal(6)
+	assert_str(String(_controls.row_pager.current()["kind"])).is_equal(P)
+	assert_int(EventSink.events().size()).is_equal(events)
+	assert_bool(_player.is_downed).is_true()
+
+
+# --- Pure geometry and the band line --------------------
+
+
+func test_entry_at_picks_the_nearest_circle_between_two() -> void:
+	var size := Vector2(844.0, 390.0)
+	var s := 0.51875
+	var first := DownedKeepRow.skill_entry("skill:a")
+	var second := DownedKeepRow.skill_entry("skill:b")
+	var entries: Array[Dictionary] = [first, second]
+	var c0 := TouchKeepLayout.center(0, size, GUARDED)
+	var c1 := TouchKeepLayout.center(1, size, GUARDED)
+	assert_vector(c1 - c0).is_equal_approx(Vector2(144.0 * s, 0.0), Vector2.ONE * 0.01)
+	var at := c0.lerp(c1, 0.6)
+	var reach := TouchKeepLayout.circle_radius(size, GUARDED) + TouchControls.BUTTON_HIT_MARGIN_PX
+	assert_float(at.distance_to(c0)).is_less_equal(reach)
+	assert_dict(TouchKeepLayout.entry_at(at, entries, size, GUARDED)).is_equal(second)
+	assert_dict(TouchKeepLayout.entry_at(c0, entries, size, GUARDED)).is_equal(first)
+	# Inside the hit margin, outside the drawn circle: still the circle's, as for an action circle.
+	var below := c0 + Vector2(0.0, 60.0 * s + TouchControls.BUTTON_HIT_MARGIN_PX * 0.5)
+	assert_dict(TouchKeepLayout.entry_at(below, entries, size, GUARDED)).is_equal(first)
+	var outside := c0 + Vector2(0.0, 60.0 * s + TouchControls.BUTTON_HIT_MARGIN_PX + 1.0)
+	assert_dict(TouchKeepLayout.entry_at(outside, entries, size, GUARDED)).is_empty()
+
+
+func _buy_row() -> DownedKeepRow:
+	var row := DownedKeepRow.new()
+	var owned: Array = []
+	for skill: Array in [["skill:a", "Alpha"], ["skill:b", "Beta"], ["skill:c", "Gamma"]]:
+		owned.append({"id": skill[0], "name": skill[1], "proficiency": 50.0})
+	owned.append({"id": "skill:d", "name": "Delta", "proficiency": 50.0})
+	row.sync(
+		{RunSlots.HELD_KEY: 2, RunSlots.UNLOCKED_KEY: true, RunSlots.NEXT_PRICE_KEY: 10.0}, owned
+	)
+	assert_bool(row.entries().has(DownedKeepRow.buy_entry())).is_true()
+	assert_bool(row.toggle_skill("skill:a")).is_true()
+	return row
+
+
+func test_the_band_line_leads_with_what_the_page_is_about() -> void:
+	var row := _buy_row()
+	var status := "keeping: Alpha"
+	var price := RunSlots.PRICE_LINE % 10.0
+	var sep := TurnStatus.SEP
+	assert_str(TouchKeepLayout.band_line(row, "R", true)).is_equal(status + sep + price + sep + "R")
+	assert_str(TouchKeepLayout.band_line(row, "R", false)).is_equal(
+		"R" + sep + status + sep + price
+	)
+	assert_str(TouchKeepLayout.band_line(row, "", true)).is_equal(status + sep + price)
+	assert_str(TouchKeepLayout.band_line(row, "", false)).is_equal(status + sep + price)
+
+
+func test_a_hidden_row_gives_only_the_result_and_nothing_gives_nothing() -> void:
+	var hidden := DownedKeepRow.new()
+	assert_str(TouchKeepLayout.band_line(hidden, "R", true)).is_equal("R")
+	assert_str(TouchKeepLayout.band_line(hidden, "R", false)).is_equal("R")
+	assert_str(TouchKeepLayout.band_line(hidden, "", false)).is_equal("")
+	assert_str(TouchKeepLayout.band_line(hidden, "", true)).is_equal("")
+
+
+func test_a_shown_row_with_no_circles_still_says_it_keeps_nothing() -> void:
+	var row := DownedKeepRow.new()
+	row.sync({RunSlots.HELD_KEY: 2}, [])
+	assert_bool(row.shown()).is_true()
+	assert_array(row.entries()).is_empty()
+	assert_str(TouchKeepLayout.band_line(row, "", true)).is_equal(DownedKeepRow.STATUS_NOTHING)
+	assert_str(TouchKeepLayout.band_line(row, "R", false)).is_equal(
+		"R" + TurnStatus.SEP + DownedKeepRow.STATUS_NOTHING
+	)
+
+
+func test_a_twelve_name_status_clips_with_an_ellipsis_inside_the_band() -> void:
+	await _downed_rig(Vector2(667.0, 375.0), true, 12, 12)
+	_controls.downed_keep_actions()
+	for index: int in 12:
+		assert_bool(_controls._keep.toggle_skill("skill:s%02d" % index)).is_true()
+	_go_to(FIRST_KEEP_PAGE)
+	var band := TouchBottomRow.band_block(
+		_controls, ThemeDB.fallback_font, _controls._keep, "the hit landed"
+	)
+	var text := String(band["text"])
+	assert_str(text).ends_with(TouchKeepLayout.ELLIPSIS)
+	assert_str(text).starts_with("keeping: ")
+	assert_float(_width(text)).is_less_equal(TouchLayout.status_avail(_controls))
+	var rect: Rect2 = band["rect"]
+	assert_float(_width(text)).is_less_equal(rect.size.x - TouchLayout.STATUS_PAD_PX * 2.0)
+	(
+		assert_bool(TouchTopRow.band_rect(_controls.size, _controls.safe_insets()).encloses(rect))
+		. is_true()
+	)
 
 
 # --- Non-row mode, node for node --------------------
@@ -528,9 +490,6 @@ func test_non_row_geometry_ignores_the_bottom_margin() -> void:
 		assert_int(TouchKeepLayout.capacity(size, guarded)).is_equal(
 			TouchKeepLayout.capacity(size, bare)
 		)
-		assert_int(TouchKeepLayout.capacity(size, guarded, 99)).is_equal(
-			TouchKeepLayout.capacity(size, bare, 99)
-		)
 		for index: int in TouchKeepLayout.capacity(size, bare):
 			assert_vector(TouchKeepLayout.center(index, size, guarded)).is_equal(
 				TouchKeepLayout.center(index, size, bare)
@@ -544,7 +503,9 @@ func test_non_row_geometry_ignores_the_bottom_margin() -> void:
 		assert_array(TouchKeepLayout.text_blocks(font, row, size, guarded)).is_equal(
 			TouchKeepLayout.text_blocks(font, row, size, bare)
 		)
-		assert_bool(TouchKeepLayout.pager_rect(size, guarded) == Rect2()).is_true()
+		assert_float(TouchKeepLayout.circle_radius(size, guarded)).is_equal(
+			TouchKeepLayout.RADIUS_PX
+		)
 
 
 func test_the_desktop_keep_row_equals_the_literals_in_the_keep_suite() -> void:
@@ -556,6 +517,29 @@ func test_the_desktop_keep_row_equals_the_literals_in_the_keep_suite() -> void:
 	assert_float(TouchKeepLayout.band_bottom(size, Vector4.ZERO)).is_equal(152.0)
 	var blocks := TouchKeepLayout.text_blocks(ThemeDB.fallback_font, row, size, Vector4.ZERO)
 	assert_float(float(blocks[0]["top"])).is_equal(156.0)
+
+
+func test_desktop_1152x648_downed_keep_row_is_unchanged() -> void:
+	var size := StatusSupport.DESKTOP
+	await _downed_rig(size, false)
+	assert_bool(TouchTopRow.applies(size, _controls.safe_insets())).is_false()
+	assert_int(_controls.row_pager.count()).is_equal(1)
+	assert_array(_controls.visible_button_actions()).is_equal(_controls._state_button_actions())
+	var insets := _keep_insets()
+	var shown := _controls.downed_keep_actions()
+	assert_int(shown.size()).is_equal(12)
+	assert_array(shown).is_equal(_controls._keep.entries(TouchKeepLayout.capacity(size, insets)))
+	for index: int in shown.size():
+		assert_vector(_controls.downed_keep_button_center(shown[index])).is_equal(
+			TouchKeepLayout.center(index, size, insets)
+		)
+	assert_vector(_controls.downed_keep_button_center(shown[0])).is_equal(Vector2(92.0, 44.0))
+	assert_vector(_controls.downed_keep_button_center(shown[1])).is_equal(Vector2(164.0, 44.0))
+	assert_vector(_controls.downed_keep_button_center(shown[6])).is_equal(Vector2(92.0, 116.0))
+	var font := ThemeDB.fallback_font
+	var blocks := TouchKeepLayout.text_blocks(font, _controls._keep, size, insets)
+	assert_float(float(blocks[0]["top"])).is_equal(156.0)
+	assert_dict(TouchBottomRow.band_block(_controls, font, _controls._keep, "x")).is_empty()
 
 
 func test_with_bottom_margin_replaces_only_the_bottom_inset() -> void:

@@ -644,16 +644,9 @@ func test_layout_columns_drop_under_the_side_insets_so_the_band_never_reaches_th
 		[Vector4(48.0, 0.0, 48.0, 0.0), 5, true, TouchKeepLayout.ROWS],
 		[Vector4(80.0, 0.0, 0.0, 0.0), 6, true, TouchKeepLayout.ROWS],
 		[Vector4(100.0, 0.0, 0.0, 0.0), 5, true, TouchKeepLayout.ROWS],
-		# 852 px of usable width is the phone top row (#1192, #1194): the keep band is one row under
-		# the status band, the cluster scale is (852 - 60) / 960 = 0.825 so the stick zone is far
-		# below it, and the first circle is at x 92. The row runs to the screen edge (1152 - 300 =
-		# 852, vertically clear of the action row), so floor((852 - 36 - 92) / 72) + 1 = 11 fit,
-		# and one row is all the capacity. The grid-clearance rule is the column layout's.
-		[Vector4(0.0, 0.0, 300.0, 0.0), 11, false, 1],
-		# 652 px of usable width: scale (652 - 60) / 960 = 0.617, edge x 652,
-		# floor((652 - 36 - 92) / 72) + 1 = 8 circles in the one row.
-		[Vector4(0.0, 0.0, 500.0, 0.0), 8, false, 1],
 	]
+	# 852 or 652 px of usable width is the phone top row (#1192, #1194), where the keep circles
+	# are pages of the one bottom row (#1197); `test_downed_keep_row_mode.gd` pins them there.
 	for case: Array in table:
 		var insets: Vector4 = case[0]
 		var columns := TouchKeepLayout.columns(VIEW, insets)

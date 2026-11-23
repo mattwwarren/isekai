@@ -2,7 +2,8 @@ class_name TouchPager
 extends RefCounted
 
 ## Paging state and the swipe-or-tap gesture holder for one row of touch circles (#1194). The
-## action row and the downed keep row each hold one. Pure: it reads `UITokens` only and never
+## phone's one bottom row holds one; a downed body's keep choices are pages of it (#1197). Pure:
+## it reads `UITokens` only and never
 ## touches `Input`; `TouchControls` replays a tap as a synthetic touch and releases it when `step`
 ## says so.
 ##
@@ -30,7 +31,6 @@ const KIND_PAGER := "pager"
 const KIND_NONE := "none"
 
 const ROW_ACTION := "action"
-const ROW_KEEP := "keep"
 
 var _pages: Array[Dictionary] = []
 var _page := 0
@@ -53,10 +53,14 @@ static func chunks(kind: String, total: int, per_page: int) -> Array[Dictionary]
 	return out
 
 
-## The action row's pages: the state's actions chunked by `PAGE_SIZE`, then a downed body's payer
-## entries. The social overlay is not a page; it is `sync`'s `overlay` flag.
-static func pages(action_count: int, payer_count: int) -> Array[Dictionary]:
+## The action row's pages, each `PAGE_SIZE` circles: the state's actions, then a downed body's
+## keep entries while its keep row is shown, then its payer entries (#1197). Let go is the last
+## option, so its keep choices sit next to it and who pays comes after; with no keep entries the
+## pages are the actions then the payers. The social overlay is not a page; it is `sync`'s
+## `overlay` flag.
+static func pages(action_count: int, payer_count: int, keep_count := 0) -> Array[Dictionary]:
 	var out := chunks(KIND_ACTION, action_count, PAGE_SIZE)
+	out.append_array(chunks(KIND_KEEP, keep_count, PAGE_SIZE))
 	out.append_array(chunks(KIND_PAYER, payer_count, PAGE_SIZE))
 	return out
 
@@ -111,6 +115,19 @@ func shown(actions: Array[String]) -> Array[String]:
 	var first: int = page_now["first"]
 	for index: int in range(first, mini(actions.size(), first + int(page_now["count"]))):
 		out.append(actions[index])
+	return out
+
+
+## The slice of `entries` (source `kind`'s list) the current page shows: nothing on another
+## kind's page or under the overlay.
+func entries_shown(kind: String, entries: Array[Dictionary]) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var page_now := current()
+	if _overlay or page_now.is_empty() or page_now["kind"] != kind:
+		return out
+	var first: int = page_now["first"]
+	for index: int in range(first, mini(entries.size(), first + int(page_now["count"]))):
+		out.append(entries[index])
 	return out
 
 

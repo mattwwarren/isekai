@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 
 const A := TouchPager.KIND_ACTION
 const P := TouchPager.KIND_PAYER
+const K := TouchPager.KIND_KEEP
 const START := Vector2(100.0, 200.0)
 
 
@@ -53,6 +54,58 @@ func test_downed_options_then_payers_make_the_trailing_pages() -> void:
 	assert_array(TouchPager.pages(5, 6)).is_equal(
 		[_page(A, 0, 4), _page(A, 4, 1), _page(P, 0, 4), _page(P, 4, 2)]
 	)
+
+
+func test_downed_options_then_keep_then_payers_make_the_trailing_pages() -> void:
+	assert_array(TouchPager.pages(5, 3, 4)).is_equal(
+		[_page(A, 0, 4), _page(A, 4, 1), _page(K, 0, 4), _page(P, 0, 3)]
+	)
+	(
+		assert_array(TouchPager.pages(5, 14, 12))
+		. is_equal(
+			[
+				_page(A, 0, 4),
+				_page(A, 4, 1),
+				_page(K, 0, 4),
+				_page(K, 4, 4),
+				_page(K, 8, 4),
+				_page(P, 0, 4),
+				_page(P, 4, 4),
+				_page(P, 8, 4),
+				_page(P, 12, 2),
+			]
+		)
+	)
+	assert_array(TouchPager.pages(5, 3)).is_equal([_page(A, 0, 4), _page(A, 4, 1), _page(P, 0, 3)])
+	assert_array(TouchPager.pages(12, 0)).is_equal([_page(A, 0, 4), _page(A, 4, 4), _page(A, 8, 4)])
+	assert_array(TouchPager.pages(6, 0, 0)).is_equal(TouchPager.pages(6, 0))
+
+
+func test_entries_shown_returns_only_the_current_keep_pages_slice() -> void:
+	var entries: Array[Dictionary] = []
+	for index: int in 6:
+		entries.append({"kind": "skill", "skill_id": "skill:%d" % index})
+	var pager := TouchPager.new()
+	pager.sync(TouchPager.pages(5, 3, 6), "downed")
+	assert_int(pager.count()).is_equal(5)
+	assert_array(pager.entries_shown(K, entries)).is_empty()
+	pager.go(1)
+	assert_array(pager.entries_shown(K, entries)).is_empty()
+	pager.go(1)
+	assert_array(pager.entries_shown(K, entries)).is_equal(entries.slice(0, 4))
+	assert_int(pager.slot(K, 3)).is_equal(3)
+	assert_int(pager.slot(K, 4)).is_equal(-1)
+	pager.go(1)
+	assert_array(pager.entries_shown(K, entries)).is_equal(entries.slice(4, 6))
+	assert_int(pager.slot(K, 5)).is_equal(1)
+	assert_int(pager.slot(K, 0)).is_equal(-1)
+	assert_int(pager.slot(P, 0)).is_equal(-1)
+	pager.go(1)
+	assert_array(pager.entries_shown(K, entries)).is_empty()
+	pager.go(-1)
+	pager.sync(TouchPager.pages(5, 3, 6), "downed", true)
+	assert_array(pager.entries_shown(K, entries)).is_empty()
+	assert_int(pager.slot(K, 5)).is_equal(-1)
 
 
 func test_chunks_edges() -> void:
