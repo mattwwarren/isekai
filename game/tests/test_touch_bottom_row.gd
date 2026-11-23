@@ -695,3 +695,14 @@ func test_the_open_list_has_no_beside_pad_when_the_row_leaves_under_a_unit() -> 
 	assert_str(String(slot["kind"])).is_not_equal("middle")
 	var span := TouchCluster.middle_span(_controls, UITokens.SPACE_3)
 	assert_float(span.y - span.x).is_less(224.0)
+
+
+func test_going_down_returns_the_row_to_its_first_page() -> void:
+	await _rig(CASES[0][0])
+	_controls.row_pager.go(2)
+	assert_array(_controls.visible_button_actions()).is_equal(
+		TouchControls.BUTTON_ACTIONS.slice(8, 12)
+	)
+	_player.is_downed = true
+	assert_array(_controls.visible_button_actions()).is_equal(DownedResolver.OPTIONS.slice(0, 4))
+	assert_int(_controls.row_pager.page()).is_equal(0)
