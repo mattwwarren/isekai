@@ -175,11 +175,24 @@ func test_pad_drop_is_the_room_under_the_band_only_at_the_floor() -> void:
 	)
 
 
-func test_short_row_mode_scales_down_when_the_floor_cannot_clear_the_band() -> void:
-	var viewport := Vector2(600.0, 280.0)
+func test_min_clear_height_is_the_derived_floor_height() -> void:
+	# Re-derived here from the layout's named pieces, never read back from the constant: the band's
+	# bottom at zero insets, the guard, the floor pad's height, and the room under it less the gap.
+	var band_bottom := TouchTopRow.band_rect(Vector2(800.0, 300.0), Vector4.ZERO).end.y
+	var floor_pad_height := TouchBottomRow.PAD_HEIGHT_PX * FLOOR_SCALE
+	var drop_room := TouchBottomRow.PAD_FOOT_PX * FLOOR_SCALE - TouchBottomRow.PAD_GUARD_GAP_PX
+	var derived := band_bottom + GUARD + floor_pad_height - drop_room
+	assert_float(TouchBottomRow.MIN_CLEAR_HEIGHT_PX).is_equal_approx(derived, 0.0001)
+	assert_float(TouchBottomRow.MIN_CLEAR_HEIGHT_PX).is_equal_approx(294.59, 0.01)
+
+
+func test_floor_pad_clears_the_band_and_the_guard_at_min_clear_height() -> void:
+	# The smallest whole-pixel height the derived floor supports: the 44 px floor is kept and the
+	# pad, dropped by `pad_drop`, misses both the band and the gesture guard.
+	var viewport := Vector2(800.0, ceilf(TouchBottomRow.MIN_CLEAR_HEIGHT_PX))
 	var insets := Vector4.ZERO
 	var scale := TouchBottomRow.scale_for(viewport, insets, GUARD)
-	assert_float(scale).is_less(TouchTopRow.MIN_SCALE)
+	assert_float(scale).is_equal(TouchTopRow.MIN_SCALE)
 	var stick := TouchBottomRow.stick_center(viewport, insets, GUARD)
 	var radius := TouchCluster.PAD_DRAWN_RADIUS_PX * scale
 	(
@@ -195,6 +208,16 @@ func test_short_row_mode_scales_down_when_the_floor_cannot_clear_the_band() -> v
 			)
 		)
 		. is_true()
+	)
+
+
+func test_scale_holds_the_44_px_floor_below_min_clear_height() -> void:
+	# Below the derived height the floor is kept and the pad may meet the band: the accepted limit,
+	# recorded in the playtest report. The touch target never drops under 44 px.
+	var viewport := Vector2(600.0, 280.0)
+	assert_float(TouchBottomRow.MIN_CLEAR_HEIGHT_PX).is_greater(viewport.y)
+	assert_float(TouchBottomRow.scale_for(viewport, Vector4.ZERO, GUARD)).is_equal(
+		TouchTopRow.MIN_SCALE
 	)
 
 

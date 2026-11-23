@@ -57,12 +57,36 @@ const PAD_GUARD_GAP_PX := float(UITokens.SPACE_1)
 const BACK_LABEL := "Back"
 const NEXT_LABEL := "›"
 const PAGE_LABEL := "%d/%d"
+## The gesture guard the row-mode height floor is derived at: the bottom margin the ticket's
+## acceptance viewports are pinned with (84 px).
+const CLEAR_GUARD_PX := 84.0
+## The status band's bottom edge at zero insets: the row's top margin, the pool row, the band gap
+## and the strip's height. Insets move it down by their top inset only.
+const CLEAR_BAND_BOTTOM_PX := (
+	TouchTopRow.MARGIN_PX
+	+ TouchTopRow.ROW_HEIGHT_PX
+	+ TouchTopRow.BAND_GAP_PX
+	+ TouchLayout.STATUS_HEIGHT_PX
+)
+## The smallest row-mode viewport height at which the 44 px floor pad, dropped by `pad_drop`,
+## clears the status band above the gesture guard: pad top at the floor (`viewport.y - guard -
+## PAD_HEIGHT_PX * MIN_SCALE`) plus the drop room (`PAD_FOOT_PX * MIN_SCALE - PAD_GUARD_GAP_PX`)
+## reaches the band's bottom edge. About 294.6 px; pin whole viewports at `ceilf` of it. Below this
+## height `scale_for` still keeps the 44 px floor, and the pad may meet the band there. That is the
+## accepted limit: no real landscape phone is that short (568x320 is the
+## smallest common one, 320 tall), and the ticket's pinned viewports (800x300, 844x340, 844x344)
+## are all above it.
+const MIN_CLEAR_HEIGHT_PX := (
+	CLEAR_BAND_BOTTOM_PX
+	+ CLEAR_GUARD_PX
+	+ PAD_HEIGHT_PX * TouchTopRow.MIN_SCALE
+	- (PAD_FOOT_PX * TouchTopRow.MIN_SCALE - PAD_GUARD_GAP_PX)
+)
 
 
 ## The one scale for the pad, the D-pad and the circles: the largest at which the pad's top clears
 ## the band, the circles' tops clear a hostile one step right of the player, and the pad, the pager
-## target and the row fit across, normally at or above `TouchTopRow.MIN_SCALE`; a too-short row uses
-## its vertical fit so the pad still clears the band and the gesture guard, and never goes over 1.
+## target and the row fit across, never under `TouchTopRow.MIN_SCALE` and never over 1.
 static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin: float) -> float:
 	var fit_y := (
 		(viewport.y - bottom_margin - TouchTopRow.cluster_top(viewport, insets)) / PAD_HEIGHT_PX
@@ -72,25 +96,7 @@ static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin: float) 
 		(viewport.x - insets.x - insets.z - PAGER_W_PX - 2.0 * PAGER_GAP_PX)
 		/ (PAD_RIGHT_PX + ROW_SPAN_PX)
 	)
-	var fit := minf(fit_y, minf(fit_row, fit_x))
-	var floor := TouchTopRow.MIN_SCALE
-	if (
-		TouchTopRow.applies(viewport, insets)
-		and fit < floor
-		and not _floor_pad_clears_band(viewport, insets, bottom_margin, floor)
-	):
-		floor = maxf(fit, 0.0)
-	return clampf(fit, floor, 1.0)
-
-
-## The 44 px floor is retained when its pad can drop into the space above the gesture guard. If
-## that space is too short, use the vertical fit instead of accepting a pad that overlaps the band.
-static func _floor_pad_clears_band(
-	viewport: Vector2, insets: Vector4, bottom_margin: float, floor: float
-) -> bool:
-	var pad_top := viewport.y - bottom_margin - PAD_HEIGHT_PX * floor
-	var room := maxf(PAD_FOOT_PX * floor - PAD_GUARD_GAP_PX, 0.0)
-	return pad_top + room >= TouchTopRow.band_rect(viewport, insets).end.y
+	return clampf(minf(fit_y, minf(fit_row, fit_x)), TouchTopRow.MIN_SCALE, 1.0)
 
 
 ## How far the stick and pad drop below the baseline so the pad clears the status band (#1196).
