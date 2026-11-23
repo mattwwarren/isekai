@@ -72,8 +72,26 @@ static func columns(size: Vector2, insets: Vector4) -> int:
 	return clampi(floori(span / STEP_PX) + 1, 1, COLUMNS)
 
 
-static func capacity(size: Vector2, insets: Vector4) -> int:
+static func capacity(size: Vector2, insets: Vector4, _total := 0) -> int:
 	return columns(size, insets) * ROWS
+
+
+## `insets` with `bottom_margin` as the bottom inset: the one number the row-mode layout reads
+## from `insets.w`.
+static func with_bottom_margin(insets: Vector4, bottom_margin: float) -> Vector4:
+	return Vector4(insets.x, insets.y, insets.z, bottom_margin)
+
+
+static func band_bottom(_size: Vector2, _insets: Vector4) -> float:
+	return BAND_BOTTOM_PX
+
+
+static func text_left(_size: Vector2, insets: Vector4) -> float:
+	return left_px(insets)
+
+
+static func pager_rect(_size: Vector2, _insets: Vector4) -> Rect2:
+	return Rect2()
 
 
 static func center(index: int, size: Vector2, insets: Vector4) -> Vector2:

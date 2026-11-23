@@ -138,6 +138,9 @@ var _touch_surface_enabled := false
 var _combat_controls_active := false
 ## The armed infused type for the next strike or social press (RFC 0015 B3, #1012).
 var _infusion := InfusionSelector.new()
+## The action row's and the keep row's pages and swipe holders on a phone (#1194).
+var row_pager := TouchPager.new()
+var keep_pager := TouchPager.new()
 
 
 ## The desktop override is deliberately a user argument, not an editor or
