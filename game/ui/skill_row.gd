@@ -249,6 +249,11 @@ func set_compact(on: bool) -> void:
 	_reason_label.custom_minimum_size.y = (
 		UITokens.SKILL_ROW_LINE_HEIGHT if on else UITokens.SKILL_ROW_REASON_HEIGHT
 	)
+	# The header takes the room the chips leave and ends at the row's right edge.
+	_header.alignment = BoxContainer.ALIGNMENT_END if on else BoxContainer.ALIGNMENT_BEGIN
+	_header.size_flags_horizontal = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
+	if not on:
+		_stack.size = Vector2.ZERO
 	_reorder_for_form()
 	for cell: Dictionary in _cells:
 		(cell["name"] as Label).visible = not on
@@ -272,13 +277,44 @@ func _header_is_overflow() -> bool:
 	return _caption != null and _caption.text != SkillRowReadout.HEADER
 
 
-## How many chips fit beside the Armed entry in the compact form.
+## The width the Armed entry draws at in the compact form: its own minimum, never the design token
+## alone, so a wider label still gets its room.
+func _armed_width() -> float:
+	return maxf(UITokens.SKILL_ROW_ARMED_WIDTH, _armed_label.get_combined_minimum_size().x)
+
+
+## The width a chip line draws at in the compact form (sigil, gap and cost chip). It is measured
+## from the line, not taken from `SKILL_ROW_CHIP_WIDTH`: the token is a design number and the line
+## draws wider (#1196), so counting slots from it placed chips and the Armed entry past the row.
+func _chip_width(index: int) -> float:
+	return (_cells[index]["line"] as Control).get_combined_minimum_size().x
+
+
+## The width of the first `slots` chips laid end to end.
+func _chips_width(slots: int) -> float:
+	var total := 0.0
+	for index: int in range(slots):
+		total += _chip_width(index)
+	return total
+
+
+## How many chips fit beside the Armed entry in the compact form: as many whole chips as the row
+## holds after the Armed entry's width. It is fewer than the cells when the row is short; every
+## skill stays reachable through the overflow caption and the open list (D-INPUT).
 func _compact_slots() -> int:
-	var room := maxf(0.0, _rect_size().x - UITokens.SKILL_ROW_ARMED_WIDTH)
-	return mini(int(room / UITokens.SKILL_ROW_CHIP_WIDTH), _cells.size())
+	var room := _rect_size().x - _armed_width()
+	var slots := 0
+	var used := 0.0
+	for index: int in range(_cells.size()):
+		used += _chip_width(index)
+		if used > room:
+			break
+		slots += 1
+	return slots
 
 
-## Shows the chips that fit, and the reason in place of the chips while it is up.
+## Shows the chips that fit, and the reason in place of the chips while it is up. The Armed entry
+## sits at the row's right end, where `_armed_zone` takes the tap.
 func _layout_compact() -> void:
 	if _cells_box == null:
 		return
@@ -287,6 +323,10 @@ func _layout_compact() -> void:
 		(_cells[index]["line"] as Control).visible = not _compact or index < slots
 	_cells_box.visible = not (_compact and _reason_label.visible)
 	_caption.visible = not _compact or (_header_is_overflow() and _caption_fits(slots))
+	if _compact:
+		var width := _rect_size().x
+		if not is_equal_approx(_stack.size.x, width):
+			_stack.size = Vector2(width, _stack.size.y)
 
 
 ## True when the compact form has room, beside the Armed entry and the `slots` chips, for the
@@ -294,12 +334,7 @@ func _layout_compact() -> void:
 ## edge is hidden rather than cut.
 func _caption_fits(slots: int) -> bool:
 	var separation := float(_header.get_theme_constant("separation"))
-	var room := (
-		_rect_size().x
-		- UITokens.SKILL_ROW_ARMED_WIDTH
-		- separation
-		- float(slots) * UITokens.SKILL_ROW_CHIP_WIDTH
-	)
+	var room := _rect_size().x - _armed_width() - separation - _chips_width(slots)
 	return room >= _caption.get_minimum_size().x
 
 
@@ -325,8 +360,12 @@ func _cell_index_at(local_point: Vector2) -> int:
 	if _compact:
 		if local_point.x < 0.0 or local_point.y < 0.0 or local_point.y > _rect_size().y:
 			return -1
-		var slot := int(local_point.x / UITokens.SKILL_ROW_CHIP_WIDTH)
-		return slot if slot < _compact_slots() else -1
+		var edge := 0.0
+		for index: int in range(_compact_slots()):
+			edge += _chip_width(index)
+			if local_point.x < edge:
+				return index
+		return -1
 	var top := UITokens.SKILL_ROW_HEADER_HEIGHT
 	if local_point.y < top or local_point.x < 0.0 or local_point.x > UITokens.SKILL_ROW_WIDTH:
 		return -1
