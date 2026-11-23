@@ -876,6 +876,8 @@ func _draw() -> void:
 	var armed := TouchInfusion.armed(_infusion, player)
 	var radius := TouchLayout.button_radius(self)
 	var cluster := TouchLayout.scale_of(self)
+	var limit := TouchLabelFit.limit(self, radius)
+	var fit_label := _draw_label.bind(limit)
 	for action: String in visible_button_actions():
 		var button := button_center(action)
 		var color := BUTTON_ACTIVE_COLOR if _button_is_active(action) else BUTTON_COLOR
@@ -884,7 +886,7 @@ func _draw() -> void:
 		draw_circle(button, radius, color)
 		draw_arc(button, radius, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 		TouchVerbMarks.draw_button(
-			self, font, button, action, String(BUTTON_LABELS[action]), armed, _draw_label, cluster
+			self, font, button, action, String(BUTTON_LABELS[action]), armed, fit_label, cluster
 		)
 		TouchVerbCost.draw(self, font, button, player, action, combat, armed)
 	if _social_menu_open:
@@ -898,7 +900,7 @@ func _draw() -> void:
 			draw_circle(button, radius, color)
 			draw_arc(button, radius, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 			TouchVerbMarks.draw_button(
-				self, font, button, action, action.capitalize(), armed, _draw_label, cluster
+				self, font, button, action, action.capitalize(), armed, fit_label, cluster
 			)
 			TouchVerbCost.draw(self, font, button, player, action, combat, armed)
 	var chosen := _downed_source_entry()
@@ -908,8 +910,8 @@ func _draw() -> void:
 			continue
 		draw_circle(button, radius, BUTTON_ACTIVE_COLOR if entry == chosen else BUTTON_COLOR)
 		draw_arc(button, radius, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
-		_draw_label(font, button, _downed_source_label(entry))
-	TouchKeepLayout.draw(self, font, downed_keep_actions(), _keep, _keep_insets(), _draw_label)
+		_draw_label(font, button, _downed_source_label(entry), limit)
+	TouchKeepLayout.draw(self, font, downed_keep_actions(), _keep, _keep_insets(), fit_label)
 	TouchDownedResult.draw(self, font, player, _keep_insets(), _keep, _draw_label)
 	TouchBottomRow.draw_pagers(self, font, _draw_label)
 
@@ -965,18 +967,6 @@ func _button_is_active(action: String) -> bool:
 	return _button_touches.values().has(action) or TouchHold.lit(action, _infusion)
 
 
-func _draw_label(font: Font, center: Vector2, label: String) -> void:
-	var text_size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE)
-	var at := center - Vector2(text_size.x * 0.5, -font.get_ascent(LABEL_FONT_SIZE) * 0.5)
-	draw_string(
-		font,
-		at + Vector2(2.0, 2.0),
-		label,
-		HORIZONTAL_ALIGNMENT_LEFT,
-		-1.0,
-		LABEL_FONT_SIZE,
-		BUTTON_TEXT_SHADOW_COLOR
-	)
-	draw_string(
-		font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE, BUTTON_TEXT_COLOR
-	)
+## A circle label, fitted to `max_px` (`TouchLabelFit`, #1196; `INF` for no bound).
+func _draw_label(font: Font, center: Vector2, label: String, max_px: float = INF) -> void:
+	TouchLabelFit.draw(self, font, center, label, max_px)

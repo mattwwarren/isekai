@@ -33,6 +33,9 @@ const STICK_RISE_PX := (
 )
 ## The pad's full-size height above the bottom margin: its centre's rise and its drawn radius.
 const PAD_HEIGHT_PX := STICK_RISE_PX + TouchCluster.PAD_DRAWN_RADIUS_PX
+## The pad's foot below the lowest D-pad button at full size, leaving room for the guard gap.
+const PAD_FOOT_PX := STICK_RISE_PX - TouchCluster.PAD_DRAWN_RADIUS_PX
+const PAD_GUARD_GAP_PX := float(UITokens.SPACE_1)
 ## The row's full-size width from the right safe inset: the right margin, then four circles.
 const ROW_SPAN_PX := (
 	TouchControls.BUTTON_EDGE_MARGIN_PX
@@ -71,11 +74,31 @@ static func scale_for(viewport: Vector2, insets: Vector4, bottom_margin: float) 
 	return clampf(minf(fit_y, minf(fit_row, fit_x)), TouchTopRow.MIN_SCALE, 1.0)
 
 
-## The stick and D-pad centre: at the left safe inset, its bottom on the row's baseline.
+## How far the stick and pad drop below the baseline so the pad clears the status band (#1196).
+## Non-zero only in the phone row mode at the floor scale, where the pad cannot shrink further: it
+## drops by the gap between the band and its top. 0.0 everywhere else. The action row remains
+## clear because its circles are horizontally disjoint from the pad.
+static func pad_drop(viewport: Vector2, insets: Vector4, bottom_margin: float) -> float:
+	if not TouchTopRow.applies(viewport, insets):
+		return 0.0
+	var scale := scale_for(viewport, insets, bottom_margin)
+	if not is_equal_approx(scale, TouchTopRow.MIN_SCALE):
+		return 0.0
+	var pad_top := viewport.y - bottom_margin - PAD_HEIGHT_PX * scale
+	var need := TouchTopRow.cluster_top(viewport, insets) - pad_top
+	var room := PAD_FOOT_PX * scale - PAD_GUARD_GAP_PX
+	return clampf(need, 0.0, maxf(room, 0.0))
+
+
+## The stick and D-pad centre: at the left safe inset, its bottom on the row's baseline, plus the
+## floor-scale drop that clears the status band (`pad_drop`).
 static func stick_center(viewport: Vector2, insets: Vector4, bottom_margin: float) -> Vector2:
 	var scale := scale_for(viewport, insets, bottom_margin)
 	var edge := TouchControls.STICK_EDGE_MARGIN_PX + TouchControls.STICK_RADIUS_PX
-	return Vector2(insets.x + edge * scale, viewport.y - bottom_margin - STICK_RISE_PX * scale)
+	var drop := pad_drop(viewport, insets, bottom_margin)
+	return Vector2(
+		insets.x + edge * scale, viewport.y - bottom_margin - STICK_RISE_PX * scale + drop
+	)
 
 
 ## The y the circles' bottoms and the D-pad's lowest button bottom share.
