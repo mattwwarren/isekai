@@ -4,8 +4,10 @@ extends GdUnitTestSuite
 ## peers (#1202). The server places a body at the stairs down (an ascent) or at a
 ## checkpoint (a cross-floor respawn), but the owning client's own entry-room
 ## placement stays unless the arena sends it a correction after the floor builds.
-## The offline placement cases live in `test_descent_and_warp.gd`; this file is the
-## loopback half, over a real ENet pair.
+## The same holds for the placements that stay on one floor (#1203): a same-floor
+## checkpoint warp, and the game-over flow's entry fallback. The offline placement
+## cases live in `test_descent_and_warp.gd`; this file is the loopback half, over a
+## real ENet pair.
 
 var _net: NetLoopback
 var _capture
@@ -105,18 +107,68 @@ func test_a_remote_clients_cross_floor_checkpoint_respawn_lands_on_the_checkpoin
 func test_the_first_step_after_a_landing_is_not_reverted_by_the_audit() -> void:
 	var spawned := await _remote_on_floor_two()
 	var server_remote: PlayerActor = spawned[NetLoopback.SERVER_REMOTE_KEY]
-	var client_remote: PlayerActor = spawned[NetLoopback.CLIENT_REMOTE_KEY]
 	assert_bool(FloorFixtures.find_stairs_up(_net.server_arena).touch(server_remote)).is_true()
 	await _settle_on_floor(spawned, 1)
 	await _net.advance_frames(self, 40)
-	var landed := client_remote.global_position
 
 	# West is away from the stairs, whose trigger sits two tiles east.
-	await _net.displace(spawned, -NetLoopback.STEP)
-	await _net.advance_frames(self, 5)
+	await _assert_first_step_holds(spawned)
 
-	_net.assert_at(self, spawned, landed - NetLoopback.STEP)
-	assert_bool(_close(_net.anchor_of(server_remote), landed - NetLoopback.STEP)).is_true()
+
+func test_a_remote_clients_same_floor_checkpoint_warp_lands_on_the_checkpoint_on_both_peers(
+) -> void:
+	var spawned := await _remote_on_floor_two()
+	var server_remote: PlayerActor = spawned[NetLoopback.SERVER_REMOTE_KEY]
+	var client_remote: PlayerActor = spawned[NetLoopback.CLIENT_REMOTE_KEY]
+	var checkpoint := FloorFixtures.find_checkpoint(_net.client_arena)
+	# Not already there, so a red result is not vacuous.
+	assert_float(client_remote.global_position.distance_to(checkpoint.global_position)).is_greater(
+		64.0
+	)
+	_visit_checkpoint(2)
+
+	assert_bool(_net.server_arena.warp_to(_checkpoint_key(2), server_remote)).is_true()
+	assert_int(_net.server_arena.floor_index).is_equal(2)
+	await _net.advance_frames(self, 40)
+
+	_assert_landed_beside(
+		spawned, checkpoint, FloorFixtures.find_checkpoint(_net.server_arena), false
+	)
+
+
+func test_the_first_step_after_a_same_floor_warp_is_not_reverted_by_the_audit() -> void:
+	var spawned := await _remote_on_floor_two()
+	var server_remote: PlayerActor = spawned[NetLoopback.SERVER_REMOTE_KEY]
+	_visit_checkpoint(2)
+
+	assert_bool(_net.server_arena.warp_to(_checkpoint_key(2), server_remote)).is_true()
+	await _net.advance_frames(self, 40)
+
+	await _assert_first_step_holds(spawned)
+
+
+func test_a_remote_clients_game_over_entry_fallback_lands_it_in_the_entry_room_on_both_peers(
+) -> void:
+	var spawned := await _remote_on_floor_two()
+	var server_remote: PlayerActor = spawned[NetLoopback.SERVER_REMOTE_KEY]
+	await _park_in_a_side_room(spawned)
+
+	_net.server_arena.game_over._respawn_player_after_death(server_remote)
+	await _net.advance_frames(self, 40)
+
+	_assert_landed_in_entry_room(spawned)
+
+
+func test_the_first_step_after_a_game_over_entry_fallback_is_not_reverted_by_the_audit() -> void:
+	var spawned := await _remote_on_floor_two()
+	var server_remote: PlayerActor = spawned[NetLoopback.SERVER_REMOTE_KEY]
+	await _park_in_a_side_room(spawned)
+
+	_net.server_arena.game_over._respawn_player_after_death(server_remote)
+	await _net.advance_frames(self, 40)
+
+	# West is clear of the entry room's StairsUp, which sits at the north-west corner.
+	await _assert_first_step_holds(spawned)
 
 
 ## Two joined peers with the server on floor 2, the turn clock live so the step
@@ -143,6 +195,65 @@ func _remote_on_floor_two() -> Dictionary:
 		NetLoopback.CLIENT_REMOTE_KEY: pair[1],
 		NetLoopback.SERVER_REMOTE_KEY: pair[0],
 	}
+
+
+## One `STEP` west from where the remote stands settles on both peers, and the audit
+## keeps it. Call after the landing has settled.
+func _assert_first_step_holds(spawned: Dictionary) -> void:
+	var server_remote: PlayerActor = spawned[NetLoopback.SERVER_REMOTE_KEY]
+	var client_remote: PlayerActor = spawned[NetLoopback.CLIENT_REMOTE_KEY]
+	var landed := client_remote.global_position
+
+	await _net.displace(spawned, -NetLoopback.STEP)
+	await _net.advance_frames(self, 5)
+
+	_net.assert_at(self, spawned, landed - NetLoopback.STEP)
+	assert_bool(_close(_net.anchor_of(server_remote), landed - NetLoopback.STEP)).is_true()
+
+
+func _checkpoint_key(floor: int) -> String:
+	var doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % floor)
+	return FloorState.checkpoint_key(floor, String(doc["checkpoint"]))
+
+
+func _visit_checkpoint(floor: int) -> void:
+	_net.server_arena.floor_state.visited_checkpoints[_checkpoint_key(floor)] = true
+
+
+## Moves the remote's body to the centre of `room:1`, which has neither the entry,
+## the checkpoint nor the stairs, so no trigger fires and `last_checkpoint_key`
+## stays empty. A respawn then takes the entry fallback.
+func _park_in_a_side_room(spawned: Dictionary) -> void:
+	var client_remote: PlayerActor = spawned[NetLoopback.CLIENT_REMOTE_KEY]
+	var floor_state := _net.server_arena.floor_state
+	var centre: Vector2 = floor_state.room_centers["room:1"]
+	await _net.displace(spawned, centre - client_remote.global_position)
+	await _net.advance_frames(self, 5)
+	assert_bool(floor_state.last_checkpoint_key.is_empty()).is_true()
+	var entry_id := _net.client_arena.floor_spawner._entry_room_id(floor_state.floor_doc)
+	var entry_rect: Rect2 = floor_state.room_rects[entry_id]
+	assert_bool(entry_rect.has_point(client_remote.global_position)).is_false()
+	(
+		assert_float(client_remote.global_position.distance_to(floor_state.entry_room_center()))
+		. is_greater(64.0)
+	)
+
+
+## The client's body lands at the entry room's first slot, and the server's copy
+## matches it.
+func _assert_landed_in_entry_room(spawned: Dictionary) -> void:
+	var client_remote: PlayerActor = spawned[NetLoopback.CLIENT_REMOTE_KEY]
+	var server_remote: PlayerActor = spawned[NetLoopback.SERVER_REMOTE_KEY]
+	var floor_state := _net.client_arena.floor_state
+	var entry_id := _net.client_arena.floor_spawner._entry_room_id(floor_state.floor_doc)
+	var entry_rect: Rect2 = floor_state.room_rects[entry_id]
+	var landed := client_remote.global_position
+
+	assert_bool(entry_rect.has_point(landed)).is_true()
+	# A lone body takes slot 0.
+	var slot := floor_state.entry_room_center() + FloorState.ENTRY_PLAYER_OFFSETS[0]
+	assert_bool(_close(landed, slot)).is_true()
+	assert_bool(_close(server_remote.global_position, landed)).is_true()
 
 
 ## Waits until both peers stand on `floor`, the client's floor is loaded, and the two

@@ -585,7 +585,13 @@ func warp_to(key: String, player: PlayerActor) -> bool:
 	if target_floor < 0:
 		return false
 	if target_floor == floor_index:
-		return floor_transitions.place_at_checkpoint(player, key)
+		if not floor_transitions.place_at_checkpoint(player, key):
+			return false
+		# No floor build follows, so nothing else tells the owning client where its
+		# body went (#1203). After the write: the send reads the position now.
+		var landed: Array[PlayerActor] = [player]
+		turn_controller._remote_player_protocol.send_landings(landed)
+		return true
 	floor_transitions.queue_respawn(target_floor, key, player)
 	floor_loader.load_floor(target_floor)
 	return true
