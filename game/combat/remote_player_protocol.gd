@@ -10,6 +10,19 @@ extends Node
 ## the owning peer its correction.
 
 const REMOTE_STEP_RELEASED_OFF_TURN := "released_off_turn"
+## Tuning constants for a landed body's hold (#1202), not contract. A held body
+## farther than this from its landing spot is a stale stream, and is re-pinned.
+const LANDING_REPIN_DISTANCE_PX := Arena.TILE_PX
+## Physics ticks a landing is held for. Counted like `RemoteStepAudit`'s waits.
+const LANDING_HOLD_TICKS := 60
+const _LANDING_HOLD_TO := "to"
+const _LANDING_HOLD_TICKS_LEFT := "ticks_left"
+const _LANDING_HOLD_STALE_SEEN := "stale_seen"
+const _LANDING_HOLD_REPINNED_LAST_TICK := "repinned_last_tick"
+
+## actor_id -> {to: Vector2, ticks_left: int, stale_seen: bool}, for bodies the
+## server placed on a floor build and the owning peer has been told about.
+var _landing_holds: Dictionary = {}
 
 ## The parent clock. Its `_arena` is assigned in `TurnBasedCombat._ready`, which
 ## runs after this child's, so it is read through `_turns` at call time, never
@@ -154,12 +167,48 @@ func _audit_remote_players() -> void:
 		return
 	_turns._step_audit.tick()
 	var present: Array[String] = []
+	var audited: Array[PlayerActor] = []
 	for child in _turns._arena.actors.get_children():
 		if child is PlayerActor and _is_audited(child as PlayerActor):
 			var player := child as PlayerActor
 			present.append(player.actor_id)
-			_audit_remote_step(player)
+			audited.append(player)
+	# Held landings are pinned before any body is judged, so a stale stream cannot
+	# reach physics overlap with a StairsUp inside the round trip (#1202).
+	_hold_landed_bodies(audited)
+	for player in audited:
+		_audit_remote_step(player)
 	_turns._step_audit.forget_missing(present)
+	_drop_absent_landing_holds(present)
+
+
+## Re-pins each held body to its landing spot while its owner's stream is stale. A
+## hold ends once the owner's stream has matched the spot after a stale one, or
+## after `LANDING_HOLD_TICKS`. Tuning, not contract (#1202).
+func _hold_landed_bodies(audited: Array[PlayerActor]) -> void:
+	for player in audited:
+		if not _landing_holds.has(player.actor_id):
+			continue
+		var hold: Dictionary = _landing_holds[player.actor_id]
+		var repinned_last_tick := bool(hold[_LANDING_HOLD_REPINNED_LAST_TICK])
+		hold[_LANDING_HOLD_REPINNED_LAST_TICK] = false
+		var to: Vector2 = hold[_LANDING_HOLD_TO]
+		if player.global_position.distance_to(to) > LANDING_REPIN_DISTANCE_PX:
+			hold[_LANDING_HOLD_STALE_SEEN] = true
+			player.global_position = to
+			hold[_LANDING_HOLD_REPINNED_LAST_TICK] = true
+		elif hold[_LANDING_HOLD_STALE_SEEN] and not repinned_last_tick:
+			_landing_holds.erase(player.actor_id)
+			continue
+		hold[_LANDING_HOLD_TICKS_LEFT] = int(hold[_LANDING_HOLD_TICKS_LEFT]) - 1
+		if int(hold[_LANDING_HOLD_TICKS_LEFT]) <= 0:
+			_landing_holds.erase(player.actor_id)
+
+
+func _drop_absent_landing_holds(present: Array[String]) -> void:
+	for actor_id in _landing_holds.keys():
+		if not present.has(actor_id):
+			_landing_holds.erase(actor_id)
 
 
 func _audit_remote_step(player: PlayerActor, pair_opener := true) -> Dictionary:
@@ -236,6 +285,32 @@ func _correct_remote_position(actor_id: String, to: Vector2) -> void:
 	var player := _turns._arena.actor_for_id(actor_id) as PlayerActor
 	if player != null and player.is_multiplayer_authority():
 		player._apply_position_correction(to)
+
+
+## Tells each owning peer where the server placed its body after a floor build
+## (#1202). A landing (an ascent or a cross-floor checkpoint respawn) is written to
+## the server's copy only, and the owner's own copy otherwise stays where its entry
+## placement left it, so the owner is snapped to the landing spot. Not gated on
+## `_is_audited`: the placement defect does not depend on the turn clock.
+func send_landings(players: Array[PlayerActor]) -> void:
+	if _turns._arena == null or not multiplayer.has_multiplayer_peer():
+		return
+	if not _turns.is_multiplayer_authority():
+		return
+	for player in players:
+		if player == null or player.is_multiplayer_authority() or player.owner_peer_id <= 1:
+			continue
+		if not _turns._arena.run_state._peer_is_connected(player.owner_peer_id):
+			continue
+		_correct_remote_position.rpc_id(
+			player.owner_peer_id, player.actor_id, player.global_position
+		)
+		_landing_holds[player.actor_id] = {
+			_LANDING_HOLD_TO: player.global_position,
+			_LANDING_HOLD_TICKS_LEFT: LANDING_HOLD_TICKS,
+			_LANDING_HOLD_STALE_SEEN: false,
+			_LANDING_HOLD_REPINNED_LAST_TICK: false,
+		}
 
 
 func _rebase_remote_bodies() -> void:

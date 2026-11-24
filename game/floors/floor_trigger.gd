@@ -8,6 +8,11 @@ const STAIR_MARKER_NAME := "StairMarker"
 const PLATE_NAME := "Plate"
 const TITLE_NAME := "Title"
 const SUBTITLE_NAME := "Subtitle"
+## Tuning constant, not contract (#1202): how far a body's centre may sit from a
+## trigger's centre and still count as on it when the deferred touch runs. Trigger
+## half (16) plus body half (12) is 28 per axis, a corner reach of about 39.6; 48
+## leaves headroom for a step of drift before the deferred run.
+const TOUCH_REACH_PX := Arena.TILE_PX * 1.5
 
 ## The scaffolding `Checkpoint` and `Stairs` share: one tile of trigger, built in
 ## code, and a body-entered hop onto the next frame. Neither is authored as a
@@ -123,6 +128,21 @@ func touch(_body: Node2D) -> bool:
 ## Deferred, not direct: `body_entered` arrives mid-physics-flush, and a touch
 ## that lands reaches sideways into the arena's own state — descent rebuilds the
 ## whole floor subtree, including the trigger being touched. Changing the tree
-## inside the flush is what Godot refuses outright.
+## inside the flush is what Godot refuses outright. A touch whose body has left the
+## trigger, or whose trigger has left the tree, by the time the deferred call runs
+## is dropped (#1202); every subclass shares this path.
 func _on_body_entered(body: Node2D) -> void:
-	touch.call_deferred(body)
+	_touch_if_body_still_on_trigger.call_deferred(body)
+
+
+## Runs the deferred touch only while the body still stands on this trigger. A
+## placement or re-pin between `body_entered` and the deferred call can move the body
+## away, and the touch must not then act on it. Reads the body's position, not
+## `Area2D.overlaps_body`, which reflects the last physics step and stays true after a
+## re-pin. `touch` itself is unchanged and stays direct-callable.
+func _touch_if_body_still_on_trigger(body: Node2D) -> void:
+	if not is_inside_tree() or not is_instance_valid(body) or not body.is_inside_tree():
+		return
+	if body.global_position.distance_to(global_position) > TOUCH_REACH_PX:
+		return
+	touch(body)

@@ -115,11 +115,13 @@ func queue_respawn(target_floor: int, key: String, player: PlayerActor) -> void:
 ## Both queues, drained for the floor that has just finished building. Called
 ## once the triggers exist for a body to land on, and after the arena's own
 ## entry-room placement — which is what a landing that finds no trigger falls
-## back to, rather than leaving the player nowhere.
-func apply_pending(floor: int) -> void:
+## back to, rather than leaving the player nowhere. Returns the bodies it moved,
+## so the arena can tell each owning peer where its body landed (#1202).
+func apply_pending(floor: int) -> Array[PlayerActor]:
+	var placed: Array[PlayerActor] = []
 	var arena := _arena()
 	if arena == null:
-		return
+		return placed
 	for entry in _take(_pending_respawn, floor):
 		var player: PlayerActor = entry["player"]
 		if not place_at_checkpoint(player, String(entry["key"])):
@@ -127,8 +129,12 @@ func apply_pending(floor: int) -> void:
 		# A dead body stays frozen while a cross-floor checkpoint loads. Release it
 		# only after its destination and spawn position exist on this floor.
 		player.is_dead = false
+		placed.append(player)
 	for entry in _take(_pending_ascent, floor):
-		_place_at_stairs_down(entry["player"])
+		var player: PlayerActor = entry["player"]
+		if _place_at_stairs_down(player):
+			placed.append(player)
+	return placed
 
 
 func place_at_checkpoint(player: PlayerActor, key: String) -> bool:

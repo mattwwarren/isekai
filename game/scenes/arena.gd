@@ -320,10 +320,13 @@ func build_floor(doc: Dictionary) -> void:
 	corpse_ledger.mount_all(floor_root, floor_index)
 	# A pending warp or ascent overrides the one player it names, once the
 	# triggers `_place_triggers` just created exist for it to land on.
-	floor_transitions.apply_pending(floor_index)
+	var landed := floor_transitions.apply_pending(floor_index)
 	# Every body was just placed by the server; the remote step audit takes those
 	# placements as accepted, so a frozen body is not reverted to the old floor.
 	turn_controller._remote_player_protocol._rebase_remote_bodies()
+	# The owning peer's copy was left at its entry room by the local placement, so
+	# tell each owner where its body landed (#1202).
+	turn_controller._remote_player_protocol.send_landings(landed)
 	_floor_loaded = true
 	if not multiplayer.has_multiplayer_peer() or is_multiplayer_authority():
 		floor_loader.notify_entered(floor_index)
