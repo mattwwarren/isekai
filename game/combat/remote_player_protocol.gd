@@ -288,7 +288,9 @@ func _correct_remote_position(actor_id: String, to: Vector2) -> void:
 
 
 ## Tells each owning peer where the server placed its body after a floor build
-## (#1202). A landing (an ascent or a cross-floor checkpoint respawn) is written to
+## (#1202), or after a same-floor placement that has no build of its own: a
+## same-floor checkpoint warp and the game-over entry fallback (#1203). A landing
+## (an ascent or a cross-floor checkpoint respawn) is written to
 ## the server's copy only, and the owner's own copy otherwise stays where its entry
 ## placement left it, so the owner is snapped to the landing spot. Not gated on
 ## `_is_audited`: the placement defect does not depend on the turn clock.
