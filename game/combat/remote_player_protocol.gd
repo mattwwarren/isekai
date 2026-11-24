@@ -15,6 +15,10 @@ const REMOTE_STEP_RELEASED_OFF_TURN := "released_off_turn"
 const LANDING_REPIN_DISTANCE_PX := Arena.TILE_PX
 ## Physics ticks a landing is held for. Counted like `RemoteStepAudit`'s waits.
 const LANDING_HOLD_TICKS := 60
+const _LANDING_HOLD_TO := "to"
+const _LANDING_HOLD_TICKS_LEFT := "ticks_left"
+const _LANDING_HOLD_STALE_SEEN := "stale_seen"
+const _LANDING_HOLD_REPINNED_LAST_TICK := "repinned_last_tick"
 
 ## actor_id -> {to: Vector2, ticks_left: int, stale_seen: bool}, for bodies the
 ## server placed on a floor build and the owning peer has been told about.
@@ -186,15 +190,18 @@ func _hold_landed_bodies(audited: Array[PlayerActor]) -> void:
 		if not _landing_holds.has(player.actor_id):
 			continue
 		var hold: Dictionary = _landing_holds[player.actor_id]
-		var to: Vector2 = hold["to"]
+		var repinned_last_tick := bool(hold[_LANDING_HOLD_REPINNED_LAST_TICK])
+		hold[_LANDING_HOLD_REPINNED_LAST_TICK] = false
+		var to: Vector2 = hold[_LANDING_HOLD_TO]
 		if player.global_position.distance_to(to) > LANDING_REPIN_DISTANCE_PX:
-			hold["stale_seen"] = true
+			hold[_LANDING_HOLD_STALE_SEEN] = true
 			player.global_position = to
-		elif hold["stale_seen"]:
+			hold[_LANDING_HOLD_REPINNED_LAST_TICK] = true
+		elif hold[_LANDING_HOLD_STALE_SEEN] and not repinned_last_tick:
 			_landing_holds.erase(player.actor_id)
 			continue
-		hold["ticks_left"] = int(hold["ticks_left"]) - 1
-		if int(hold["ticks_left"]) <= 0:
+		hold[_LANDING_HOLD_TICKS_LEFT] = int(hold[_LANDING_HOLD_TICKS_LEFT]) - 1
+		if int(hold[_LANDING_HOLD_TICKS_LEFT]) <= 0:
 			_landing_holds.erase(player.actor_id)
 
 
@@ -299,9 +306,10 @@ func send_landings(players: Array[PlayerActor]) -> void:
 			player.owner_peer_id, player.actor_id, player.global_position
 		)
 		_landing_holds[player.actor_id] = {
-			"to": player.global_position,
-			"ticks_left": LANDING_HOLD_TICKS,
-			"stale_seen": false,
+			_LANDING_HOLD_TO: player.global_position,
+			_LANDING_HOLD_TICKS_LEFT: LANDING_HOLD_TICKS,
+			_LANDING_HOLD_STALE_SEEN: false,
+			_LANDING_HOLD_REPINNED_LAST_TICK: false,
 		}
 
 
