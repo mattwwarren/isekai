@@ -59,11 +59,6 @@ func test_an_ascent_after_walking_onto_the_stairs_up_does_not_chain() -> void:
 	var stairs_up := FloorFixtures.find_stairs_up(_net.server_arena)
 	assert_int(_net.server_arena.floor_index).is_equal(2)
 
-	# The client's copy shares the physics space with the server's StairsUp. Take it
-	# out of physics, so only the server body can trigger the natural overlap.
-	client_remote.collision_layer = 0
-	client_remote.collision_mask = 0
-
 	_capture = TestSupport.start_log_capture()
 	# No explicit touch: the stream carries the body onto StairsUp, and the trigger's
 	# deferred touch ascends it on the server's next physics frame.
