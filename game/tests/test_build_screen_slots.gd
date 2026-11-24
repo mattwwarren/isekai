@@ -54,7 +54,7 @@ func test_locked_slots_show_the_held_count_and_no_price() -> void:
 
 	var text := _refreshed_text(_player)
 
-	assert_str(text).contains(RunSlots.HELD_LINE % 2)
+	assert_str(text).contains(RunSlots.held_line(2))
 	assert_str(text).not_contains(_price_prefix())
 
 
@@ -63,7 +63,7 @@ func test_unlocked_slots_show_the_held_count_and_the_next_price() -> void:
 
 	var text := _refreshed_text(_player)
 
-	assert_str(text).contains(RunSlots.HELD_LINE % 2)
+	assert_str(text).contains(RunSlots.held_line(2))
 	assert_str(text).contains(RunSlots.PRICE_LINE % 30.0)
 
 
@@ -74,7 +74,7 @@ func test_five_held_hides_the_price_even_when_unlocked() -> void:
 
 	var text := _refreshed_text(_player)
 
-	assert_str(text).contains(RunSlots.HELD_LINE % 5)
+	assert_str(text).contains(RunSlots.held_line(5))
 	assert_str(text).not_contains(_price_prefix())
 
 
@@ -86,14 +86,14 @@ func test_another_bodys_slots_never_show_on_this_bodys_screen() -> void:
 	_store(_arena, ACTOR, {"held": 2, "unlocked": true, "next_price": 30.0})
 	var text := _refreshed_text(_player)
 
-	assert_str(text).contains(RunSlots.HELD_LINE % 2)
-	assert_str(text).not_contains(RunSlots.HELD_LINE % 4)
+	assert_str(text).contains(RunSlots.held_line(2))
+	assert_str(text).not_contains(RunSlots.held_line(4))
 	assert_str(text).not_contains(RunSlots.PRICE_LINE % 70.0)
 
 
 func test_a_cleared_entry_hides_both_lines_again() -> void:
 	_store(_arena, ACTOR, {"held": 3, "unlocked": true, "next_price": 50.0})
-	assert_str(_refreshed_text(_player)).contains(RunSlots.HELD_LINE % 3)
+	assert_str(_refreshed_text(_player)).contains(RunSlots.held_line(3))
 
 	RunSlots.clear(_arena.run_state.body_slots, ACTOR)
 	var text := _refreshed_text(_player)
@@ -128,14 +128,14 @@ func test_each_peer_shows_its_own_bodys_slots_and_never_the_others() -> void:
 	)
 
 	var client_text := _refreshed_text(client_body)
-	assert_str(client_text).contains(RunSlots.HELD_LINE % 2)
+	assert_str(client_text).contains(RunSlots.held_line(2))
 	assert_str(client_text).contains(RunSlots.PRICE_LINE % 30.0)
-	assert_str(client_text).not_contains(RunSlots.HELD_LINE % 4)
+	assert_str(client_text).not_contains(RunSlots.held_line(4))
 	assert_str(client_text).not_contains(RunSlots.PRICE_LINE % 70.0)
 	var host_text := _refreshed_text(host)
-	assert_str(host_text).contains(RunSlots.HELD_LINE % 4)
+	assert_str(host_text).contains(RunSlots.held_line(4))
 	assert_str(host_text).contains(RunSlots.PRICE_LINE % 70.0)
-	assert_str(host_text).not_contains(RunSlots.HELD_LINE % 2)
+	assert_str(host_text).not_contains(RunSlots.held_line(2))
 	assert_str(host_text).not_contains(RunSlots.PRICE_LINE % 30.0)
 
 
@@ -168,8 +168,41 @@ func test_a_joiner_reads_slots_stored_before_it_arrived() -> void:
 		return
 	assert_str(client_body.actor_id).is_equal(actor_id)
 	var text := _refreshed_text(client_body)
-	assert_str(text).contains(RunSlots.HELD_LINE % 3)
+	assert_str(text).contains(RunSlots.held_line(3))
 	assert_str(text).contains(RunSlots.PRICE_LINE % 50.0)
+
+
+## One held reads singular: a capacity in the plain register, not a past event.
+func test_one_held_reads_as_a_singular_capacity() -> void:
+	_store(_arena, ACTOR, {"held": 1, "unlocked": false, "next_price": 0.0})
+
+	var text := _refreshed_text(_player)
+
+	assert_str(text).contains("If you die, you can keep 1 skill")
+	assert_str(text).not_contains("kept through")
+	assert_str(text).not_contains("keep 1 skills")
+	assert_str(text).not_contains(_price_prefix())
+
+
+func test_two_or_more_held_read_as_a_plural_capacity() -> void:
+	for held: int in [2, 3, 5]:
+		_store(_arena, ACTOR, {"held": held, "unlocked": false, "next_price": 0.0})
+
+		var text := _refreshed_text(_player)
+
+		assert_str(text).contains("If you die, you can keep %d skills" % held)
+		assert_str(text).not_contains("kept through")
+
+
+func test_the_price_line_is_unchanged_by_the_capacity_wording() -> void:
+	_store(_arena, ACTOR, {"held": 2, "unlocked": true, "next_price": 30.0})
+
+	var text := _refreshed_text(_player)
+
+	assert_str(text).contains(
+		"One more costs 30 proficiency, taken from the skills you do not keep"
+	)
+	assert_str(text).contains(RunSlots.PRICE_LINE % 30.0)
 
 
 func _store(arena: Arena, actor_id: String, slots: Dictionary) -> void:
@@ -190,7 +223,7 @@ func _refreshed_text(body: PlayerActor) -> String:
 
 
 func _held_prefix() -> String:
-	return RunSlots.HELD_LINE.get_slice("%", 0)
+	return RunSlots.HELD_LINE_MANY.get_slice("%", 0)
 
 
 func _price_prefix() -> String:

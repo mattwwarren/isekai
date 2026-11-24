@@ -154,13 +154,29 @@ func test_the_price_shows_only_when_unlocked_and_under_five() -> void:
 func test_build_lines_name_the_held_slots_and_the_price_only_when_shown() -> void:
 	var by_actor := {}
 	RunSlots.store(by_actor, ACTOR, {"held": 2, "unlocked": false, "next_price": 30.0})
-	assert_array(RunSlots.build_lines(by_actor, ACTOR)).is_equal([RunSlots.HELD_LINE % 2])
+	assert_array(RunSlots.build_lines(by_actor, ACTOR)).is_equal([RunSlots.held_line(2)])
 
 	RunSlots.store(by_actor, ACTOR, {"held": 2, "unlocked": true, "next_price": 30.0})
 	assert_array(RunSlots.build_lines(by_actor, ACTOR)).is_equal(
-		[RunSlots.HELD_LINE % 2, RunSlots.PRICE_LINE % 30.0]
+		[RunSlots.held_line(2), RunSlots.PRICE_LINE % 30.0]
 	)
 	assert_array(RunSlots.build_lines(by_actor, OTHER)).is_empty()
+
+
+func test_held_line_picks_the_singular_or_plural_form() -> void:
+	assert_str(RunSlots.held_line(1)).is_equal("If you die, you can keep 1 skill")
+	assert_str(RunSlots.held_line(2)).is_equal("If you die, you can keep 2 skills")
+	assert_str(RunSlots.held_line(5)).is_equal("If you die, you can keep 5 skills")
+
+
+## `store` clamps held to at least one, so a zero from the oracle shows the
+## singular line rather than "keep 0 skills".
+func test_a_zero_held_clamps_to_one_and_reads_singular() -> void:
+	var by_actor := {}
+	RunSlots.store(by_actor, ACTOR, {"held": 0, "unlocked": false, "next_price": 0.0})
+	assert_array(RunSlots.build_lines(by_actor, ACTOR)).is_equal(
+		["If you die, you can keep 1 skill"]
+	)
 
 
 # --- The link ----------------------------------------------------------------
@@ -253,7 +269,7 @@ func test_the_authority_stores_a_hosted_bodys_slots_and_refreshes_its_screen() -
 	_arena._on_slots_received(ACTOR, {"held": 2, "unlocked": true, "next_price": 30.0})
 
 	assert_int(RunSlots.held_for(_arena.run_state.body_slots, ACTOR)).is_equal(2)
-	assert_str(screen._content.text).contains(RunSlots.HELD_LINE % 2)
+	assert_str(screen._content.text).contains(RunSlots.held_line(2))
 	assert_str(screen._content.text).contains(RunSlots.PRICE_LINE % 30.0)
 
 
@@ -285,7 +301,7 @@ func test_identical_slots_redraw_nothing_and_a_change_overwrites_and_redraws() -
 	_arena._on_slots_received(ACTOR, UNLOCKED_THREE)
 
 	assert_int(RunSlots.held_for(_arena.run_state.body_slots, ACTOR)).is_equal(3)
-	assert_str(screen._content.text).contains(RunSlots.HELD_LINE % 3)
+	assert_str(screen._content.text).contains(RunSlots.held_line(3))
 	assert_str(screen._content.text).contains(RunSlots.PRICE_LINE % 10.0)
 
 
