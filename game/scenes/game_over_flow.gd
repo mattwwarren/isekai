@@ -614,7 +614,11 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 	if not home.is_empty() and arena.warp_to(home, player):
 		queued_for_another_floor = Arena.floor_from_checkpoint_key(home) != arena.floor_index
 	else:
-		arena.floor_state.place_at_entry(player)
+		# The entry placement writes the server's copy only; no floor build follows to
+		# tell the owning client (#1203).
+		if arena.floor_state.place_at_entry(player):
+			var placed: Array[PlayerActor] = [player]
+			arena.turn_controller._remote_player_protocol.send_landings(placed)
 	if not queued_for_another_floor:
 		# Keep `is_dead` true until the body has its final position. This also
 		# lets the local death overlay finish when respawn returns to the exact
