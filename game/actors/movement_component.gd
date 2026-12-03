@@ -7,6 +7,10 @@ extends Node
 
 enum Mode { WALK, SPRINT, SNEAK }
 
+## Shape queries include contact. Inset this one slightly so a merely adjacent
+## body stays solid when the player steps toward it.
+const _OVERLAP_QUERY_MARGIN := -0.001
+
 @export
 var movement_params: MovementParams = preload("res://resources/defaults/movement_params.tres")
 
@@ -61,10 +65,63 @@ func turn_step(direction: Vector2, distance_px: float) -> bool:
 		return false
 	hard_stop()
 	var before := _body.global_position
-	_body.move_and_collide(direction.normalized() * distance_px)
+	_move_turn_step(direction.normalized() * distance_px)
 	if _body.has_method("post_move_step"):
 		_body.post_move_step()
 	return _body.global_position.distance_to(before) > 0.001
+
+
+func _move_turn_step(motion: Vector2) -> void:
+	var guarded := _body as GuardedBody
+	if guarded == null or (_body.collision_mask & PhysicsLayers.ACTOR) == 0:
+		_body.move_and_collide(motion)
+		return
+	var shape := guarded._collision_shape()
+	if shape == null or shape.disabled:
+		_body.move_and_collide(motion)
+		return
+	var exceptions := _except_starting_overlaps(shape)
+	if exceptions.is_empty() or _can_leave_overlaps(shape, motion, exceptions):
+		_body.move_and_collide(motion)
+	for actor in exceptions:
+		_body.remove_collision_exception_with(actor)
+
+
+func _except_starting_overlaps(shape: CollisionShape2D) -> Array[PhysicsBody2D]:
+	var existing := _body.get_collision_exceptions()
+	var added: Array[PhysicsBody2D] = []
+	for hit in DodgePushOut.actor_overlaps(_body, shape, Vector2.ZERO, _OVERLAP_QUERY_MARGIN):
+		var actor := hit.get("collider") as GuardedBody
+		if actor == null or existing.has(actor) or added.has(actor):
+			continue
+		# The physics query can still see an actor's old position immediately
+		# after a warp. Only grant an exception at its current transform.
+		var other_shape := actor._collision_shape()
+		if (
+			other_shape == null
+			or other_shape.disabled
+			or other_shape.shape == null
+			or not shape.shape.collide(
+				shape.global_transform, other_shape.shape, other_shape.global_transform
+			)
+		):
+			continue
+		_body.add_collision_exception_with(actor)
+		added.append(actor)
+	return added
+
+
+## Sweep with walls and other bodies still solid. If they clip the step, only
+## move when the clipped destination still clears the bodies we just excepted.
+func _can_leave_overlaps(
+	shape: CollisionShape2D, motion: Vector2, exceptions: Array[PhysicsBody2D]
+) -> bool:
+	var collision := _body.move_and_collide(motion, true)
+	var travel := motion if collision == null else collision.get_travel()
+	for hit in DodgePushOut.actor_overlaps(_body, shape, travel, _OVERLAP_QUERY_MARGIN):
+		if exceptions.has(hit.get("collider")):
+			return false
+	return true
 
 
 func max_speed() -> float:

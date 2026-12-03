@@ -141,6 +141,85 @@ func test_movement_component_hard_stop_zeroes_velocity() -> void:
 	)
 
 
+func test_a_board_step_can_leave_an_exact_npc_overlap_in_each_direction() -> void:
+	var player := _add_board_step_player()
+	var npc := _add_step_obstacle(Vector2.ZERO)
+
+	for direction: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+		player.global_position = npc.global_position
+		await TestSupport.advance_one_physics_frame(self)
+		var step := direction * PlayerActor.TURN_MOVE_STEP_PX
+		assert_bool(player.movement_component.turn_step(direction, step.length())).is_true()
+		assert_vector(player.global_position).is_equal_approx(
+			npc.global_position + step, Vector2.ONE * 0.001
+		)
+		assert_array(player.get_collision_exceptions()).is_empty()
+
+
+func test_a_board_step_from_an_overlap_still_stops_at_a_wall() -> void:
+	var player := _add_board_step_player()
+	_add_step_obstacle(Vector2.ZERO)
+	var wall := auto_free(StaticBody2D.new()) as StaticBody2D
+	var collision := CollisionShape2D.new()
+	var box := RectangleShape2D.new()
+	box.size = Vector2(4.0, 100.0)
+	collision.shape = box
+	wall.add_child(collision)
+	add_child(wall)
+	wall.global_position.x = player.half_extent() + box.size.x * 0.5
+	await TestSupport.advance_one_physics_frame(self)
+
+	(
+		assert_bool(
+			player.movement_component.turn_step(Vector2.RIGHT, PlayerActor.TURN_MOVE_STEP_PX)
+		)
+		. is_false()
+	)
+	assert_vector(player.global_position).is_equal(Vector2.ZERO)
+	assert_array(player.get_collision_exceptions()).is_empty()
+
+
+func test_a_board_step_from_an_overlap_treats_a_touching_npc_as_solid() -> void:
+	var player := _add_board_step_player()
+	_add_step_obstacle(Vector2.ZERO)
+	var touching := _add_step_obstacle(Vector2.RIGHT * player.half_extent() * 2.0)
+	await TestSupport.advance_one_physics_frame(self)
+
+	(
+		assert_bool(
+			player.movement_component.turn_step(Vector2.RIGHT, PlayerActor.TURN_MOVE_STEP_PX)
+		)
+		. is_false()
+	)
+	assert_vector(player.global_position).is_equal(Vector2.ZERO)
+
+	player.add_collision_exception_with(touching)
+	(
+		assert_bool(
+			player.movement_component.turn_step(Vector2.RIGHT, PlayerActor.TURN_MOVE_STEP_PX)
+		)
+		. is_true()
+	)
+	assert_array(player.get_collision_exceptions()).contains_exactly([touching])
+
+
+func _add_board_step_player() -> PlayerActor:
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(player)
+	player.set_physics_process(false)
+	player.movement_component.set_physics_process(false)
+	return player
+
+
+func _add_step_obstacle(at: Vector2) -> NPCSquare:
+	var npc: NPCSquare = auto_free(TestSupport.make_npc())
+	add_child(npc)
+	npc.global_position = at
+	npc.set_physics_process(false)
+	npc.movement_component.set_physics_process(false)
+	return npc
+
+
 func _accelerate_to_top_speed(component: MovementComponent) -> Vector2:
 	var velocity := Vector2.ZERO
 	for _frame in MAX_FRAMES:

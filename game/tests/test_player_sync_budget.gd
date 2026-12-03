@@ -41,6 +41,7 @@ const GROWN := {
 	PLAYER_SCENE:
 	[
 		".:recent_skill_fires",
+		".:fire_preview",
 		"VerbController:verb_modifiers",
 		".:attributes",
 		".:stat_modifiers",

@@ -1,11 +1,8 @@
 extends GdUnitTestSuite
 # RFC 0016 B3 over the real ENet loopback (D-HOLD, D-AUTH, R1): a client's held press rides in
 # `aim` and the authority honours it, so the server Event reports `skills_fired == []`. A
-# malformed hold resolves as an unheld press. The fire preview is hidden on a remote guest's
-# replica (`FirePreview.available`, R1): the authority's event window is not replicated there,
-# so a guest cannot predict its own fires. The replicated preview is #1121. This loopback
-# shares the `EventSink` autoload across peers, so it cannot prove a guest's preview is right;
-# it proves only the availability gate.
+# malformed hold resolves as an unheld press. `test_networking_fire_preview.gd` covers
+# the guest's authority-computed preview (#1121).
 
 const DODGE_EFFECT_VALUE := 1.0
 
@@ -77,15 +74,6 @@ func test_a_client_malformed_hold_resolves_as_an_unheld_press() -> void:
 	await _net.pump_until(func() -> bool: return EventSink.events().size() > before)
 	var event: Dictionary = EventSink.events()[-1]
 	assert_int((event[ContractVocabulary.EVENT_SKILLS_FIRED_FIELD] as Array).size()).is_equal(1)
-
-
-func test_the_preview_is_hidden_on_a_remote_guest_and_shown_on_the_server() -> void:
-	var joined := await _join()
-	var server_actor: Actor = joined[0]
-	var client_actor: Actor = joined[1]
-
-	assert_bool(FirePreview.available(client_actor)).is_false()
-	assert_bool(FirePreview.available(server_actor)).is_true()
 
 
 ## #1172 (D-SELF): the reason reads only the local player's own body. The listen-server host

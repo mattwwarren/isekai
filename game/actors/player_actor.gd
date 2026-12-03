@@ -62,6 +62,11 @@ var turn_idle_protected := false
 ## class-definitions-order puts every public field ahead of the private ones.
 var calm_bonus := 0.0
 
+## The authority's next unheld press for this body. Mode 2 in the server
+## synchronizer sends changes only. Empty until the first preview arrives.
+var fire_preview: Dictionary = {}
+
+var _fire_preview_publisher := FirePreview.Publisher.new()
 var _predicted_position := Vector2.ZERO
 var _turn_move_held := false
 ## A networked move stays latched until the authority pairs its target and
@@ -121,6 +126,8 @@ func _process(delta: float) -> void:
 	super(delta)
 	if is_local_player():
 		camera_rig._keep_camera_body_visible()
+	elif multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		_fire_preview_publisher.refresh(self)
 
 
 func _physics_process(_delta: float) -> void:

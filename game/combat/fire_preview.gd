@@ -5,13 +5,9 @@ extends RefCounted
 ## battle panel and the touch surface. A presentation prediction. The authority decides
 ## what fires (D-AUTH); this only reads the same selection it runs.
 ##
-## `read` calls `EffectInterpreter.select_fired`, the function `effective_spec` runs, so
-## there is no second copy of the matcher, the order or the mana gate. The prediction is
-## exact on the listen-server host and in solo play, where the authority's `EventSink`
-## window is local. A remote guest's window is empty (the sink is filled only on the
-## authority), so `available` is false there and the preview line is hidden rather than
-## showing a wrong "fires: none". The replicated, authority-computed preview for guests is
-## filed as #1121.
+## The authority calls `EffectInterpreter.select_fired`, the same matcher, order and mana
+## gate that `effective_spec` uses. Its own UI reads that selection live. A remote guest's
+## event window is empty, so its UI reads the authority's replicated selection (#1121).
 ##
 ## `why` (#1172) says why a held skill did not fire, for the local player's own body only
 ## (D-SELF): a read-only classifier over `select_fired`'s own inputs, never a second copy of
@@ -57,12 +53,52 @@ const COUNT_FORMAT := "+%d"
 const COUNT_SEP := " · "
 
 
+## One publisher per body. Refresh only when the matcher or mana gate inputs
+## change, then replace the replicated snapshot only if its contents changed.
+class Publisher:
+	var _event_count := -1
+	var _last_event: Variant
+	var _ledger: Array
+	var _armed_ids: Variant
+	var _mana := INF
+	var _motif_revision := -1
+
+	func refresh(player: PlayerActor) -> void:
+		var events := EventSink.events()
+		var last_event: Variant = null if events.is_empty() else events[-1]
+		var armed_ids: Variant = ArmedHand.armed_ids_for(player)
+		if (
+			_event_count == events.size()
+			and is_same(_last_event, last_event)
+			and is_same(_ledger, SkillLedger.skills)
+			and _armed_ids == armed_ids
+			and _mana == player.mana_component.current
+			and _motif_revision == MotifCatalog.mined_revision
+		):
+			return
+		_event_count = events.size()
+		_last_event = last_event
+		_ledger = SkillLedger.skills
+		_armed_ids = armed_ids
+		_mana = player.mana_component.current
+		_motif_revision = MotifCatalog.mined_revision
+		var preview := FirePreview._authority_read(player)
+		if preview != player.fire_preview:
+			player.fire_preview = preview
+
+
 ## Reads the set the next unheld press would fire for `actor`:
 ## `{"ids": Array, "names": Array, "mana": float}`, in armed order. Pure: it writes no
 ## gate-fail stamp, so calling it does not change what the authority reports.
 static func read(actor: Actor) -> Dictionary:
-	if actor == null:
-		return {"ids": [], "names": [], "mana": 0.0}
+	if available(actor):
+		if ActorAttributes.is_replica(actor):
+			return (actor as PlayerActor).fire_preview.duplicate(true)
+		return _authority_read(actor)
+	return {"ids": [], "names": [], "mana": 0.0}
+
+
+static func _authority_read(actor: Actor) -> Dictionary:
 	var selection := EffectInterpreter.select_fired(actor)
 	var names: Array = []
 	for skill: Dictionary in selection["skills"]:
@@ -81,11 +117,15 @@ static func line(preview: Dictionary, holding: bool) -> String:
 	return "fires: %s (mana %.0f)" % [", ".join(names), float(preview.get("mana", 0.0))]
 
 
-## Whether the preview is shown on this peer. False on a connected client's replica (the
-## authority's event window is not replicated there); true offline and on the listen-server
-## host. `ActorAttributes.is_replica` already encodes that condition.
+## Offline and the host can read the event window directly. A guest shows its
+## own body's preview once the first authoritative snapshot has arrived.
 static func available(actor: Actor) -> bool:
-	return actor != null and not ActorAttributes.is_replica(actor)
+	if actor == null:
+		return false
+	if not ActorAttributes.is_replica(actor):
+		return true
+	var player := actor as PlayerActor
+	return player != null and player.is_local_player() and not player.fire_preview.is_empty()
 
 
 ## Why each held skill that will not fire on the next unheld press did not, as rows
@@ -178,7 +218,7 @@ static func _may_read_why(actor: Actor) -> bool:
 		return false
 	return (
 		(actor as PlayerActor).is_local_player()
-		and available(actor)
+		and not ActorAttributes.is_replica(actor)
 		and EffectInterpreter.may_apply_skills(actor.actor_id)
 	)
 

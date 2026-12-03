@@ -26,6 +26,9 @@ extends Node
 ## The prefix the oracle's miner puts on every model-mined motif id.
 const MINED_ID_PREFIX := "mined:"
 
+## Invalidate reads of the last pending press even when a replayed grant
+## replaces its motif document without replacing the skill ledger.
+var mined_revision := 0
 var _motifs: Dictionary = {}
 var _loaded := false
 var _mined: Dictionary = {}
@@ -65,12 +68,14 @@ func register_mined(doc: Dictionary) -> bool:
 		push_error("motif_catalog: refused runtime motif %s: %s" % [motif_id, refusal])
 		return false
 	_mined[motif_id] = doc.duplicate(true)
+	mined_revision += 1
 	return true
 
 
 ## Forgets every registered mined document; the shipped ones stay.
 func clear_mined() -> void:
 	_mined = {}
+	mined_revision += 1
 
 
 func _ready() -> void:
