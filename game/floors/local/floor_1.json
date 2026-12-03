@@ -107,14 +107,7 @@
     }
   ],
   "personas": [],
-  "rumors": [
-    {
-      "id": "rumor:world-1:9:0",
-      "about": "floor",
-      "subject": "9",
-      "text": "Something on floor 9 answers to the-choirmaster"
-    }
-  ],
+  "rumors": [],
   "checkpoint": "room:3",
   "heal_on_kill": 1.0,
   "pool_on_defeat": {
