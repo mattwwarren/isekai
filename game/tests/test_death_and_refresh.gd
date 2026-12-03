@@ -412,7 +412,7 @@ func _npc_named(actor_id: String) -> NPCSquare:
 	return null
 
 
-func _spawn(persona_id: String) -> Dictionary:
+func _persona_spawn_entry(persona_id: String) -> Dictionary:
 	return {
 		"room": "room:0",
 		"actor_kind": "neutral",
@@ -440,7 +440,7 @@ func _floor_doc(heal_on_kill: float = 1.0) -> Dictionary:
 			{"id": "room:1", "kind": "boss", "depth": 1, "w": 12, "h": 8},
 		],
 		"edges": [["room:0", "room:1"]],
-		"spawns": [_spawn("persona:0:0")],
+		"spawns": [_persona_spawn_entry("persona:0:0")],
 		"personas": [TestSupport.make_persona("persona:0:0", "Oreni")],
 		"rumors": [],
 		"boss":
@@ -463,5 +463,5 @@ func _floor_doc_with_replacement() -> Dictionary:
 	var personas: Array = doc["personas"]
 	personas.append(TestSupport.make_persona("persona:0:1", "Vess"))
 	var spawns: Array = doc["spawns"]
-	spawns.append(_spawn("persona:0:1"))
+	spawns.append(_persona_spawn_entry("persona:0:1"))
 	return doc

@@ -185,7 +185,7 @@ func test_a_zero_held_clamps_to_one_and_reads_singular() -> void:
 ## The recorded fixture end to end: the link emits the body's slots once, the
 ## refresh it rides still fires, and the authority stores them for its body.
 func test_the_recorded_slots_refresh_emits_slots_received_and_is_stored() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 
 	var recorded := ContractFixtures.link_message_fixture(
 		self, "valid", "54_refresh_with_slots.json"
@@ -212,7 +212,7 @@ func test_the_recorded_slots_refresh_emits_slots_received_and_is_stored() -> voi
 
 
 func test_a_floor_only_refresh_emits_no_slots() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 
 	_peer.deliver(_refresh_frame(1, 3))
 	OracleLink.poll(TestSupport.LINK_TICK)
@@ -241,7 +241,7 @@ func test_a_slots_refresh_without_an_actor_is_refused_and_emits_nothing() -> voi
 
 ## A refresh that names the body but carries no `slots` leaves what is stored.
 func test_a_refresh_without_slots_leaves_the_stored_entry_unchanged() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	_peer.deliver(
 		ContractFixtures.link_message_fixture(self, "valid", "54_refresh_with_slots.json")
 	)
@@ -526,7 +526,7 @@ func _assert_scripted_let_go_keeps_one() -> void:
 ## reconcile runs before `slots_received` fires, so every subscriber reads the
 ## settled ledger.
 func test_a_refused_buy_forgets_the_extra_skill_once_the_death_is_acked() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	_grant_pair(ACTOR)
 	var death_seq := _send_bought_death()
 	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(1, death_seq))
@@ -552,7 +552,7 @@ func test_a_refused_buy_forgets_the_extra_skill_once_the_death_is_acked() -> voi
 ## stale-low (`held` above it) forgets nothing, and the answer consumes the
 ## record, so a later refusal-shaped refresh finds nothing to act on.
 func test_an_answer_at_or_above_the_named_count_forgets_nothing_and_consumes_the_record() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	_grant_pair(ACTOR)
 	var seq := 0
 	for held: int in [2, 3, 5]:
@@ -590,7 +590,7 @@ func test_an_answer_at_or_above_the_named_count_forgets_nothing_and_consumes_the
 ## sent one, sent an ordinary death, had a later ordinary death erase the record,
 ## or died offline where nothing is recorded at all.
 func test_a_refresh_with_no_bought_death_on_record_forgets_nothing() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	_grant_pair(ACTOR)
 
 	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(1, 999))
@@ -632,7 +632,7 @@ func test_a_refresh_with_no_bought_death_on_record_forgets_nothing() -> void:
 ## just short of it, and one after a hello just short of it all prune nothing.
 ## The record survives each, and a hello covering it settles it as an ack does.
 func test_a_refresh_the_death_is_not_acked_for_forgets_nothing() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	_grant_pair(ACTOR)
 	var death_seq := _send_bought_death()
 
@@ -661,7 +661,7 @@ func test_a_refresh_the_death_is_not_acked_for_forgets_nothing() -> void:
 ## it, even when that body holds the same ids, and each body's own answer trims
 ## only that body.
 func test_each_body_is_answered_only_by_its_own_refresh() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	_grant_pair(ACTOR)
 	_grant_pair(OTHER)
 	var death_seq := _send_bought_death(ACTOR)
@@ -691,7 +691,7 @@ func test_each_body_is_answered_only_by_its_own_refresh() -> void:
 ## the replay's answer trims once, and a skill granted again afterwards is not
 ## trimmed by a duplicate answer.
 func test_a_death_replayed_after_a_dropped_socket_reconciles_once() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	_grant_pair(ACTOR)
 	var death_seq := _send_bought_death()
 
@@ -711,7 +711,7 @@ func test_a_death_replayed_after_a_dropped_socket_reconciles_once() -> void:
 ## A5: the newest death for a body supersedes its record, so the answer trims
 ## what the newer death named, never what an older one did.
 func test_a_newer_death_supersedes_the_pending_record() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	_grant_pair(ACTOR)
 	(
 		assert_bool(
@@ -733,12 +733,12 @@ func test_a_newer_death_supersedes_the_pending_record() -> void:
 ## A new link is a new world (`configure` runs `shutdown`, as a scene reload
 ## does through `GameBootstrap`): a record from the old one answers nothing.
 func test_reconfiguring_the_link_clears_the_pending_record() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	_grant_pair(ACTOR)
 	_send_bought_death()
 
 	_peer = LinkSupport.StubPeer.new()
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 
 	assert_dict(OracleLink._bought_keeps).is_empty()
 	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(1, 999))
@@ -781,11 +781,6 @@ func test_the_answer_still_reconciles_after_the_beat_settled_and_the_arena_is_go
 	_deliver_slots(2, ACTOR, 1)
 
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(["skill:answering-step"]))
-
-
-func _connect_link() -> void:
-	OracleLink.peer_factory = func() -> Variant: return _peer
-	LinkSupport.connect_oracle_link()
 
 
 ## A refresh shaped like `54_refresh_with_slots.json`, with `actor` and `slots`
@@ -883,7 +878,7 @@ func _let_go_buying_a_slot() -> int:
 	_grant(BOUGHT_NAMES[1], 12.0)
 	_grant(PAYER, 10.0)
 	RunSlots.store(_arena.run_state.body_slots, ACTOR, ONE_UNLOCKED)
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING, KILLER)
 
 	_arena.turn_controller.request_downed_action(
