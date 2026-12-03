@@ -71,7 +71,7 @@ func test_a_fresh_player_reads_the_neutral_wis() -> void:
 
 
 func test_a_refresh_frame_sets_the_actors_attributes_to_the_frames_values() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 
 	LinkSupport.deliver_frame(
 		_peer, ContractFixtures.link_message_fixture(self, "valid", ATTRIBUTES_FIXTURE)
@@ -81,7 +81,7 @@ func test_a_refresh_frame_sets_the_actors_attributes_to_the_frames_values() -> v
 
 
 func test_a_frame_without_attributes_leaves_the_prior_values() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	LinkSupport.deliver_frame(
 		_peer, ContractFixtures.link_message_fixture(self, "valid", ATTRIBUTES_FIXTURE)
 	)
@@ -106,7 +106,7 @@ func test_a_frame_without_attributes_leaves_the_prior_values() -> void:
 
 
 func test_a_newer_frame_replaces_the_values() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	LinkSupport.deliver_frame(
 		_peer, ContractFixtures.link_message_fixture(self, "valid", ATTRIBUTES_FIXTURE)
 	)
@@ -124,7 +124,7 @@ func test_a_newer_frame_replaces_the_values() -> void:
 ## D-ATTR: the frame is absolute, and the `wis` setter writes the same store, so
 ## the next frame overwrites a direct write.
 func test_there_is_one_wis_the_frame_and_the_setter_write_the_same_store() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	LinkSupport.deliver_frame(
 		_peer, ContractFixtures.link_message_fixture(self, "valid", ATTRIBUTES_FIXTURE)
 	)
@@ -180,7 +180,7 @@ func test_a_survival_level_up_still_raises_the_maxima_offline() -> void:
 ## touches only the local verb specs, and the attribute store stays as the frame
 ## left it.
 func test_a_social_level_up_raises_power_and_lowers_cost_and_leaves_wis_alone() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	LinkSupport.deliver_frame(
 		_peer, ContractFixtures.link_message_fixture(self, "valid", ATTRIBUTES_FIXTURE)
 	)
@@ -219,7 +219,7 @@ func test_a_wis_write_before_any_frame_leaves_a_partial_store_that_reads_neutral
 ## The route `test_social_verbs.gd`'s wis-defence test takes: a hostile resolves
 ## the verb against the player, and the will lost is read back.
 func test_social_will_damage_reads_the_frames_wis() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 	LinkSupport.deliver_frame(
 		_peer, ContractFixtures.link_message_fixture(self, "valid", ATTRIBUTES_FIXTURE)
 	)
@@ -241,7 +241,7 @@ func test_social_will_damage_reads_the_frames_wis() -> void:
 
 
 func test_a_frame_for_an_unhosted_body_changes_nothing() -> void:
-	_connect_link()
+	LinkSupport.connect_oracle_link(_peer)
 
 	(
 		LinkSupport
@@ -379,11 +379,6 @@ func _assert_attributes(actor: Actor, expected: Dictionary) -> void:
 			. override_failure_message("attribute %s" % key)
 			. is_equal(float(expected[key]))
 		)
-
-
-func _connect_link() -> void:
-	OracleLink.peer_factory = func() -> Variant: return _peer
-	LinkSupport.connect_oracle_link()
 
 
 ## A refresh for `floor`, with whatever else `extra` carries in its payload.

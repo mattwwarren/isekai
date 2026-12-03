@@ -147,9 +147,11 @@ static func make_ack_frame(seq: int, watermark: int) -> Dictionary:
 	return {"type": "ack", "seq": seq, "payload": {"seq": watermark}}
 
 
-## Points `OracleLink` at the stub address and polls once, so it is configured and
-## the suite's stubbed peer is connected. The suite's teardown resets it.
-static func connect_oracle_link() -> void:
+## Connects the suite's stubbed peer at the shared test address. Passing a peer
+## installs it as the factory before configuring and polling the link.
+static func connect_oracle_link(peer: StubPeer = null) -> void:
+	if peer != null:
+		OracleLink.peer_factory = func() -> Variant: return peer
 	OracleLink.configure(TestSupport.ORACLE_URL, TestSupport.ORACLE_WORLD, "")
 	OracleLink.poll(TestSupport.LINK_TICK)
 

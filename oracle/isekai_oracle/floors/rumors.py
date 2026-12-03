@@ -22,11 +22,10 @@ holds an ``about: player`` rumor (``adventurer_rumors``). Whether a floor
 generates any rumor at all is its caller's decision (``floors.document``: no
 adventurer or kin, no pool).
 
-``game/floors/record_rumors.gd``, the offline twin of ``mint_record_rumors``,
-is knowingly not changed by A3 and now diverges: its ``overlay()`` keeps the
-base pool whole, caps at ``RUMOR_COUNT_MAX := 6`` and attaches record rumors to
-any persona, where the oracle mints exactly ``min(candidates, lost.facts)``,
-uncapped and lost-only. Bringing the twin to D-RUMORCARRY is follow-up debt.
+The offline twin (``game/floors/record_rumors.gd``) also mints only for a lost
+persona. It keeps its existing pool cap of six and pocket cap of two, so
+minting stops when either is full. Offline generation does not place a lost
+persona, so a generated floor carries only the rotation stamp.
 """
 
 from __future__ import annotations

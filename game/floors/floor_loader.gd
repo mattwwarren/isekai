@@ -261,9 +261,9 @@ func _load_local(floor: int) -> void:
 	_accept(_remembered(JSON.parse_string(file.get_as_text())), path)
 
 
-## An offline floor as the last wiped run left it: bundled and generated alike,
-## so the record reaches floors 0-2 too. Anything that is not a document passes
-## through for `_accept` to refuse.
+## Stamp the local record's rotation on bundled and generated floors alike.
+## Only a lost persona carries the record's rumors. Anything that is not a
+## document passes through for `_accept` to refuse.
 func _remembered(parsed: Variant) -> Variant:
 	if not parsed is Dictionary:
 		return parsed

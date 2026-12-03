@@ -98,6 +98,15 @@ func joined(suite: GdUnitTestSuite) -> Array:
 	return pair
 
 
+## Both copies of the joined player by role. An empty result lets callers
+## stop after the join assertion has already reported a failure.
+func joined_players(suite: GdUnitTestSuite) -> Dictionary:
+	var pair := await joined(suite)
+	if pair[0] == null or pair[1] == null:
+		return {}
+	return {"server": pair[0], "client": pair[1]}
+
+
 ## Waits for `actor_id` to reach the client, then for `done` to hold of the
 ## client's copy. Returns that copy (null if it never arrived). The caller
 ## asserts, as with `spawn_client_owned_player`.

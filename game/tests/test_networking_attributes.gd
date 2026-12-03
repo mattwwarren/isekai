@@ -41,7 +41,7 @@ func after_test() -> void:
 
 
 func test_a_refresh_carrying_attributes_reaches_every_peer() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
@@ -63,7 +63,7 @@ func test_a_refresh_carrying_attributes_reaches_every_peer() -> void:
 ## D-AUTH: the handler opens with the authority guard, so a frame a client's own
 ## link somehow relayed never lands there.
 func test_a_client_never_applies_a_frame_itself() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var client_actor: PlayerActor = bodies["client"]
@@ -80,7 +80,7 @@ func test_a_client_never_applies_a_frame_itself() -> void:
 ## store, if one were ever re-added, would self-heal on the next sync, so only a
 ## read before it tells the two apart.
 func test_a_client_social_level_up_leaves_the_replicated_attributes_at_the_servers_value() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
@@ -117,7 +117,7 @@ func test_a_client_social_level_up_leaves_the_replicated_attributes_at_the_serve
 ## the first frame the snapshot has landed (its `run_upgrade_levels` meta), so
 ## an unguarded delta is read before a later sync could heal it.
 func test_a_run_snapshot_sync_leaves_the_client_at_the_servers_value() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
@@ -154,7 +154,7 @@ func test_a_run_snapshot_sync_leaves_the_client_at_the_servers_value() -> void:
 ## The survival arm's non-suppression pin: on the authority the level raises both
 ## maxima and heals, and the four replicated values reach the owning client.
 func test_a_server_survival_level_up_raises_the_maxima_and_replicates() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
@@ -182,7 +182,7 @@ func test_a_server_survival_level_up_raises_the_maxima_and_replicates() -> void:
 ## first assertions come before any pump, since the next sync would heal a
 ## client-local value and hide it.
 func test_a_client_apply_to_player_leaves_hp_max_at_the_servers_value() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
@@ -214,7 +214,7 @@ func test_a_client_apply_to_player_leaves_hp_max_at_the_servers_value() -> void:
 
 ## The `max_mana` half of the same arm, and the pool `current` it refills.
 func test_a_client_apply_to_player_leaves_max_mana_at_the_servers_value() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
@@ -246,7 +246,7 @@ func test_a_client_apply_to_player_leaves_max_mana_at_the_servers_value() -> voi
 ## The scar cut writes the same replicated `hp_max`: a client that re-applies a
 ## scar its snapshot carries must not cut a second time on top of the server's.
 func test_a_client_scar_cut_is_not_applied_twice() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
@@ -272,24 +272,6 @@ func test_a_client_scar_cut_is_not_applied_twice() -> void:
 		. is_equal_approx(server_actor.hp_max, EPSILON)
 	)
 	assert_int(int(client_actor.get_meta("run_scars", 0))).is_equal(1)
-
-
-## The client-owned body and the server's copy of it, or `{}` after failing the
-## case when the loopback never connected.
-func _spawn() -> Dictionary:
-	var client_actor := await _net.spawn_client_owned_player() as PlayerActor
-	(
-		assert_object(client_actor)
-		. override_failure_message("NetLoopback never spawned the client's body")
-		. is_not_null()
-	)
-	if client_actor == null:
-		return {}
-	var server_actor := _net.server_arena.actor_for_peer(client_actor.owner_peer_id)
-	assert_object(server_actor).is_not_null()
-	if server_actor == null:
-		return {}
-	return {"server": server_actor, "client": client_actor}
 
 
 ## A frame applied on the server, and waited for on the client.

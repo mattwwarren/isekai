@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 
 ## The offline mirror remembers, end to end (RFC 0010 D-MEMORY, B3):
 ## a run that ends in death writes the
-## record through `GameOverFlow`, and the next launch's floors carry it. A launch
+## record through `GameOverFlow`, and the next launch's floors carry its rotation. A launch
 ## here is a fresh arena whose loader holds `LocalRecord.open(path)`, the way
 ## `GameBootstrap` arms it; a launch's floor documents are read off
 ## `FloorLoader.floor_loaded`, after the overlay. Every file lives under gdUnit4's
@@ -15,8 +15,6 @@ extends GdUnitTestSuite
 const _SEED := 20261007
 const _WORLD := "world-1"
 const _VESS := "persona:world-1:4:1"
-const _DEPTH_3 := "The last descender got as far as floor 3"
-const _VESS_UNSAID := "Vess died on floor 2, and nobody has said who"
 ## The bot case, after `test_full_run_bot_ascend.gd`, whose class doc explains
 ## the physics-tick budget and the dead rosters.
 const _MAX_PHYSICS_TICKS := 6000
@@ -69,12 +67,15 @@ func test_a_death_run_writes_the_record_and_the_next_launch_remembers_it() -> vo
 	var killed: Dictionary = written.previous["floors"]["2"]["killed"]
 	assert_dict(killed[_VESS]).is_equal({"name": "Vess", "killers": ["player"]})
 
-	var docs := await _launch_docs(LocalRecord.open(_path), [0, 2])
+	var docs := await _launch_docs(LocalRecord.open(_path), [0, 1, 2, 3])
 
-	assert_int(docs[0]["rotation"]).is_equal(1)
-	assert_array(_texts(docs[0]["rumors"])).is_equal([_DEPTH_3])
-	assert_int(docs[2]["rotation"]).is_equal(1)
-	assert_array(_texts(docs[2]["rumors"]).slice(2)).is_equal([_VESS_UNSAID, _DEPTH_3])
+	for floor in [0, 1, 2, 3]:
+		assert_int(docs[floor]["rotation"]).is_equal(1)
+	for floor in [0, 1, 3]:
+		assert_array(docs[floor]["rumors"]).is_empty()
+	var bundled := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 2)
+	assert_array(docs[2]["rumors"]).is_equal(bundled["rumors"])
+	assert_array(docs[2]["personas"]).is_equal(bundled["personas"])
 
 
 func test_a_fresh_launch_builds_the_floors_it_built_before_any_record() -> void:
@@ -365,10 +366,3 @@ func _bot_run(record: LocalRecord, stall := false) -> Dictionary:
 	arena.free()
 	await get_tree().process_frame
 	return result
-
-
-func _texts(pool: Array) -> Array:
-	var out: Array = []
-	for rumor: Dictionary in pool:
-		out.append(rumor["text"])
-	return out

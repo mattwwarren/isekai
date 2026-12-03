@@ -11,7 +11,9 @@ extends RefCounted
 ##
 ## Applied by `FloorLoader` to bundled and generated documents alike, after
 ## either is read and before it is validated. At rotation zero the document is
-## returned untouched, byte for byte. Offline mints four of the six strings:
+## returned untouched, byte for byte. The rotation is stamped even on floors
+## without a lost persona, which carry no new record rumors (RFC 0019 A3).
+## Offline mints four of the six strings:
 ## Depth, Rite, and a death either unsaid (a player landed a blow) or unblamed.
 ## Blamed and Bravest need a persona killer and a bravest, which the offline
 ## record never holds.
@@ -35,7 +37,7 @@ const RECORD_ABOUT := "player"
 const RECORD_RITE_KIND := "record-rite"
 ## A pool never grows past this (`curves.RUMOR_COUNT_MAX`).
 const RUMOR_COUNT_MAX := 6
-## A persona holds at most this many rumors in all (`MAX_RUMORS_PER_PERSONA`).
+## The offline mirror keeps this many rumors in the carrier's pocket at most.
 const PERSONA_RUMOR_CAP := 2
 
 const _SLOT_DEATH := "death"
@@ -43,21 +45,23 @@ const _SLOT_RITE := "rite"
 const _SLOT_DEPTH := "depth"
 
 
-## `doc` with `record`'s rumors appended, or `doc` itself when there is nothing
-## to remember (no record, or rotation zero). Never edits `doc`. The base pool is
-## kept whole and the new ids continue after it, `rumor:{floor}:{index}`, up to
-## `RUMOR_COUNT_MAX` in all.
+## Stamps the rotation on a copy of `doc` and mints only what its lost persona can carry.
+## Keeps the base pool and continues its ids as `rumor:{floor}:{index}`.
 static func overlay(doc: Dictionary, record: LocalRecord) -> Dictionary:
 	if record == null or record.rotation <= 0:
 		return doc
 	var out := doc.duplicate(true)
 	out["rotation"] = record.rotation
-	var floor := int(out.get("floor", 0))
+	var carrier := _lost_on_floor(out.get("personas"))
+	if carrier.is_empty():
+		return out
 	var pool: Array = out.get("rumors", [])
-	var candidates := _candidates(record.previous, floor)
-	var minted := mini(candidates.size(), maxi(0, RUMOR_COUNT_MAX - pool.size()))
-	var added: Array[String] = []
-	for slot: Dictionary in candidates.slice(0, minted):
+	var held: Array = carrier["rumors"]
+	var room := mini(RUMOR_COUNT_MAX - pool.size(), PERSONA_RUMOR_CAP - held.size())
+	if room <= 0:
+		return out
+	var floor := int(out.get("floor", 0))
+	for slot: Dictionary in _candidates(record.previous, floor).slice(0, room):
 		var rumor_id := "rumor:%d:%d" % [floor, pool.size()]
 		(
 			pool
@@ -70,9 +74,9 @@ static func overlay(doc: Dictionary, record: LocalRecord) -> Dictionary:
 				}
 			)
 		)
-		added.append(rumor_id)
+		if not held.has(rumor_id):
+			held.append(rumor_id)
 	out["rumors"] = pool
-	_attach(out.get("personas", []), added)
 	return out
 
 
@@ -121,24 +125,16 @@ static func _text(slot: Dictionary, floor: int, rumor_id: String) -> String:
 	return RECORD_TEMPLATE_DEPTH.format({"n": deepest})
 
 
-## Hands the added rumors to the floor's personas, so one can be told (the only
-## way a rumor is reached). One cursor over `added` walks the personas in
-## document order; each persona takes at most one try per added id, skips an id
-## it already holds, and stops at `PERSONA_RUMOR_CAP` held in all.
-static func _attach(personas: Array, added: Array[String]) -> void:
-	if added.is_empty():
-		return
-	var cursor := 0
-	for entry: Variant in personas:
-		if not entry is Dictionary:
-			continue
-		var persona: Dictionary = entry
-		var held: Array = persona.get("rumors", [])
-		var tries := 0
-		while held.size() < PERSONA_RUMOR_CAP and tries < added.size():
-			var rumor_id := added[cursor % added.size()]
-			cursor += 1
-			tries += 1
-			if not held.has(rumor_id):
-				held.append(rumor_id)
-		persona["rumors"] = held
+## Offline floors may carry a lost persona in their document but never create one here.
+static func _lost_on_floor(personas: Variant) -> Dictionary:
+	if personas is Array:
+		for entry: Variant in personas:
+			if not entry is Dictionary:
+				continue
+			if (
+				entry.get("kind") == "lost"
+				and entry.get("retired") != true
+				and entry.get("rumors") is Array
+			):
+				return entry
+	return {}

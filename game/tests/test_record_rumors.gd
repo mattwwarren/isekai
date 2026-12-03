@@ -1,15 +1,14 @@
 extends GdUnitTestSuite
 
 ## The offline mirror's record rumors (RFC 0010 D-MEMORY, B3): `RecordRumors.overlay` appends the
-## previous wiped run's record to a floor's pool as `about: player` rumors, in
-## the oracle's slot order and wording (`rumors.py` `mint_record_rumors`), and
-## leaves a rotation-zero document byte for byte as it was. The wording is the
-## operator's decision, so every string is asserted as a literal.
+## previous wiped run's record to the lost persona's floor as `about: player`
+## rumors, in the oracle's slot order and wording. A rotation-zero document
+## stays byte for byte as it was.
 
 const _WORLD := "world-1"
 const _SEED := 20261007
 const _VESS := "persona:world-1:4:1"
-const _ORENI := "persona:world-1:4:0"
+const _LOST := "persona:test:lost"
 const _DEPTH_3 := "The last descender got as far as floor 3"
 const _VESS_UNSAID := "Vess died on floor 2, and nobody has said who"
 const _VESS_UNBLAMED := "Vess died on floor 2"
@@ -58,116 +57,74 @@ func test_rotation_zero_leaves_every_floor_byte_for_byte() -> void:
 		)
 
 
-func test_fixture_a_floor_zero_carries_the_depth() -> void:
-	var doc := RecordRumors.overlay(_source_doc(0), _fixture_a())
+func test_persona_free_mirror_floors_keep_the_rotation_and_have_no_rumors() -> void:
+	var record := _fixture_a()
+	for floor in [0, 1, 3, 10]:
+		var source := _source_doc(floor)
+		assert_array(source["personas"]).is_empty()
+		assert_array(source["rumors"]).is_empty()
+
+		var doc := RecordRumors.overlay(source, record)
+		assert_int(doc["rotation"]).is_equal(1)
+		assert_int(typeof(doc["rotation"])).is_equal(TYPE_INT)
+		assert_array(doc["rumors"]).is_empty()
+
+
+func test_a_legacy_floor_keeps_its_bundled_rumors_and_personas() -> void:
+	var source := _source_doc(2)
+	var doc := RecordRumors.overlay(source, _fixture_a())
 
 	assert_int(doc["rotation"]).is_equal(1)
-	assert_int(typeof(doc["rotation"])).is_equal(TYPE_INT)
-	assert_array(doc["rumors"]).is_equal([_player_rumor("rumor:0:0", _DEPTH_3)])
+	assert_array(doc["rumors"]).is_equal(source["rumors"])
+	assert_array(doc["personas"]).is_equal(source["personas"])
 
 
-func test_fixture_a_floor_one_keeps_its_bundled_rumor_first() -> void:
-	var doc := RecordRumors.overlay(_source_doc(1), _fixture_a())
-
-	var rumors: Array = doc["rumors"]
-	assert_int(rumors.size()).is_equal(2)
-	assert_str(rumors[0]["id"]).is_equal("rumor:world-1:9:0")
-	assert_dict(rumors[1]).is_equal(_player_rumor("rumor:1:1", _DEPTH_3))
-
-
-func test_fixture_a_floor_two_names_the_death_then_the_depth() -> void:
-	var source := _source_doc(2)
+func test_only_the_lost_carries_the_death_and_depth_record() -> void:
+	var source := _doc_with_lost(2)
+	var adventurer := FloorFixtures.wanderer_persona("persona:test:adventurer")
+	source["personas"].push_front(adventurer)
 	var doc := RecordRumors.overlay(source, _fixture_a())
 
-	var rumors: Array = doc["rumors"]
-	assert_int(rumors.size()).is_equal(4)
-	assert_dict(rumors[0]).is_equal(source["rumors"][0])
-	assert_dict(rumors[1]).is_equal(source["rumors"][1])
-	assert_dict(rumors[2]).is_equal(_player_rumor("rumor:2:2", _VESS_UNSAID))
-	assert_dict(rumors[3]).is_equal(_player_rumor("rumor:2:3", _DEPTH_3))
-
-
-func test_a_floor_two_death_gives_floor_zero_depth_only_and_floor_two_the_death() -> void:
-	var record := _fixture_a()
-
-	var zero: Array = RecordRumors.overlay(_source_doc(0), record)["rumors"]
-	assert_int(zero.size()).is_equal(1)
-	assert_str(zero[0]["text"]).is_equal(_DEPTH_3)
-	for floor in [0, 1, 3, 10]:
-		for rumor: Dictionary in RecordRumors.overlay(_source_doc(floor), record)["rumors"]:
-			var text: String = rumor["text"]
-			(
-				assert_bool(text.contains("died") or text.contains("Vess"))
-				. override_failure_message("floor %d names a death: %s" % [floor, text])
-				. is_false()
-			)
-	var one: Array = RecordRumors.overlay(_source_doc(1), record)["rumors"]
-	assert_array(_texts(one)).is_equal(
-		["Something on floor 9 answers to the-choirmaster", _DEPTH_3]
-	)
-	for floor in [3, 10]:
-		var pool: Array = RecordRumors.overlay(_source_doc(floor), record)["rumors"]
-		assert_array(_texts(pool)).override_failure_message("floor %d" % floor).is_equal([_DEPTH_3])
-	var two: Array = RecordRumors.overlay(_source_doc(2), record)["rumors"]
-	assert_bool(_texts(two).has(_VESS_UNSAID)).is_true()
-
-
-func test_floor_two_attaches_the_added_rumors_to_vess_only() -> void:
-	var source := _source_doc(2)
-	var doc := RecordRumors.overlay(source, _fixture_a())
-
-	var personas: Array = doc["personas"]
-	assert_str(personas[0]["id"]).is_equal(_ORENI)
-	assert_array(personas[0]["rumors"]).is_equal(source["personas"][0]["rumors"])
-	assert_array(personas[0]["rumors"]).is_equal(["rumor:world-1:4:0", "rumor:world-1:4:1"])
-	assert_str(personas[1]["id"]).is_equal(_VESS)
-	assert_array(personas[1]["rumors"]).is_equal(["rumor:2:2", "rumor:2:3"])
-
-
-func test_the_attach_walks_one_cursor_across_the_personas() -> void:
-	var doc := _three_persona_doc([[], [], []])
-	var record := _record_with(
-		{
-			"6":
-			{"killed": {"persona:a": _dead("Ana", ["enemy"]), "persona:b": _dead("Bo", ["enemy"])}}
-		}
-	)
-
-	var overlaid := RecordRumors.overlay(doc, record)
-
-	assert_array(_texts(overlaid["rumors"])).is_equal(
-		["Ana died on floor 6", "The last descender got as far as floor 3", "Bo died on floor 6"]
-	)
-	var held: Array = []
-	for persona: Dictionary in overlaid["personas"]:
-		held.append(persona["rumors"])
-	(
-		assert_array(held)
-		. is_equal(
-			[
-				["rumor:6:0", "rumor:6:1"],
-				["rumor:6:2", "rumor:6:0"],
-				["rumor:6:1", "rumor:6:2"],
-			]
+	assert_array(doc["rumors"]).is_equal(
+		(
+			source["rumors"]
+			+ [_player_rumor("rumor:2:2", _VESS_UNSAID), _player_rumor("rumor:2:3", _DEPTH_3)]
 		)
 	)
+	assert_array(doc["personas"].slice(0, -1)).is_equal(source["personas"].slice(0, -1))
+	assert_str(doc["personas"][-1]["id"]).is_equal(_LOST)
+	assert_array(doc["personas"][-1]["rumors"]).is_equal(["rumor:2:2", "rumor:2:3"])
 
 
-func test_a_persona_already_holding_an_added_id_skips_it_and_stops_at_two() -> void:
-	var doc := _three_persona_doc([["rumor:6:0"], [], []])
-	var record := _record_with(
-		{
-			"6":
-			{"killed": {"persona:a": _dead("Ana", ["enemy"]), "persona:b": _dead("Bo", ["enemy"])}}
-		}
-	)
+func test_a_retired_lost_persona_cannot_carry_new_rumors() -> void:
+	var source := _doc_with_lost(0)
+	source["personas"][-1]["retired"] = true
 
-	var overlaid := RecordRumors.overlay(doc, record)
+	var doc := RecordRumors.overlay(source, _fixture_a())
 
-	var personas: Array = overlaid["personas"]
-	assert_array(personas[0]["rumors"]).is_equal(["rumor:6:0", "rumor:6:1"])
-	assert_array(personas[1]["rumors"]).is_equal(["rumor:6:2", "rumor:6:0"])
-	assert_array(personas[2]["rumors"]).is_equal(["rumor:6:1", "rumor:6:2"])
+	assert_int(doc["rotation"]).is_equal(1)
+	assert_array(doc["rumors"]).is_empty()
+	assert_array(doc["personas"][-1]["rumors"]).is_empty()
+
+
+func test_record_deaths_are_only_read_from_the_carriers_floor() -> void:
+	var record := _fixture_a()
+	for floor in [0, 3, 10]:
+		var doc := RecordRumors.overlay(_doc_with_lost(floor), record)
+		assert_array(_texts(doc["rumors"])).is_equal([_DEPTH_3])
+	var two := RecordRumors.overlay(_doc_with_lost(2), record)
+	assert_array(_texts(two["rumors"]).slice(2)).is_equal([_VESS_UNSAID, _DEPTH_3])
+
+
+func test_a_lost_persona_with_one_rumor_only_takes_one_more() -> void:
+	var source := _doc_with_lost(2)
+	var original: String = source["rumors"][0]["id"]
+	source["personas"][-1]["rumors"] = [original]
+
+	var doc := RecordRumors.overlay(source, _fixture_a())
+
+	assert_array(_texts(doc["rumors"]).slice(2)).is_equal([_VESS_UNSAID])
+	assert_array(doc["personas"][-1]["rumors"]).is_equal([original, "rumor:2:2"])
 
 
 func test_kept_skills_give_floor_zero_a_rite_before_the_depth() -> void:
@@ -186,7 +143,7 @@ func test_kept_skills_give_floor_zero_a_rite_before_the_depth() -> void:
 		)
 	)
 
-	var zero: Array = RecordRumors.overlay(_source_doc(0), record)["rumors"]
+	var zero: Array = RecordRumors.overlay(_doc_with_lost(0), record)["rumors"]
 	(
 		assert_array(zero)
 		. is_equal(
@@ -198,14 +155,13 @@ func test_kept_skills_give_floor_zero_a_rite_before_the_depth() -> void:
 			]
 		)
 	)
-	var two: Array = RecordRumors.overlay(_source_doc(2), record)["rumors"]
+	var two: Array = RecordRumors.overlay(_doc_with_lost(2), record)["rumors"]
 	(
 		assert_array(_texts(two).slice(2))
 		. is_equal(
 			[
 				_VESS_UNSAID,
 				"The ones below named the last descender Answering Step",
-				_DEPTH_3,
 			]
 		)
 	)
@@ -218,10 +174,10 @@ func test_a_player_killer_is_unsaid_and_any_other_is_unblamed() -> void:
 	}
 	for expected: String in cases:
 		var record := _record_with({"2": {"killed": {_VESS: _dead("Vess", cases[expected])}}})
-		var two: Array = RecordRumors.overlay(_source_doc(2), record)["rumors"]
+		var two: Array = RecordRumors.overlay(_doc_with_lost(2), record)["rumors"]
 		assert_str(two[2]["text"]).is_equal(expected)
 	var npc := _record_with({"2": {"killed": {_VESS: _dead("Vess", ["npc"])}}})
-	assert_str(RecordRumors.overlay(_source_doc(2), npc)["rumors"][2]["text"]).is_equal(
+	assert_str(RecordRumors.overlay(_doc_with_lost(2), npc)["rumors"][2]["text"]).is_equal(
 		_VESS_UNBLAMED
 	)
 
@@ -240,11 +196,9 @@ func test_deaths_on_one_floor_sort_by_persona_id() -> void:
 		}
 	)
 
-	var two: Array = RecordRumors.overlay(_source_doc(2), record)["rumors"]
+	var two: Array = RecordRumors.overlay(_doc_with_lost(2), record)["rumors"]
 
-	assert_array(_texts(two).slice(2)).is_equal(
-		["Ana died on floor 2", _DEPTH_3, "Zed died on floor 2"]
-	)
+	assert_array(_texts(two).slice(2)).is_equal(["Ana died on floor 2", _DEPTH_3])
 
 
 func test_the_pool_is_capped_at_six_in_priority_order() -> void:
@@ -262,30 +216,23 @@ func test_the_pool_is_capped_at_six_in_priority_order() -> void:
 		)
 	)
 
-	var two: Array = RecordRumors.overlay(_source_doc(2), record)["rumors"]
-
-	assert_int(two.size()).is_equal(RecordRumors.RUMOR_COUNT_MAX)
-	assert_array(_ids(two)).is_equal(
-		[
-			"rumor:world-1:4:0",
-			"rumor:world-1:4:1",
-			"rumor:2:2",
-			"rumor:2:3",
-			"rumor:2:4",
-			"rumor:2:5"
-		]
-	)
-	(
-		assert_array(_texts(two).slice(2))
-		. is_equal(
-			[
-				"A died on floor 2",
-				"The ones below named the last descender Answering Step",
-				_DEPTH_3,
-				"B died on floor 2",
-			]
+	var source := _doc_with_lost(2)
+	for index in range(2, 5):
+		source["rumors"].append(
+			{
+				"id": "rumor:floor:%d" % index,
+				"about": "floor",
+				"subject": "2",
+				"text": "A floor rumor"
+			}
 		)
-	)
+
+	var doc := RecordRumors.overlay(source, record)
+
+	assert_int(doc["rumors"].size()).is_equal(RecordRumors.RUMOR_COUNT_MAX)
+	assert_array(doc["rumors"].slice(0, -1)).is_equal(source["rumors"])
+	assert_dict(doc["rumors"][-1]).is_equal(_player_rumor("rumor:2:5", "A died on floor 2"))
+	assert_array(doc["personas"][-1]["rumors"]).is_equal(["rumor:2:5"])
 
 
 func test_no_rumor_blames_names_a_bravest_or_carries_an_actor_id() -> void:
@@ -293,7 +240,7 @@ func test_no_rumor_blames_names_a_bravest_or_carries_an_actor_id() -> void:
 		{"2": {"killed": {_VESS: _dead("Vess", ["player", "npc", "enemy"])}}}, ["Answering Step"]
 	)
 	for floor in range(LocalRecord.DEEPEST_MAX + 1):
-		for rumor: Dictionary in RecordRumors.overlay(_source_doc(floor), record)["rumors"]:
+		for rumor: Dictionary in RecordRumors.overlay(_doc_with_lost(floor), record)["rumors"]:
 			var text: String = rumor["text"]
 			assert_bool(text.contains("is blamed")).is_false()
 			assert_bool(text.contains("bravest")).is_false()
@@ -305,14 +252,14 @@ func test_the_rite_pick_is_sorted_and_deterministic() -> void:
 	var names := ["Cinder Hymn", "Answering Step", "Brass Vow", "Dusk Rite"]
 	var reversed := names.duplicate()
 	reversed.reverse()
-	var first := RecordRumors.overlay(_source_doc(0), _record_with({}, names))
-	var second := RecordRumors.overlay(_source_doc(0), _record_with({}, reversed))
+	var first := RecordRumors.overlay(_doc_with_lost(0), _record_with({}, names))
+	var second := RecordRumors.overlay(_doc_with_lost(0), _record_with({}, reversed))
 
 	assert_dict(first["rumors"][0]).is_equal(second["rumors"][0])
 	var text: String = first["rumors"][0]["text"]
 	assert_bool(text.begins_with("The ones below named the last descender ")).is_true()
 	assert_bool(names.has(text.trim_prefix("The ones below named the last descender "))).is_true()
-	var again := RecordRumors.overlay(_source_doc(0), _record_with({}, names))
+	var again := RecordRumors.overlay(_doc_with_lost(0), _record_with({}, names))
 	assert_str(again["rumors"][0]["text"]).is_equal(text)
 
 
@@ -326,7 +273,7 @@ func test_every_overlaid_floor_passes_the_contract() -> void:
 	var record := _record_with(floors, ["R".repeat(40)])
 
 	for floor in range(LocalRecord.DEEPEST_MAX + 1):
-		var doc := RecordRumors.overlay(_source_doc(floor), record)
+		var doc := RecordRumors.overlay(_doc_with_lost(floor), record)
 		var errors := ContractLoader.validate("floor", doc)
 		assert_array(errors).override_failure_message("floor %d: %s" % [floor, errors]).is_empty()
 		var pool_ids := _ids(doc["rumors"])
@@ -338,7 +285,7 @@ func test_every_overlaid_floor_passes_the_contract() -> void:
 
 
 func test_the_overlay_does_not_touch_its_input() -> void:
-	var source := _source_doc(2)
+	var source := _doc_with_lost(2)
 	var before := JSON.stringify(source)
 
 	RecordRumors.overlay(source, _fixture_a())
@@ -372,17 +319,11 @@ func _source_doc(floor: int) -> Dictionary:
 	return LocalFloorGenerator.build(_WORLD, floor, _SEED)
 
 
-## Floor six from the generator (no personas of its own), given three personas
-## holding `held` and no base rumors, so the added ids start at zero.
-func _three_persona_doc(held: Array) -> Dictionary:
-	var doc := LocalFloorGenerator.build(_WORLD, 6, _SEED)
-	var personas: Array = []
-	for index in held.size():
-		var persona := TestSupport.make_persona("persona:test:%d" % index, "P%d" % index)
-		persona["rumors"] = held[index]
-		personas.append(persona)
-	doc["personas"] = personas
-	doc["rumors"] = []
+## Give a mirror floor a lost persona without changing the shipped fixtures.
+func _doc_with_lost(floor: int) -> Dictionary:
+	var doc := _source_doc(floor)
+	doc["personas"].append(FloorFixtures.wanderer_persona(_LOST, "lost"))
+	doc["spawns"].append(FloorFixtures.make_persona_spawn("room:0", _LOST))
 	return doc
 
 

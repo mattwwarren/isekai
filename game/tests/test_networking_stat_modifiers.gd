@@ -40,7 +40,7 @@ func after_test() -> void:
 
 
 func test_the_server_modifier_reaches_the_clients_copy_and_its_effective_attribute() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
@@ -58,7 +58,7 @@ func test_the_server_modifier_reaches_the_clients_copy_and_its_effective_attribu
 
 
 func test_expiry_on_the_server_restores_the_clients_effective_attribute() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
@@ -79,7 +79,7 @@ func test_expiry_on_the_server_restores_the_clients_effective_attribute() -> voi
 
 
 func test_a_resource_modifier_reaches_the_client_through_the_existing_max_properties() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
@@ -144,7 +144,7 @@ func test_a_late_joiner_sees_live_modifiers() -> void:
 ## no-op. Asserted before any pump, since the next sync would heal a client
 ## write and hide it.
 func test_a_client_never_applies_or_expires_a_modifier() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
@@ -171,7 +171,7 @@ func test_a_client_never_applies_or_expires_a_modifier() -> void:
 ## RFC 0012 proposal D-SAME: the list is the body's, so a peer leaving and a
 ## peer arriving change nothing in it.
 func test_modifier_entries_carry_no_peer_keyed_field() -> void:
-	var bodies := await _spawn()
+	var bodies := await _net.joined_players(self)
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
@@ -208,24 +208,6 @@ func test_modifier_entries_carry_no_peer_keyed_field() -> void:
 
 	assert_bool(_net.server_api.get_peers().has(arriving)).is_true()
 	assert_array(server_actor.stat_modifiers).is_equal(held)
-
-
-## The client-owned body and the server's copy of it, or `{}` after failing the
-## case when the loopback never connected.
-func _spawn() -> Dictionary:
-	var client_actor := await _net.spawn_client_owned_player() as PlayerActor
-	(
-		assert_object(client_actor)
-		. override_failure_message("NetLoopback never spawned the client's body")
-		. is_not_null()
-	)
-	if client_actor == null:
-		return {}
-	var server_actor := _net.server_arena.actor_for_peer(client_actor.owner_peer_id)
-	assert_object(server_actor).is_not_null()
-	if server_actor == null:
-		return {}
-	return {"server": server_actor, "client": client_actor}
 
 
 ## The client's copy of `server_actor` once its list and its store match the

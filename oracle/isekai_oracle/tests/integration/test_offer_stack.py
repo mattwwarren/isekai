@@ -19,7 +19,7 @@ from typing import Any, cast
 from uuid import UUID
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import Update, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
@@ -174,6 +174,39 @@ def _recording_record(monkeypatch: pytest.MonkeyPatch) -> list[UUID]:
 
     monkeypatch.setattr(stack, "_record", record)
     return writes
+
+
+def _pause_pricing_commit(
+    monkeypatch: pytest.MonkeyPatch, *, commit_first: bool
+) -> tuple[asyncio.Event, asyncio.Event]:
+    """Park the stack write at commit, optionally after the real transaction has persisted."""
+    paused = asyncio.Event()
+    release = asyncio.Event()
+    write_sessions: set[AsyncSession] = set()
+    real_execute = AsyncSession.execute
+    real_commit = AsyncSession.commit
+
+    async def tracked_execute(self: AsyncSession, statement: object, *args: object, **kwargs: object) -> object:
+        result = await cast(Any, real_execute)(self, statement, *args, **kwargs)
+        if isinstance(statement, Update) and statement.table.name == "invention_job":
+            write_sessions.add(self)
+        return result
+
+    async def parked_commit(self: AsyncSession) -> None:
+        if self not in write_sessions:
+            await real_commit(self)
+            return
+        write_sessions.remove(self)
+        if commit_first:
+            await real_commit(self)
+        paused.set()
+        await release.wait()
+        if not commit_first:
+            await real_commit(self)
+
+    monkeypatch.setattr(AsyncSession, "execute", tracked_execute)
+    monkeypatch.setattr(AsyncSession, "commit", parked_commit)
+    return paused, release
 
 
 class TestThePricedRow:
@@ -727,58 +760,65 @@ class TestLostToShutdown:
             loop.set_exception_handler(previous_handler)
             release.set()
 
+    @pytest.mark.parametrize("commit_first", [False, True], ids=["before-commit", "after-commit"])
     @pytest.mark.asyncio
-    async def test_cancelling_during_the_write_leaves_the_stack_columns_null_and_leaves_no_task_running(
+    async def test_cancelling_at_the_write_boundary_leaves_no_task_running(
         self,
         session: AsyncSession,
         session_maker: async_sessionmaker[AsyncSession],
         actor_factory: Callable[[], str],
         monkeypatch: pytest.MonkeyPatch,
+        commit_first: bool,
     ) -> None:
         actor = actor_factory()
-        job_id = await _seed_offered(session, actor, "offer:write", DODGE_THEN_STRIKE, "skill:cand")
-        updated = asyncio.Event()
-        writing = asyncio.Event()
-        never = asyncio.Event()
-
-        real_execute = AsyncSession.execute
-        real_commit = AsyncSession.commit
-
-        async def tracked_execute(self: AsyncSession, statement: object, *args: object, **kwargs: object) -> object:
-            result = await cast(Any, real_execute)(self, statement, *args, **kwargs)
-            if getattr(getattr(statement, "table", None), "name", None) == "invention_job":
-                updated.set()
-            return result
-
-        async def parked_commit(self: AsyncSession) -> None:
-            writing.set()
-            await never.wait()
-            await real_commit(self)
-
-        monkeypatch.setattr(AsyncSession, "execute", tracked_execute)
-        monkeypatch.setattr(AsyncSession, "commit", parked_commit)
+        offer_id = "offer:write"
+        job_id = await _seed_offered(session, actor, offer_id, DODGE_THEN_STRIKE, "skill:cand")
+        spy = _spy(monkeypatch)
         writes = _recording_record(monkeypatch)
         before = asyncio.all_tasks()
 
-        with capture_logs(stack.LOGGER, logging.INFO) as records:
-            await _ask(session, actor, "offer:write")
-            await _wait_until(updated.is_set, THREAD_WAIT_S)
-            await _wait_until(writing.is_set, THREAD_WAIT_S)
-            task = offer_service._COLLECTING["offer:write"]
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
-        await offer_service.drain_offers()
+        with monkeypatch.context() as patched, capture_logs(stack.LOGGER, logging.INFO) as records:
+            paused, release = _pause_pricing_commit(patched, commit_first=commit_first)
+            try:
+                await _ask(session, actor, offer_id)
+                await _wait_until(paused.is_set, THREAD_WAIT_S)
+                task = offer_service._COLLECTING[offer_id]
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            finally:
+                release.set()
+                await offer_service.drain_offers()
 
         assert task.cancelled()
         assert writes == [job_id]
         (lost,) = logged_named(records, "offer_stack_lost")
+        assert lost.__dict__["offer_id"] == offer_id
         assert lost.__dict__["job_ids"] == [str(job_id)]
         assert not logged_named(records, "offer_stack_priced")
         assert not logged_named(records, "offer_stack_failed")
+
+        if commit_first:
+            # A retry can re-collect the offer, but must skip the verdict already committed by the cancelled task.
+            async with session_maker() as retry:
+                await _ask(retry, actor, offer_id)
+            assert offer_id in offer_service._COLLECTING
+            await offer_service.drain_offers()
+            assert writes == [job_id]
+            assert len(spy.calls) == 1
+
         async with session_maker() as verification:
             job = await _only_job(verification, actor)
-            assert (job.status, _unpriced(job)) == (JobStatus.OFFERED, True)
+            assert job.status is JobStatus.OFFERED
+            if commit_first:
+                assert (job.stack_code, job.stack_delta, job.stack_size, job.stack_unmodeled) == (
+                    check.ACCEPTED,
+                    0.2,
+                    1,
+                    True,
+                )
+            else:
+                assert _unpriced(job)
         assert offer_service._COLLECTING == {}
         assert asyncio.all_tasks() - before == set()
 
