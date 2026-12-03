@@ -54,15 +54,15 @@ from collections import defaultdict
 from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import Integer, String, column, func, literal, literal_column, select, true
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.balance.check import DOMINANT
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.invention.service import MIN_BALANCE_TIER
-from isekai_oracle.models.invention_job import InventionJob, JobStatus
+from isekai_oracle.models.invention_job import DOMINANCE_TIER_SQL, InventionJob, JobStatus
 
 LOGGER = logging.getLogger(__name__)
 
@@ -82,56 +82,49 @@ async def suppressed_keys(
 
     The run is partitioned by motif and difficulty tier (#931): the tier is read off each job's
     ``crossing_json->>'difficulty_tier'``, which ``crossing_to_json`` writes for every job, and a
-    row without the key reads as ``MIN_BALANCE_TIER``. Empty when the policy is off or ``keys``
-    is empty, with no read.
+    row without the key reads as tier 1. Empty when the policy is off or ``keys`` is empty, with
+    no read.
     """
     if not enabled() or not keys:
         return set()
     run_length = settings.oracle_dominant_skip_after
     cutoff = (now or datetime.now(UTC)) - timedelta(seconds=settings.oracle_dominant_skip_cooldown_s)
 
-    tier = func.coalesce(col(InventionJob.crossing_json)["difficulty_tier"].as_integer(), MIN_BALANCE_TIER)
-    recency = (
-        func.row_number()
-        .over(partition_by=(col(InventionJob.motif_id), tier), order_by=col(InventionJob.created_at).desc())
-        .label("recency")
+    motif_ids, tiers = zip(*sorted(set(keys)), strict=True)
+    requested = (
+        func.unnest(literal(motif_ids, ARRAY(String)), literal(tiers, ARRAY(Integer)))
+        .table_valued(column("motif_id", String), column("tier", Integer))
+        .render_derived(name="requested")
     )
-    ranked = (
-        select(
-            col(InventionJob.motif_id).label("motif_id"),
-            tier.label("tier"),
-            col(InventionJob.balance_code).label("balance_code"),
-            col(InventionJob.status).label("status"),
-            col(InventionJob.created_at).label("created_at"),
-            recency,
-        )
+    # Each lateral lookup can stop at the run length on ix_invention_job_dominance_history.
+    recent = (
+        select(col(InventionJob.balance_code), col(InventionJob.status), col(InventionJob.created_at))
         .where(
-            col(InventionJob.motif_id).in_(sorted({motif_id for motif_id, _ in keys})),
+            col(InventionJob.motif_id) == requested.c.motif_id,
+            literal_column(DOMINANCE_TIER_SQL, Integer) == requested.c.tier,
             col(InventionJob.balance_code).is_not(None),
             col(InventionJob.parent_skill_id).is_(None),
             col(InventionJob.teacher_persona_id).is_(None),
         )
-        .subquery()
+        .order_by(col(InventionJob.created_at).desc())
+        .limit(run_length)
+        .lateral("recent")
     )
     rows = (
         await session.execute(
             select(
-                ranked.c.motif_id, ranked.c.tier, ranked.c.balance_code, ranked.c.status, ranked.c.created_at
-            ).where(ranked.c.recency <= run_length)
+                requested.c.motif_id, requested.c.tier, recent.c.balance_code, recent.c.status, recent.c.created_at
+            ).select_from(requested.join(recent, true()))
         )
     ).all()
 
     runs: dict[tuple[str, int], list[tuple[bool, datetime]]] = defaultdict(list)
     for motif_id, row_tier, balance_code, status, created_at in rows:
         runs[(motif_id, int(row_tier))].append((balance_code == DOMINANT and status == JobStatus.REJECTED, created_at))
-    wanted = set(keys)
     return {
         key
         for key, run in runs.items()
-        if key in wanted
-        and len(run) == run_length
-        and all(refused for refused, _ in run)
-        and max(at for _, at in run) >= cutoff
+        if len(run) == run_length and all(refused for refused, _ in run) and max(at for _, at in run) >= cutoff
     }
 
 

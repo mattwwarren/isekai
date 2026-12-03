@@ -36,9 +36,11 @@ static func resolve(
 
 
 static func actor_overlaps(
-	body: CharacterBody2D, shape_node: CollisionShape2D
+	body: CharacterBody2D, shape_node: CollisionShape2D, offset := Vector2.ZERO, margin := 0.0
 ) -> Array[Dictionary]:
-	return _query_shape(body, shape_node, PhysicsLayers.ACTOR, shape_node.global_transform)
+	var transform := shape_node.global_transform
+	transform.origin += offset
+	return _query_shape(body, shape_node, PhysicsLayers.ACTOR, transform, margin)
 
 
 static func _try_step(body: CharacterBody2D, shape_node: CollisionShape2D, step: Vector2) -> bool:
@@ -90,7 +92,11 @@ static func _overlaps_wall_at(
 
 
 static func _query_shape(
-	body: CharacterBody2D, shape_node: CollisionShape2D, mask: int, transform: Transform2D
+	body: CharacterBody2D,
+	shape_node: CollisionShape2D,
+	mask: int,
+	transform: Transform2D,
+	margin := 0.0,
 ) -> Array[Dictionary]:
 	if not body.is_inside_tree() or shape_node == null or shape_node.shape == null:
 		return []
@@ -102,4 +108,5 @@ static func _query_shape(
 	params.transform = transform
 	params.collision_mask = mask
 	params.exclude = [body.get_rid()]
+	params.margin = margin
 	return space.intersect_shape(params)

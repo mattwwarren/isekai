@@ -202,7 +202,9 @@ WORLD_LOST_REVISION = "e9c4a7b2d815"
 WORLD_LOST_PREDECESSOR = PLACED_ATTRIBUTE_REVISION
 """Its ``down_revision``: the last schema with no lost descriptor."""
 RITE_CONSUMED_REVISION = "c5e7a1d93b40"
-"""The head: ``invention_job.consumed_by_offer``, ``consumed_at`` and ``consumed_reason`` (RFC 0017 A5)."""
+"""``invention_job.consumed_by_offer``, ``consumed_at`` and ``consumed_reason`` (RFC 0017 A5)."""
+DOMINANCE_HISTORY_INDEX_REVISION = "842c3a91f7d0"
+"""The partial index for the dominant-skip query (#930)."""
 RITE_CONSUMED_COLUMNS = {"consumed_by_offer", "consumed_at", "consumed_reason"}
 PLACED_ATTRIBUTE_TABLE = "placed_attribute"
 PLACED_ATTRIBUTE_CHECKS = {
@@ -1200,7 +1202,7 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [RITE_CONSUMED_REVISION]
+    assert alembic_runner.heads == [DOMINANCE_HISTORY_INDEX_REVISION]
 
 
 def test_the_skill_xp_migration_adds_the_column_and_downgrade_drops_it(

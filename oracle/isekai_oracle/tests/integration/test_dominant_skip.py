@@ -223,6 +223,14 @@ class TestWhichMotifsAreSuppressed:
 
         assert await _suppressed(session, STREAK, tier=1) == {STREAK}
 
+    async def test_one_request_reads_each_distinct_motif_and_tier(self, session: AsyncSession) -> None:
+        await _refusals(session, STREAK, 3, first_age_s=300, tier=1)
+        await _refusals(session, STREAK, 4, tier=3)
+        await _refusals(session, RHYTHM, 3, tier=3)
+
+        requested = [(STREAK, 1), (STREAK, 1), (STREAK, 2), (STREAK, 3), (RHYTHM, 1)]
+        assert await dominance.suppressed_keys(session, requested, now=NOW) == {(STREAK, 1), (STREAK, 3)}
+
     async def test_a_row_with_no_tier_reads_as_the_lowest_tier(self, session: AsyncSession) -> None:
         for index in range(3):
             await _verdict(session, STREAK, DOMINANT, age_s=60 + index, tier=None)

@@ -37,6 +37,13 @@ from sqlmodel import Field, SQLModel
 
 from isekai_oracle.models.base import TimestampedTable
 
+DOMINANCE_TIER_SQL = "COALESCE((crossing_json ->> 'difficulty_tier'::text)::integer, 1)"
+"""Read the stored tier, with tier 1 for jobs predating the field (#931).
+
+The key and fallback stay literal for generic plans. Spell the nested cast
+as PostgreSQL reflects it so Alembic can compare the index expressions.
+"""
+
 
 class JobStatus(enum.StrEnum):
     QUEUED = "queued"
@@ -159,4 +166,13 @@ class InventionJob(TimestampedTable, InventionJobBase, table=True):
         sa.Index("ix_invention_job_status", "status"),
         sa.Index("ix_invention_job_actor", "actor"),
         sa.Index("ix_invention_job_actor_consumed_by_offer", "actor", "consumed_by_offer"),
+        sa.Index(
+            "ix_invention_job_dominance_history",
+            "motif_id",
+            sa.text(DOMINANCE_TIER_SQL),
+            sa.column("created_at").desc(),
+            postgresql_where=sa.text(
+                "balance_code IS NOT NULL AND parent_skill_id IS NULL AND teacher_persona_id IS NULL"
+            ),
+        ),
     )

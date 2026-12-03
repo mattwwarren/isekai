@@ -5,8 +5,8 @@ extends GdUnitTestSuite
 # is reverted and the owner corrected, a step in or into a fight is held until
 # its move RPC pairs it, a held step is reverted before any other turn-spending
 # decision resolves, and out of a fight the server measures the walk itself.
-# Every case drives a real ENet loopback; client steps are direct position
-# writes, because NetLoopback shares one physics space between its two worlds.
+# Every case drives a real ENet loopback. Most client steps are direct position
+# writes because NetLoopback shares one physics space between its two worlds.
 
 var _net: NetLoopback
 
@@ -136,6 +136,42 @@ func test_a_remote_step_is_paired_to_its_destination_before_another_can_be_predi
 	)
 	assert_vector(_net.anchor_of(server_remote)).is_equal_approx(target, NetLoopback.NEAR)
 	assert_bool(client_remote._remote_move_pending).is_false()
+	assert_int(_net.server_arena.turn_controller.turn_index).is_equal(3)
+
+
+func test_the_audit_pairs_a_step_predicted_from_an_npc_overlap() -> void:
+	var fight := await _net.fight(self)
+	if fight.is_empty():
+		return
+	var server_remote: PlayerActor = fight["server_remote"]
+	var client_remote: PlayerActor = fight["client_remote"]
+	var client_turns := _net.client_arena.turn_controller
+	client_remote.movement_component.set_physics_process(false)
+	var npc := _net.server_arena.floor_spawner._spawn_npc(NetLoopback.REMOTE_AT, {}, "npc:overlap")
+	# Leave the client's real collision shapes live in the shared test world.
+	server_remote.collision_layer = 0
+	npc.collision_layer = 0
+	npc.movement_component.set_physics_process(false)
+	var client_npc := await _net.client_actor_when(
+		"npc:overlap", func(_actor: Actor) -> bool: return true
+	)
+	assert_object(client_npc).is_not_null()
+	if client_npc == null:
+		return
+	_net.open_the_remotes_turn(self, fight)
+	await _net.pump_until(func() -> bool: return client_remote.turn_input_allowed)
+	await TestSupport.advance_one_physics_frame(self)
+	assert_vector(client_remote.global_position).is_equal_approx(
+		client_npc.global_position, NetLoopback.NEAR
+	)
+
+	assert_bool(client_turns.request_player_move_step(client_remote, Vector2.DOWN)).is_true()
+	var target := NetLoopback.REMOTE_AT + Vector2.DOWN * PlayerActor.TURN_MOVE_STEP_PX
+	assert_vector(client_remote.global_position).is_equal_approx(target, NetLoopback.NEAR)
+	await _net.pump_until(func() -> bool: return not client_remote._remote_move_pending)
+
+	_net.assert_at(self, fight, target)
+	assert_vector(_net.anchor_of(server_remote)).is_equal_approx(target, NetLoopback.NEAR)
 	assert_int(_net.server_arena.turn_controller.turn_index).is_equal(3)
 
 

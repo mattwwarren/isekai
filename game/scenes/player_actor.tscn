@@ -223,6 +223,9 @@ properties/53/replication_mode = 2
 properties/54/path = NodePath("BodyComponent:body_params:max_body")
 properties/54/spawn = true
 properties/54/replication_mode = 2
+properties/55/path = NodePath(".:fire_preview")
+properties/55/spawn = true
+properties/55/replication_mode = 2
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

@@ -6,9 +6,8 @@ extends RefCounted
 ## Its refresh lifecycle is its own (a toggle state plus a preview line), so it does not
 ## share that helper's rebuild. No timers and no wall clock.
 ##
-## The toggle works on every peer, guests included, since it is only an aim key. The preview
-## line is shown only where `FirePreview.available` holds (R1): a remote guest sees the toggle
-## and no preview line.
+## The toggle works on every peer since it is only an aim key. On a guest the
+## preview line appears once its own snapshot has arrived from the authority.
 ##
 ## The preview is not in the row (#1169): the bar's packer places it as a trail slot beside the
 ## row, so its changing text can never move the toggle. The panel adds `preview()` to itself.
