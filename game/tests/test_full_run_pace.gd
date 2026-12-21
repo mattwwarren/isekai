@@ -412,8 +412,13 @@ func test_a_restart_carries_no_reaction_strike_or_hostile_into_the_next_fight() 
 
 
 func test_with_no_fight_open_an_event_and_a_player_phase_record_nothing() -> void:
-	var player: PlayerActor = auto_free(TestSupport.make_player(_ME))
-	add_child(player)
+	EventSink.clear()
+	SkillLedger.clear()
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var fight := TestSupport.make_combat_arena(arena)
+	var player: PlayerActor = auto_free(fight["player"])
+	auto_free(fight["enemy"])
 	var pace := FullRunPace.new()
 	pace.attach(_turns, func() -> int: return 0, player)
 
@@ -425,6 +430,8 @@ func test_with_no_fight_open_an_event_and_a_player_phase_record_nothing() -> voi
 	assert_dict(pace._open_hostiles).is_empty()
 	assert_array(_strikes(pace._open_strikes)).is_equal([0, 0, 0, 0])
 	pace.detach()
+	EventSink.clear()
+	SkillLedger.clear()
 
 
 ## Hostiles are sampled at each PLAYER phase by the engine's own fight reach, and a
@@ -440,6 +447,10 @@ func test_each_player_phase_samples_the_hostiles_in_fight_reach() -> void:
 	for spot: Array in [["enemy:also", Vector2(-40.0, 0.0)], ["enemy:far", Vector2(2000.0, 0.0)]]:
 		var enemy: EnemySquare = auto_free(TestSupport.add_enemy_to_arena(arena, spot[0], spot[1]))
 		enemy.set_physics_process(false)
+	# A body in reach that is not the player's opponent is not a hostile.
+	var ally: PlayerActor = auto_free(TestSupport.make_player("player:ally"))
+	arena.actors.add_child(ally, true)
+	ally.global_position = Vector2(0.0, 40.0)
 	var pace := FullRunPace.new()
 	pace.attach(_turns, func() -> int: return 0, player)
 
