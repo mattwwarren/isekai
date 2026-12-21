@@ -1,6 +1,6 @@
 # RFC 0020 — The clash
 
-**Status:** draft — design brief answered by the operator in chat 2026-12-21 (ideate Brief session: defaults taken on reactions, the ladder, one-hit fodder, the phasing and the build; the repository goes public)
+**Status:** filed — [milestone v0.17.0](https://github.com/mattwwarren/isekai/milestone/18) filed, issues #1210–#1228
 
 ## Summary
 
@@ -436,4 +436,4 @@ below is a starting value and tuning, not contract.
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: #1210–#1228 under [milestone v0.17.0](https://github.com/mattwwarren/isekai/milestone/18). Epics I–V are #1210–#1214; S1 #1215, T1 #1216, A1 #1217, X2 #1218, B1 #1219, B2 #1220, B3 #1221, B4 #1222, X1 #1223, E1 #1224, S2 #1225, A2 #1226, B5 #1227, C1 #1228. Pulled in: #936.
