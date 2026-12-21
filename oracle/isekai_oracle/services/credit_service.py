@@ -862,25 +862,24 @@ async def get_last_seen_floor(session: AsyncSession, actor: str) -> int:
     return 0 if floor is None else int(floor)
 
 
-_FLOORED_VITAL_KINDS = frozenset({VitalKind.BODY, VitalKind.MANA})
-"""Pools that a death returns to the untrained baseline and no lower (RFC 0015 A2).
+def _decay_row(row: VitalCredit, amount: float) -> float:
+    """Decay a vital row, floored at the untrained baseline, returning what was taken.
 
-The other kinds keep their historical decay, which can take ``use_count`` below
-the untrained one (Non-Goal of RFC 0015 A2).
-"""
-
-
-def _decay_floored_row(row: VitalCredit, amount: float) -> float:
-    """Decay a body or mana row, floored at the untrained baseline, returning what was taken.
-
-    The floored row is set to ``use_count`` 0.0 exactly, so it is
-    indistinguishable from a freshly claimed one and regrows from the same
-    point. The taken figure is clamped to the proficiency above the baseline.
+    Every kind is floored. A row that lands on the floor is set to ``use_count``
+    0.0 exactly, so it is indistinguishable from a freshly claimed one and
+    regrows from the same point. A row already at or below the baseline is left
+    as it is: rows wiped before every kind was floored are not migrated, and a
+    death must neither raise them nor take from them.
     """
-    after = max(row.proficiency - amount, UNTRAINED_PROFICIENCY)
-    taken = min(amount, max(row.proficiency - UNTRAINED_PROFICIENCY, 0.0))
-    row.proficiency = after
-    row.use_count = 0.0 if after <= UNTRAINED_PROFICIENCY else max(use_count_from_proficiency(after), 0.0)
+    if row.proficiency <= UNTRAINED_PROFICIENCY:
+        return 0.0
+    taken = min(amount, row.proficiency - UNTRAINED_PROFICIENCY)
+    row.proficiency = max(row.proficiency - amount, UNTRAINED_PROFICIENCY)
+    # The inverse curve, not a matching subtraction from use_count: the two
+    # fields are one point on one curve, the way skill_service keeps them.
+    row.use_count = (
+        0.0 if row.proficiency <= UNTRAINED_PROFICIENCY else max(use_count_from_proficiency(row.proficiency), 0.0)
+    )
     return taken
 
 
@@ -894,10 +893,10 @@ async def decay_vitals_by(
     its rank-2 lock before that caller reaches ``skills`` at rank 6.
 
     The returned figure is the real subtraction, floor-clamped -- a pool with
-    five points left absorbs five of a twenty-point debt, not twenty -- which is
-    what the caller's log line reports. A kind the actor has never earned reads
-    0.0 and gains no row. Body and mana stop at the untrained baseline
-    (``_decay_floored_row``); the other kinds may go lower, as before.
+    five points above the untrained baseline absorbs five of a twenty-point
+    debt, not twenty -- which is what the caller's log line reports. A kind the
+    actor has never earned reads 0.0 and gains no row. Every kind stops at the
+    untrained baseline (``_decay_row``).
 
     ``death_replay_key`` is mandatory and is passed explicitly by the death path
     (``skill_service.apply_player_death``). Every pool the decay actually moves
@@ -914,14 +913,7 @@ async def decay_vitals_by(
             taken[kind] = 0.0
             continue
         before = {"proficiency": row.proficiency, "use_count": row.use_count}
-        if kind in _FLOORED_VITAL_KINDS:
-            taken[kind] = _decay_floored_row(row, amount)
-        else:
-            taken[kind] = min(amount, row.proficiency)
-            row.proficiency = max(row.proficiency - amount, 0.0)
-            # The inverse curve, not a matching subtraction from use_count: the two
-            # fields are one point on one curve, the way skill_service keeps them.
-            row.use_count = use_count_from_proficiency(row.proficiency)
+        taken[kind] = _decay_row(row, amount)
         if before["proficiency"] != row.proficiency or before["use_count"] != row.use_count:
             session.add(
                 ActivityLog(
