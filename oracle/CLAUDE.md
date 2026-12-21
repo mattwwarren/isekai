@@ -20,7 +20,8 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   plus the placed layer (RFC 0017 A3, one placed point is one neutral-scale
   unit, clamped at 100; see "The placed layer" below). Pools that
   read their own `vital_credit` rows (`body_max_bonus`, `mana_max_bonus`, RFC 0015 A2) and
-  are earned above the untrained baseline, which a death floors them at.
+  are earned above the untrained baseline. A death floors every vital kind at
+  that baseline.
 - Validation (`contract/validate.py`, `skills/validator.py`) — D-GEN
 - Power budget and clamps (`skills/budget.py`, `skills/clamps.py`) — D-BUDGET. The
   budget nets signed effects: a per-target good-direction table

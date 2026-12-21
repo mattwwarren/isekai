@@ -79,8 +79,9 @@ BODY_MAX_BONUS_CAP: float = 50.0
 UNTRAINED_PROFICIENCY: float = proficiency_from_use_count(0.0)
 """The proficiency a fresh ``vital_credit`` row starts at, and the floor decay returns a body to.
 
-BODY and MANA are earned above this, not above zero: a body wiped by a death
-lands here, with ``use_count`` 0, and a fresh body reports the same zero figure.
+A death floors every vital kind here: a row wiped by one lands on it, with
+``use_count`` 0. BODY and MANA are earned above this, not above zero, so a
+floored pool and a fresh one report the same zero figure.
 """
 
 BODY_CREDIT_SHARE: float = 1.0 / len(GOVERNING_VERBS[DEX_GOVERNING_GROUP])
@@ -282,9 +283,9 @@ def attribute_on_neutral_scale(proficiency: float) -> float:
     raw, a fresh player's ~2 against a hostile's ~50 made every strike
     ``2 * gap(2, 66)`` ~ 0.14 and every blow taken ~1.7x. So the untrained
     baseline is pinned to the neutral attribute and the two halves run linearly
-    to the scale's ends: 0 stays 0 and a full 100 stays 100. A body wiped below
-    its baseline by a death still reads below neutral, which keeps D-DEATH's
-    decay visible in the attribute.
+    to the scale's ends: 0 stays 0 and a full 100 stays 100. A death floors a
+    vital at the baseline, so only a row wiped before that floor still reads
+    below neutral.
 
     Applied where an attribute is *reported* (``full_attribute_profile``). The
     pool bonuses (``body_max_bonus``, ``mana_max_bonus``) read their own
