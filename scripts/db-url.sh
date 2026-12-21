@@ -233,7 +233,7 @@ isekai_require_repo_revision() {
   while read -r revision _; do
     [ -n "${revision}" ] || continue
     saw_revision=1
-    if ! printf '%s\n' "${known}" | grep -qxF "${revision}"; then
+    if ! grep -qxF -- "${revision}" <<<"${known}"; then
       isekai_error "${DATABASE_URL:-<unset>} is at revision '${revision}', which this repo does not contain; refusing to migrate it; check HOST_PORT and DATABASE_URL"
       return 1
     fi
