@@ -366,6 +366,47 @@ func test_a_run_replays_its_reactions() -> void:
 	assert_array(reacted).is_not_empty()
 
 
+# --- The mark every peer draws from (RFC 0020 B4) -------------------------------
+
+
+func test_a_drawn_reaction_marks_the_body_that_drew_it() -> void:
+	for reaction: String in Clash.REACTIONS:
+		_stand_up(true)
+		_enemy.clash_mark = Vector2i(4, 0)
+		assert_bool(_seed_for(reaction)).is_true()
+		assert_str(Clash.react(_player, _enemy)).is_equal(reaction)
+		var expected := Vector2i(5, Clash.MARKS.find(reaction))
+		assert_vector(_enemy.clash_mark).override_failure_message(reaction).is_equal(expected)
+		assert_vector(_player.clash_mark).override_failure_message(reaction).is_equal(Vector2i.ZERO)
+
+
+func test_a_strike_with_no_reaction_marks_nobody() -> void:
+	assert_bool(_seed_for(Clash.NONE)).is_true()
+	_strike()
+	_assert_unmarked("none")
+
+	Clash.note_chosen_dodge(_enemy, _player)
+	assert_bool(_seed_for(Clash.DODGE)).is_true()
+	_strike()
+	assert_array(_rows()).is_empty()
+	_assert_unmarked("a spent opening")
+
+	_arena.clash_enabled = false
+	assert_bool(_seed_for(Clash.DODGE)).is_true()
+	_strike()
+	_assert_unmarked("clash off")
+
+
+## Only a drawn reaction is named: a player's own answer has its own telegraph.
+func test_a_chosen_dodge_or_parry_marks_nobody() -> void:
+	for verb: String in ["dodge", "block"]:
+		_stand_up(true)
+		_player.verb_controller.resolve(verb, {})
+		assert_str(_enemy_strike()["outcome"]).is_equal("fail")
+		assert_array(_rows()).has_size(1)
+		_assert_unmarked(verb)
+
+
 # --- The opening (RFC 0020 B3) --------------------------------------------------
 
 
@@ -668,6 +709,11 @@ func _assert_no_reaction() -> void:
 	assert_array(_reaction_events()).is_empty()
 	assert_float(_enemy.body_component.current).is_equal(before)
 	assert_int(_enemy.reacted_at_turn).is_equal(mark)
+
+
+func _assert_unmarked(label: String) -> void:
+	for body: Actor in [_player, _enemy]:
+		assert_vector(body.clash_mark).override_failure_message(label).is_equal(Vector2i.ZERO)
 
 
 ## One strike's damage and Events. The Event id carries the run epoch, which

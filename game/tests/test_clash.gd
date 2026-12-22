@@ -197,6 +197,32 @@ func test_a_husk_reacts_less_than_any_boss() -> void:
 			)
 
 
+## What observe names over a body (RFC 0020 B4): the reaction with the highest base
+## rate, and nothing where the three are equal.
+func test_a_body_leans_to_its_highest_base_rate() -> void:
+	assert_str(Clash.lean_of("husk")).is_equal(Clash.COUNTER)
+	assert_str(Clash.lean_of("pikeman")).is_equal(Clash.BLOCK)
+	assert_str(Clash.lean_of("kennel-hound")).is_equal(Clash.DODGE)
+	assert_str(Clash.lean_of("the-warden")).is_equal(Clash.BLOCK)
+	for archetype: String in ["", "npc", "nobody"]:
+		assert_str(Clash.lean_of(archetype)).override_failure_message(archetype).is_empty()
+
+
+## No row ties today, so a retune that makes one is asked of the rule itself.
+func test_a_tie_for_the_highest_rate_goes_to_the_first_in_draw_order() -> void:
+	var tied_low := {Clash.DODGE: 0.02, Clash.BLOCK: 0.08, Clash.COUNTER: 0.08}
+	assert_str(Clash.leading_reaction(tied_low)).is_equal(Clash.BLOCK)
+	var tied_high := {Clash.DODGE: 0.08, Clash.BLOCK: 0.02, Clash.COUNTER: 0.08}
+	assert_str(Clash.leading_reaction(tied_high)).is_equal(Clash.DODGE)
+	var equal := {Clash.DODGE: 0.3, Clash.BLOCK: 0.1 + 0.2, Clash.COUNTER: 0.3}
+	assert_str(Clash.leading_reaction(equal)).is_empty()
+
+
+## A mark crosses the wire as an index, so the order is part of the replay.
+func test_the_marks_are_the_reactions_then_the_rungs() -> void:
+	assert_array(Clash.MARKS).is_equal(Clash.REACTIONS + Clash.RUNGS)
+
+
 ## Binary-exact odds, so each boundary sample is exact: a sample on a boundary
 ## belongs to the next outcome.
 func test_one_sample_is_picked_in_dodge_block_counter_order() -> void:

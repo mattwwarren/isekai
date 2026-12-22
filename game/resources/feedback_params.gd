@@ -123,6 +123,11 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 ## from the rested green and the strike red.
 @export var skill_fire_text_fade_ms: int = 700
 @export var skill_fire_text_color: Color = Color("5dade2")
+## A clash word (RFC 0020 B4): what a struck body did, or what a counter cost its
+## striker. Near-white, since it is no pool's reading, and up a little longer than
+## the number it can land beside.
+@export var clash_word_fade_ms: int = 900
+@export var clash_word_color: Color = Color("f5f5f5")
 ## A proficiency step or an evolution (#782): rarer and worth reading, so it
 ## lingers longer, in gold.
 @export var skill_notice_text_fade_ms: int = 1600

@@ -267,6 +267,12 @@ var recent_skill_fires := PackedStringArray()
 var last_skill_mana_gate_fail_at_ms := 0
 var last_skill_mana_gate_fail_id := ""
 
+## The last thing the clash did to this body (RFC 0020 B4), stamped by `Clash` on the
+## authority and drawn on every peer: x counts the marks and never resets, y is the
+## index into `Clash.MARKS`. One value, so the count and the mark arrive together. Two
+## marks between two sync ticks show only the last.
+var clash_mark := Vector2i.ZERO
+
 ## How many panel options this body has resolved, ever: the key of the next one's
 ## seeded roll (`"<actor>|downed|<n>"`), so a replay draws the same outcomes in the
 ## same order. Authority-only: the seeded roll key never leaves the authority.
