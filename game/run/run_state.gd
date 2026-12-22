@@ -258,7 +258,8 @@ func add_experience(amount: int) -> int:
 ## The authority records each actor once per floor. This is separate from
 ## `add_experience` so a replicated death, a delayed fade, and a social break
 ## cannot pay twice, while recurring generated actor ids on later floors can
-## still award XP.
+## still award XP. A fodder room holds several bodies where one stood, so each
+## pays its share and the room's total holds (#1217).
 func record_defeat(actor_id: String, floor: int, tier := 0) -> int:
 	var defeat_key := "%d:%s" % [floor, actor_id]
 	if actor_id.is_empty() or defeated_actor_ids.has(defeat_key):
@@ -266,6 +267,8 @@ func record_defeat(actor_id: String, floor: int, tier := 0) -> int:
 	defeated_actor_ids[defeat_key] = true
 	var amount := DEFEAT_XP_BASE + maxi(0, floor) * DEFEAT_XP_FLOOR_STEP
 	amount += maxi(0, int(tier)) * DEFEAT_XP_FLOOR_STEP
+	if floor <= LocalFloorGenerator.FODDER_FLOOR_MAX:
+		amount = roundi(float(amount) / LocalFloorGenerator.FODDER_HOSTILES_PER_ROOM)
 	return add_experience(amount)
 
 

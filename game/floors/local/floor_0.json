@@ -53,9 +53,9 @@
       "actor_kind": "hostile",
       "archetype": "husk",
       "telegraph_tier": 0,
-      "count": 1,
+      "count": 3,
       "persona_id": null,
-      "hp_max": 30,
+      "hp_max": 10,
       "strike_power": 9
     },
     {

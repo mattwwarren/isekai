@@ -29,8 +29,13 @@ const DIGEST_SEED := 4242
 ## firepit guide that event placed. A structural diff of each floor's document
 ## against the pre-change capture shows only those keys moved; the hostile spawns
 ## are byte-equal.
+##
+## Re-captured under #1217 (three 10 HP hostiles a fodder room): only floor 3
+## moved, and putting its hostiles' `count` back to 1 and `hp_max` to 30
+## reproduces the digest it had. Floor 5 was added then, captured from the
+## generator before the change, to hold the first floor past the fodder band.
 const MAIN_DIGESTS := {
-	3: "ea87c401b5cbb2310ca9f69a9dbcc983b00a3a89c9776bd80eb4b82f8086a387",
+	3: "563bffee1a6b6134534376b789e653458ef13f8d80a6727f289bd3f25f47222e",
 	5: "5765d8c758118d708deea046126346fccd6e5458b5d960035bea5c08c1ae7223",
 	7: "d574136559198587361bb289555ebbda4176ae8d405fcb21219878b0a90777bb",
 	10: "4bd0b562c3d576fd09fdf053a3b3bd2ba62c4c89d710df1486b1d88e879554e2",
