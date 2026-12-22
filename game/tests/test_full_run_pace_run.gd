@@ -13,7 +13,15 @@ const _FIXTURE := "%s/fixtures/floor/valid/04_no_boss.json"
 const _LEDGER := "res://tests/fixtures/ledger_2026-11-12_run.json"
 
 const _CLASH_FIELDS := [
-	"strikes_landed", "strikes_softened", "strikes_missed", "strikes_turned", "hostiles"
+	"strikes_landed",
+	"strikes_softened",
+	"strikes_missed",
+	"strikes_turned",
+	"rung_turned",
+	"rung_stumble",
+	"rung_chip",
+	"rung_backlash",
+	"hostiles",
 ]
 
 var _fixture_path := _FIXTURE % ContractLoader.contract_dir()

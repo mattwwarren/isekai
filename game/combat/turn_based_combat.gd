@@ -11,6 +11,10 @@ signal phase_changed(phase: Phase, turn_number: int)
 ## local screen surfaces use this duration to pace their beat presentation. The
 ## authority broadcasts it through `_broadcast_beat_playback` below.
 signal beat_playback_started(duration_ms: int, turn_number: int)
+## A drawn counter landed `rung` (`Clash.RUNGS`) on `striker_id` (RFC 0020 B2). Fires
+## on the authority only, before the rung's cost is applied. No Event carries the
+## rung yet, so this is how the bot report learns it.
+signal clash_rung_landed(striker_id: String, rung: String)
 
 enum Phase { PLAYER, ENEMY }
 
