@@ -19,6 +19,11 @@ var block_press_is_fresh := false
 var dodging := false
 var stagger_until_tick := 0
 var blocking := false
+## The `turn_count` this body last reacted to a strike at (`Clash.react`), or -1
+## before it ever has. A body reacts once between two of its own decisions, and
+## its next decision moves `turn_count` past this, so nothing has to reset it.
+## Authority-only: only the authority draws a reaction, so it is not replicated.
+var reacted_at_turn := -1
 var _dodge_collision_mask_saved := 0
 var _dodge_mask_dropped := false
 var _dodge_roll_direction := Vector2.ZERO

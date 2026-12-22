@@ -26,6 +26,11 @@ const FLOOR_HALF_HEIGHT_PX := 256.0
 
 ## B3 wires real floors; every B1 Event reports the ground floor.
 @export var floor_index := 0
+## Whether a struck body is drawn a reaction (`Clash.react`, RFC 0020 B1). The
+## launch bootstrap enables this for every real launch, as it does the turn
+## clock. The scene default stays disabled because gdUnit4 suites build bare arena
+## fixtures whose strikes must land, and switch it on only to test a reaction.
+@export var clash_enabled := false
 
 ## Turn-consuming decisions resolved on this arena, ever. Never reset, unlike
 ## `TurnBasedCombat.turn_index`, which counts one battle's turns. Nothing in

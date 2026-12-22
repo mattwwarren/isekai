@@ -1,12 +1,14 @@
 class_name Clash
 extends RefCounted
 
-## The odds that a struck body reacts, and the draw of one reaction (RFC 0020
-## S1). D-CLASH and D-ODDS are that RFC's proposals, not yet in
-## `ARCHITECTURE.md`. Nothing calls this module yet.
+## The odds that a struck body reacts, the draw of one reaction (RFC 0020 S1),
+## and the reaction itself (B1): `StrikeSwing.resolve` calls `react` on a blow
+## that is about to reach its target. D-CLASH, D-ODDS and D-REACT are that RFC's
+## proposals, not yet in `ARCHITECTURE.md`.
 ##
-## Stateless, like `RedRoll`: every entry point is static, and the caller owns
-## the `RandomNumberGenerator` and its seed (D-WALL).
+## Stateless, like `RedRoll`: every entry point is static. `draw` takes its
+## `RandomNumberGenerator` from the caller; `react` hands it the striker's own
+## resolution stream, seeded by the run (D-WALL).
 ##
 ## D-ODDS: a chance is a base rate times twice the gap curve, held to `CEILING`.
 ## Twice the gap is exactly 1.0 between equals, so a base rate is the chance
@@ -21,6 +23,12 @@ const BLOCK := VerbParams.BLOCK
 const COUNTER := "counter"
 ## The draw order over one sample; `NONE` takes the remainder.
 const REACTIONS: Array[String] = [DODGE, BLOCK, COUNTER]
+## reaction -> the verb whose cost it pays and whose Event it emits (D-REACT).
+const REACTION_VERBS := {
+	DODGE: VerbParams.DODGE,
+	BLOCK: VerbParams.BLOCK,
+	COUNTER: VerbParams.PARRY,
+}
 
 ## Not `Attack.OPPOSITION_FACTOR`: that is damage tuning (D-OPPOSE), and a
 ## retune of it must not move what a base rate means here.
@@ -108,3 +116,95 @@ static func pick(odds: Dictionary, sample: float) -> String:
 ## stream position never depends on the odds.
 static func draw(odds: Dictionary, rng: RandomNumberGenerator) -> String:
 	return pick(odds, rng.randf())
+
+
+## The reaction `target` answers `attacker`'s strike with: drawn, paid for and
+## reported here, and applied to the blow by the caller. `NONE` means nothing was
+## spent or emitted, and leaves the body its reaction. The answer is local to this
+## blow: it opens no i-frames and holds no block. A player is never drawn for; it
+## answers by decision (D-CLASH). Runs on the authority, like the strike it
+## answers (D-AUTH).
+static func react(attacker: Actor, target: Actor) -> String:
+	var arena := Arena.containing(target)
+	if arena == null or not arena.clash_enabled or arena.run_state == null:
+		return NONE
+	if target is PlayerActor:
+		return NONE
+	# An opening is spent by any strike that reaches the body, so it is asked
+	# before the body's own eligibility.
+	if spend_opening(attacker, target) or not _may_react(attacker, target):
+		return NONE
+	var archetype := (target as EnemySquare).archetype if target is EnemySquare else ""
+	var odds := chances(archetype, target, attacker)
+	var guard := target.verb_controller
+	var can_react := false
+	# What the body cannot pay for is not drawn; its share falls to `NONE`.
+	for reaction: String in REACTIONS:
+		if not guard.can_afford_reaction(REACTION_VERBS[reaction]):
+			odds[reaction] = 0.0
+		can_react = can_react or float(odds[reaction]) > 0.0
+	if not can_react:
+		return NONE
+	# Salted with the target, so one striker's draws against two bodies differ.
+	var drawn := draw(odds, attacker.verb_controller.resolution_rng("clash", target.actor_id))
+	if drawn != NONE:
+		guard.resolve_reaction(REACTION_VERBS[drawn], attacker)
+		target.reacted_at_turn = target.turn_count
+		_stamp_reaction(target, drawn)
+	return drawn
+
+
+## Whether `striker`'s blow spends an opening on `target`, which then cannot
+## react. RFC 0020 B3 (#1221) fills this in; no body has an opening yet.
+static func spend_opening(_striker: Actor, _target: Actor) -> bool:
+	return false
+
+
+## A player dodged this blow by decision. RFC 0020 B3 (#1221) fills this in.
+static func note_chosen_dodge(_attacker: Actor, _target: Actor) -> void:
+	pass
+
+
+## A player's block turned this blow into a parry. RFC 0020 B3 (#1221) fills this
+## in.
+static func note_chosen_block(_attacker: Actor, _target: Actor) -> void:
+	pass
+
+
+## `target` countered this blow. RFC 0020 B2 (#1220) fills this in; until then a
+## counter only turns the strike.
+static func answer_counter(_attacker: Actor, _target: Actor) -> void:
+	pass
+
+
+## D-REACT's eligibility: standing, unbroken, not already spent since the body's
+## last decision, and aware of the striker.
+static func _may_react(attacker: Actor, target: Actor) -> bool:
+	return (
+		not target.is_staggered()
+		and not target.is_will_broken()
+		and target.reacted_at_turn != target.turn_count
+		and _notices(target, attacker)
+	)
+
+
+## D-NOTICE's rule asked of one pair: a hostile notices inside its aggro radius,
+## any other driven body inside its perception range, each scaled by how quiet the
+## striker is. The same formula as `EnemySquare._nearest_opponent_in_aggro_range`.
+static func _notices(target: Actor, striker: Actor) -> bool:
+	var radius := 0.0
+	if target is EnemySquare:
+		radius = (target as EnemySquare).enemy_params.aggro_range
+	else:
+		radius = target.movement_component.movement_params.perception_range
+	return target.edge_distance_to(striker) <= radius * striker.perception_multiplier()
+
+
+## The breadcrumb a chosen dodge or parry leaves, so every peer draws the drawn
+## one too. A block has none.
+static func _stamp_reaction(target: Actor, reaction: String) -> void:
+	match reaction:
+		DODGE:
+			target.last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
+		COUNTER:
+			target.last_parry_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
