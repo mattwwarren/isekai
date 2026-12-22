@@ -602,6 +602,8 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 	player.killing_blow = null
 	# A reborn body has no previous Event (RFC 0012 B10's `last_damage_type`).
 	player.verb_controller.clear_last_damage_type()
+	# Nor does it hold an opening the last life earned (RFC 0020 B3).
+	player.opening_component.reset()
 	player.will = player.will_max
 	player.mana_component.reset()
 	player.body_component.reset()

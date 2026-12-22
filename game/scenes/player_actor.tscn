@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://actors/exhaustion_component.gd" id="9_exh01"]
 [ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_kr6up"]
 [ext_resource type="Script" path="res://actors/verb_momentum_component.gd" id="15_vmom1"]
+[ext_resource type="Script" path="res://actors/opening_component.gd" id="16_open1"]
 [ext_resource type="Script" path="res://actors/hit_feedback_component.gd" id="5_hfc01"]
 [ext_resource type="Script" path="res://actors/verb_telegraph_component.gd" id="6_vtc01"]
 [ext_resource type="Script" path="res://actors/player_screens.gd" id="7_pscr1"]
@@ -342,6 +343,9 @@ script = ExtResource("4_kr6up")
 
 [node name="VerbMomentumComponent" type="Node" parent="." unique_id=1983000001]
 script = ExtResource("15_vmom1")
+
+[node name="OpeningComponent" type="Node" parent="." unique_id=1984000001]
+script = ExtResource("16_open1")
 
 [node name="HitFeedbackComponent" type="Node" parent="." unique_id=489731302]
 script = ExtResource("5_hfc01")
