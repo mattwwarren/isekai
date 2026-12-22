@@ -23,11 +23,12 @@ import pytest
 from fastapi import WebSocketDisconnect
 from pydantic import JsonValue
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.api import link as link_api
 from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
+from isekai_oracle.api.link_connection import LinkConnection
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import ATTRIBUTES, SocialBreakState, Verb
@@ -59,13 +60,16 @@ from isekai_oracle.models.vital_credit import VitalCredit, VitalCreditDelta, Vit
 from isekai_oracle.services import (
     backfill_service,
     credit_service,
+    ingested_event_service,
     link_service,
     offer_service,
     skill_service,
     stream_service,
     taunt_service,
 )
+from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, world_shaped_frame
+from isekai_oracle.tests.helpers.db_barriers import StatementGate
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import (
@@ -3337,6 +3341,8 @@ class TestTauntFrames:
 RUN_A = "run:a"
 RUN_B = "run:b"
 LINK_LOGGER = "isekai_oracle.api.link"
+# How long the winning claim holds its insert open for the losing one to be issued.
+CLAIM_GATE_TIMEOUT_S = 2.0
 RUN_SERVICE_LOGGER = "isekai_oracle.services.run_service"
 
 
@@ -3595,6 +3601,17 @@ async def _receive(socket: LinkSocket, count: int) -> list[dict[str, Any]]:
     return [await socket.receive_json() for _ in range(count)]
 
 
+async def _greet_and_settle(socket: LinkSocket, actor: str, run: str) -> None:
+    """Greet as ``actor`` in ``run`` and return once that greeting's whole handler has finished.
+
+    The ``hello`` reply is sent ahead of the vitals snapshot, so receiving it proves nothing
+    about the rest. ``reply_to`` reads on to the ack of a ``world_shaped`` barrier, which the
+    oracle handles only after the greeting's whole handler has returned.
+    """
+    frames = await reply_to(socket, hello_frame(1, actors=[actor], run=run), 2)
+    assert _types(frames) == ["hello"]
+
+
 async def _ledger_keys(session: AsyncSession) -> list[str]:
     result = await session.execute(select(col(IngestedEvent.event_id)))
     return sorted(result.scalars().all())
@@ -3839,28 +3856,90 @@ class TestMeditateBoundPerRun:
 
         assert await _calm_proficiency(session, actor) is None
 
-    async def test_two_sockets_racing_one_pair_credit_it_once(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    async def test_a_settled_greeting_has_finished_its_vitals_snapshot(
+        self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The claim is one ``ON CONFLICT DO NOTHING``, so concurrent claimers of a key cannot both win."""
-        async with open_link() as one, open_link() as two:
-            for socket in (one, two):
-                assert await socket.accepted()
-                await socket.send(hello_frame(1, actors=[actor], run=RUN_A))
-                assert _types(await _receive(socket, 1)) == ["hello"]
-            for socket in (one, two):
-                await socket.send(_meditate_frame(2, actor, floor=1, t_ms=1000))
-                await socket.send(hello_frame(3))
+        """The ``hello`` reply is sent ahead of the snapshot, so settling must outlast the whole handler."""
+        real_send_hello_vitals = LinkConnection.send_hello_vitals
+        entered = asyncio.Event()
+        release = asyncio.Event()
 
-            async def until_hello(socket: LinkSocket) -> list[str]:
-                seen: list[str] = []
-                while not seen or seen[-1] != "hello":
-                    seen.append((await socket.receive_json())["type"])
-                return seen
+        async def held(connection: LinkConnection, own: AsyncSession, actors: list[str]) -> None:
+            if actors == [actor]:
+                entered.set()
+                await release.wait()
+            await real_send_hello_vitals(connection, own, actors)
 
-            seen = await asyncio.gather(until_hello(one), until_hello(two))
+        monkeypatch.setattr(LinkConnection, "send_hello_vitals", held)
 
-        assert sorted(frame for frames in seen for frame in frames).count("refresh") == 1
+        async with open_link() as socket:
+            assert await socket.accepted()
+            task = asyncio.create_task(_greet_and_settle(socket, actor, RUN_A))
+            try:
+                async with asyncio.timeout(RECEIVE_TIMEOUT_S):
+                    await entered.wait()
+                done, _ = await asyncio.wait({task}, timeout=0.2)
+                assert not done
+            finally:
+                release.set()
+                await task
+
+    async def test_two_sockets_racing_one_pair_credit_it_once(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        engine: AsyncEngine,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The claim is one ``ON CONFLICT DO NOTHING``, so concurrent claimers of a key cannot both win.
+
+        Each greeting is settled first, so its late vitals snapshot cannot be counted as a
+        meditation reply. The claims are gated so the two inserts always contend rather than
+        overlapping only when the event loop happens to.
+        """
+        real_claim = ingested_event_service.claim_events
+        gate = StatementGate(engine)
+        second: asyncio.Queue[asyncio.Event] = asyncio.Queue()
+        arrivals: list[None] = []
+        claims: list[bool] = []
+
+        async def contend(own: AsyncSession, event_ids: set[str]) -> dict[str, bool]:
+            in_flight = gate.event_for(await own.connection(), statement_contains="INSERT INTO ingested_event")
+            first = not arrivals
+            arrivals.append(None)
+            if not first:
+                second.put_nowait(in_flight)
+            result = await real_claim(own, event_ids)
+            claims.extend(result.values())
+            if first:  # hold the winning insert uncommitted until the other one is issued
+                async with asyncio.timeout(CLAIM_GATE_TIMEOUT_S):
+                    await (await second.get()).wait()
+            return result
+
+        async def until_hello(socket: LinkSocket) -> list[str]:
+            seen: list[str] = []
+            while not seen or seen[-1] != "hello":
+                seen.append((await socket.receive_json())["type"])
+            return seen
+
+        try:
+            async with open_link() as one, open_link() as two:
+                for socket in (one, two):
+                    assert await socket.accepted()
+                    await _greet_and_settle(socket, actor, RUN_A)
+                # Installed only now: each settling barrier claims through this same attribute.
+                monkeypatch.setattr(ingested_event_service, "claim_events", contend)
+                for socket in (one, two):
+                    await socket.send(_meditate_frame(3, actor, floor=1, t_ms=1000))
+                    await socket.send(hello_frame(4))
+
+                seen = await asyncio.gather(until_hello(one), until_hello(two))
+        finally:
+            gate.remove_all()
+
+        assert sorted(seen) == [["ack", "hello"], ["ack", "refresh", "hello"]]
+        assert sorted(claims) == [False, True]
         assert await _calm_proficiency(session, actor) == pytest.approx(
             proficiency_from_use_count(CALM_CREDIT_PER_MEDITATION)
         )
