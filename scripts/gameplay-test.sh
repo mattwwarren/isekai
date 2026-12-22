@@ -109,6 +109,7 @@ gameplay_run_once() {
   local gameplay_fps_args=()
   local gameplay_output
   local gameplay_result
+  local gameplay_reactions
   local gameplay_signature
 
   if [ -n "${gameplay_fixed_fps}" ]; then
@@ -149,9 +150,17 @@ gameplay_run_once() {
     return 1
   fi
 
+  # What driven bodies drew against strikes (RFC 0020 B1), in order. The result
+  # line holds no combat outcome, so without these a diverging draw would pass.
+  # Zero is not a failure: a short run may legitimately draw none.
+  gameplay_reactions="$(
+    grep -E '^event: (enemy|npc):[^ ]* (dodge|block|parry) ' <<< "${gameplay_output}" || true
+  )"
+
   gameplay_signature="$(
     python3 - "${gameplay_result}" "${gameplay_seed}" \
-      "${gameplay_start_floor}" "${gameplay_run_floors}" <<'PY'
+      "${gameplay_start_floor}" "${gameplay_run_floors}" "${gameplay_reactions}" <<'PY'
+import hashlib
 import json
 import sys
 
@@ -159,6 +168,7 @@ result = json.loads(sys.argv[1])
 expected_seed = int(sys.argv[2])
 expected_start_floor = int(sys.argv[3])
 expected_floors = int(sys.argv[4])
+reactions = sys.argv[5]
 
 if result.get("status") != "passed":
     raise SystemExit(f"gameplay result was not passed: {result}")
@@ -187,6 +197,8 @@ signature = {
         "path",
     )
 }
+signature["reactions"] = len(reactions.splitlines())
+signature["reactions_sha256"] = hashlib.sha256(reactions.encode()).hexdigest()
 print(json.dumps(signature, sort_keys=True, separators=(",", ":")))
 PY
   )"
