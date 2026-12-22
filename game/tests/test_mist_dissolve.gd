@@ -226,7 +226,8 @@ func test_a_mist_death_and_a_plain_death_differ_only_in_the_fade_span() -> void:
 	var plain := _hostile("enemy:plain")
 	var tick_before := _arena.now_tick()
 	var queue_before := _arena.turn_controller._turn_queue.duplicate()
-	var xp_per_kill := RunState.DEFEAT_XP_BASE + FLOOR_INDEX * RunState.DEFEAT_XP_FLOOR_STEP
+	# Floor 2 is a fodder floor: 70 split over its three bodies (#1217).
+	var xp_per_kill := 23
 
 	var xp_before := _arena.run_state.total_experience
 	mist.take_damage(BODY_HP * ABOVE_THE_THRESHOLD, KILLER)

@@ -461,10 +461,8 @@ func test_a_hazard_kill_pays_the_defeat_xp_once_and_heals_nobody() -> void:
 	_player.hp = 50.0
 	_heat_at(CELL, SCORCHING)
 	var xp_before := _arena.run_state.total_experience
-	var gain := (
-		RunState.DEFEAT_XP_BASE
-		+ (_arena.floor_index + anonymous.tier) * RunState.DEFEAT_XP_FLOOR_STEP
-	)
+	# Floor 0, tier 0: a fodder body pays a third of 50 (#1217).
+	var gain := 17
 
 	await assert_error(func() -> void: HazardTick.after_beat(_arena)).is_success()
 

@@ -68,12 +68,16 @@ func test_combat_xp_levels_once_and_presents_sampled_upgrade_choices() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:level"))
 	_arena.actors.add_child(player, true)
 
-	assert_int(_arena.run_state.record_defeat("enemy:one", 0)).is_equal(50)
+	assert_int(_arena.run_state.record_defeat("enemy:one", 0)).is_equal(17)
 	assert_int(_arena.run_state.level).is_equal(1)
 	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 	assert_int(_arena.run_state.record_defeat("enemy:one", 0)).is_equal(0)
 
-	_arena.run_state.record_defeat("enemy:two", 0)
+	# A fodder body pays a third (#1217), so level 2's 100 XP takes six of them.
+	for body: String in ["two", "three", "four", "five"]:
+		_arena.run_state.record_defeat("enemy:%s" % body, 0)
+	assert_int(_arena.run_state.level).is_equal(1)
+	_arena.run_state.record_defeat("enemy:six", 0)
 	assert_int(_arena.run_state.level).is_equal(2)
 	# A level-up awards points, not a pick; the pick it once raised is owed by hand.
 	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
