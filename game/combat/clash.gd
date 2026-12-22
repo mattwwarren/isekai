@@ -224,20 +224,20 @@ static func rung_for(total: float) -> String:
 
 
 ## Applies the rung `total` reaches to `striker` and returns it. Announced before it
-## is applied, so a chip that ends the fight is still counted in it.
+## is applied, so a chip that ends the fight is still counted in it. Both bodies stand
+## in an arena: `react` draws nothing outside one.
 static func land_rung(striker: Actor, countering: Actor, total: float) -> String:
 	var rung := rung_for(total)
-	var arena := Arena.containing(countering)
-	if arena != null:
-		arena.turn_controller.clash_rung_landed.emit(striker.actor_id, rung)
+	var turns := Arena.containing(countering).turn_controller
+	turns.clash_rung_landed.emit(striker.actor_id, rung)
 	match rung:
 		STUMBLE:
-			_stumble(striker, arena)
+			_stumble(striker, turns)
 		CHIP:
 			striker.last_hit_from_position = countering.global_position
 			StrikeSwing.deal(striker, CHIP_DAMAGE, countering.actor_id, VerbParams.PARRY, "")
 			if striker.hp > 0.0:
-				_stumble(striker, arena)
+				_stumble(striker, turns)
 		BACKLASH:
 			var rng := striker.verb_controller.resolution_rng(BACKLASH_TAG, countering.actor_id)
 			BacklashRemap.apply(striker, BacklashCatalog.pick(rng), rng)
@@ -248,16 +248,11 @@ static func land_rung(striker: Actor, countering: Actor, total: float) -> String
 ## outside it, such as a soothed one striking from the real-time state machine, never
 ## has a turn counted and would stumble for good, so it loses one action's worth of
 ## the run clock instead.
-static func _stumble(striker: Actor, arena: Arena) -> void:
-	var off_clock := (
-		arena != null
-		and not striker is PlayerActor
-		and not arena.turn_controller.should_pause_enemy(striker as EnemySquare)
-	)
-	if off_clock:
-		striker.stagger(TimelineClock.interval(striker))
-	else:
+static func _stumble(striker: Actor, turns: TurnBasedCombat) -> void:
+	if striker is PlayerActor or turns.should_pause_enemy(striker as EnemySquare):
 		striker.stumble()
+	else:
+		striker.stagger(TimelineClock.interval(striker))
 
 
 ## Whether `body` adds its weight against `striker`. `Actor.peers` has already left

@@ -485,6 +485,7 @@ func test_rungs_are_counted_per_floor_and_fight() -> void:
 	pace.attach(_turns, func() -> int: return floor[0])
 	# With no fight open, a rung is in no count.
 	_turns.clash_rung_landed.emit(_ME, Clash.CHIP)
+	assert_array(_rungs(pace._open_rungs)).is_equal([0, 0, 0, 0])
 
 	_turns.phase_changed.emit(TurnBasedCombat.Phase.PLAYER, 1)
 	for rung: String in [Clash.TURNED, Clash.TURNED, Clash.STUMBLE]:
