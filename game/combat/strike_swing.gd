@@ -27,13 +27,15 @@ extends RefCounted
 ## `HazardTick._tick` pass a strength; only the default attaches nothing.
 
 
-## Resolution order is i-frames, then height, then the defender's guard: a dodge
-## beats anything, a read of the tell beats the shape, and a block only ever
-## softens what already reached you. Each of the three is a `fail` before any
-## damage, attribute or resistance is read, so a weakness never defeats a dodge
-## and a resistance never rescues one. On a blow that lands: the folded power,
-## times the block column if the target is blocking, times `2 * gap(str, con)`
-## (D-OPPOSE), times `1 - resist` if typed.
+## Resolution order is i-frames, then height, then a driven body's drawn reaction
+## (`Clash.react`, RFC 0020 B1), then the defender's guard: a dodge beats
+## anything, a read of the tell beats the shape, and a block only ever softens
+## what already reached you. I-frames, a missed height, a drawn dodge or counter
+## and a parry are each a `fail` before any damage or resistance is read, so a
+## weakness never defeats a dodge and a resistance never rescues one. A body that
+## reacted does not also parry. On a blow that lands: the folded power, times the
+## block column if the target is blocking or drew a block, times
+## `2 * gap(str, con)` (D-OPPOSE), times `1 - resist` if typed.
 ##
 ## No rounding: `deal` hands the float to `take_damage` as it is. Damage taken
 ## adds no exhaustion (D-EXHAUST): only a failed red roll does.
@@ -46,19 +48,34 @@ static func resolve(
 		return "fail"
 	var attack := Attack.from_shape(shape, spec.power, damage_type)
 	if target.is_iframe_active():
+		if target is PlayerActor:
+			Clash.note_chosen_dodge(attacker, target)
 		_stamp_strike(attacker, target, false)
 		return "fail"
 	if not attack.lands_on(target.height_layer):
 		_stamp_strike(attacker, target, false)
 		return "fail"
+	var reaction := Clash.react(attacker, target)
+	if reaction == Clash.DODGE or reaction == Clash.COUNTER:
+		if reaction == Clash.COUNTER:
+			Clash.answer_counter(attacker, target)
+		_stamp_strike(attacker, target, false)
+		return "fail"
 	var guard: VerbController = target.verb_controller
-	if guard != null and guard.is_parrying() and guard.can_afford_parry():
+	if (
+		reaction == Clash.NONE
+		and guard != null
+		and guard.is_parrying()
+		and guard.can_afford_parry()
+	):
+		if target is PlayerActor:
+			Clash.note_chosen_block(attacker, target)
 		guard.resolve_parry(attacker)
 		attacker.stagger(guard.verb_params.parry_stagger_ms)
 		_stamp_strike(attacker, target, false)
 		return "fail"
 	var multiplier := 1.0
-	if target.is_blocking() and guard != null:
+	if (reaction == Clash.BLOCK or target.is_blocking()) and guard != null:
 		multiplier = guard.modified_spec(VerbParams.BLOCK).power
 	_stamp_attacker(attacker, target)
 	var damage := attack.power * multiplier

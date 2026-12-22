@@ -533,6 +533,7 @@ func _launch(parsed: Dictionary) -> void:
 	arena = load(ARENA_SCENE).instantiate()
 	add_child(arena)
 	arena.turn_controller.enabled = bool(parsed["turn_based"])
+	arena.clash_enabled = true
 	arena.run_state.start_run(
 		int(parsed["run_seed"]),
 		origin_armed(parsed, suppress_intro),
