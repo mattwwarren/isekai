@@ -164,4 +164,37 @@ fake_drop_rc=0
 case "${output}" in *"in use"*"LOOP_DB_NAME"*) ;; *) fail "drop failure message unhelpful: ${output}" ;; esac
 [ "$(calls)" -eq 1 ] || fail "failed drop still ran createdb: $(cat "${docker_call_log}")"
 
+# The revision check. `uv` is stubbed inside a subshell so the stub cannot leak
+# into other cases; $1 is what `alembic current` prints.
+check_revision() (
+  current_line="$1"
+  uv() {
+    case "$*" in
+      "run alembic current") printf '%s\n' "${current_line}" ;;
+      "run python -c "*) printf 'rev_a\nrev_b\n' ;;
+      "run alembic heads") printf 'rev_b (head)\n' ;;
+      *) printf 'unexpected uv operation: %s\n' "$*" >&2; return 1 ;;
+    esac
+  }
+  SKIP_DB_UP=0
+  CI=
+  isekai_require_repo_revision
+)
+
+for line in "rev_b (head)" "rev_a"; do
+  output="$(check_revision "${line}" 2>&1)" \
+    || fail "expected revision '${line}' to be accepted: ${output}"
+done
+
+# `rev_` is a substring of a known id, so only a whole-line match refuses it.
+for line in rev_zzz rev_; do
+  if output="$(check_revision "${line}" 2>&1)"; then
+    fail "expected revision '${line}' to be refused"
+  fi
+  case "${output}" in
+    *"which this repo does not contain"*) ;;
+    *) fail "unexpected refusal for revision '${line}': ${output}" ;;
+  esac
+done
+
 echo "database guard tests passed"
