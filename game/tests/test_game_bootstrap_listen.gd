@@ -38,6 +38,13 @@ func test_a_booted_game_listens_on_an_os_chosen_port() -> void:
 	assert_int(_bootstrap.listen_error).is_equal(OK)
 
 
+## A real launch draws reactions (RFC 0020 B1); a bare arena fixture does not.
+func test_a_booted_game_turns_the_clash_on() -> void:
+	_bootstrap = TestSupport.boot_game(self, _net.server_root)
+
+	assert_bool(_bootstrap.arena.clash_enabled).is_true()
+
+
 ## The run log for this test carries the engine's "Couldn't create an ENet host."
 ## and `net: cannot listen on <port>` errors, by design: they are the failure this
 ## test provokes. gdUnit4 does not fail a test on `push_error`, so the assertion
