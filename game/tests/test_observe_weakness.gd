@@ -187,16 +187,116 @@ func test_weakness_of_is_empty_for_an_empty_table_and_deterministic_over_inserti
 	assert_str(Attack.weakness_of(backward)).is_equal("heat")
 
 
+# --- The reaction a body leans to (RFC 0020 B4) ---------------------------------
+
+
+func test_an_observed_body_shows_the_reaction_it_leans_to() -> void:
+	_build_scene({}, "husk")
+	assert_array(_readout.visible_leans()).is_empty()
+
+	_observe()
+
+	var leans := _readout.visible_leans()
+	assert_array(leans).has_size(1)
+	assert_str(leans[0]["actor_id"]).is_equal(_enemy.actor_id)
+	assert_vector(leans[0]["at"]).is_equal(_enemy.global_position)
+	assert_str(WeaknessReadout.lean_text_for(leans[0]["word"])).is_equal("leans to counter")
+	assert_array(leans[0].keys()).is_equal(["actor_id", "word", "at"])
+	assert_array(_readout.visible_words()).is_empty()
+
+
+func test_another_players_observe_shows_no_lean() -> void:
+	_build_scene({}, "husk")
+	var other := TestSupport.add_player_to_arena(self, _arena, "player:other")
+	_enemy.mark_observed_by(other.actor_id, other.verb_controller.social_params.observed_by_ttl_ms)
+	assert_array(_readout.visible_leans()).is_empty()
+
+
+## A miniboss has no row, so its three rates are equal and it leans nowhere.
+func test_an_observed_body_with_equal_rates_shows_no_lean() -> void:
+	_build_scene({}, "")
+	_observe()
+	assert_bool(_enemy.is_observed_by(_player.actor_id)).is_true()
+	assert_array(_readout.visible_leans()).is_empty()
+
+
+## A player and an NPC have no archetype to lean by.
+func test_an_observed_player_or_npc_shows_no_lean() -> void:
+	_build_scene({}, "husk")
+	var ttl := _player.verb_controller.social_params.observed_by_ttl_ms
+	var other := TestSupport.add_player_to_arena(self, _arena, "player:other")
+	var npc: NPCSquare = auto_free(
+		TestSupport.add_npc_to_arena(_arena, "npc:near", Vector2(0.0, -80.0))
+	)
+	for body: Actor in [other, npc]:
+		body.mark_observed_by(_player.actor_id, ttl)
+		assert_bool(body.is_observed_by(_player.actor_id)).is_true()
+		assert_array(WeaknessReadout.lines_over(body)).is_empty()
+	assert_array(_readout.visible_leans()).is_empty()
+
+
+## A soothed body can still react, so what it leans to is still worth reading (R2).
+func test_a_soothed_body_still_shows_its_lean() -> void:
+	_build_scene({}, "husk")
+	_enemy.disposition = 0.0
+	assert_str(_enemy.disposition_kind()).is_not_equal(Actor.DISPOSITION_HOSTILE)
+
+	_observe()
+
+	var leans := _readout.visible_leans()
+	assert_array(leans).has_size(1)
+	assert_str(WeaknessReadout.lean_text_for(leans[0]["word"])).is_equal("leans to counter")
+
+
+func test_the_lean_closes_with_the_observe_window() -> void:
+	_build_scene({}, "husk")
+	_observe()
+	var deadline := int(_enemy.observed_by[_player.actor_id])
+
+	TestSupport.set_tick(_arena, deadline - 1)
+	assert_array(_readout.visible_leans()).has_size(1)
+	TestSupport.set_tick(_arena, deadline)
+	assert_array(_readout.visible_leans()).is_empty()
+
+
+func test_the_lean_text_contains_no_digit() -> void:
+	var digits := RegEx.create_from_string("[0-9%]")
+	for reaction: String in Clash.REACTIONS:
+		var text := WeaknessReadout.lean_text_for(reaction)
+		assert_str(text).is_equal("leans to %s" % reaction)
+		assert_object(digits.search(text)).override_failure_message(text).is_null()
+
+
+## Both phrases at once: the weakness keeps its place and the lean stacks above it.
+func test_a_body_with_a_weakness_and_a_lean_shows_both() -> void:
+	_build_scene({"heat": -0.5}, "husk")
+	_observe()
+
+	var words := _readout.visible_words()
+	assert_array(words).has_size(1)
+	assert_str(words[0]["word"]).is_equal("heat")
+	assert_array(words[0].keys()).is_equal(["actor_id", "word", "at"])
+	assert_array(_readout.visible_leans()).has_size(1)
+	assert_array(WeaknessReadout.lines_over(_enemy)).is_equal(["weak to heat", "leans to counter"])
+
+	_enemy.resist = {}
+	assert_array(WeaknessReadout.lines_over(_enemy)).is_equal(["leans to counter"])
+	_enemy.resist = {"heat": -0.5}
+	_enemy.archetype = ""
+	assert_array(WeaknessReadout.lines_over(_enemy)).is_equal(["weak to heat"])
+
+
 ## A local scene with the one hostile in reach. The readout is the one
 ## `PlayerLocalSurfaces` attaches to the offline authoritative body, so building
 ## the scene also exercises the attachment.
-func _build_scene(resist: Dictionary) -> void:
+func _build_scene(resist: Dictionary, archetype := "") -> void:
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_player = TestSupport.add_player_to_arena(self, _arena, "player:reader")
 	_player.global_position = Vector2.ZERO
 	_enemy = auto_free(TestSupport.add_enemy_to_arena(_arena, HUSK_ID, ENEMY_AT))
 	_enemy.resist = resist
+	_enemy.archetype = archetype
 	_readout = _player.get_node_or_null(WeaknessReadout.NODE_NAME)
 	(
 		assert_object(_readout)

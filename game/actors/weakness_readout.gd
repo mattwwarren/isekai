@@ -9,6 +9,11 @@ const NODE_NAME := "WeaknessReadout"
 ## it: a word is something to act on, a number is something to compute. A body
 ## with no weakness shows nothing, exactly as before.
 ##
+## The same window also names the reaction the body leans to (RFC 0020 B4), `leans to
+## counter`, one line above the weakness when both show. It is derived here from the
+## replicated `archetype` through `Clash.lean_of`, never from the live odds, and shown
+## whatever the body's disposition, since a soothed body can still react.
+##
 ## Nothing new is replicated. The word is derived on this peer from the body's
 ## replicated `resist` through `Attack.weakness_of`, the one decider B4's own
 ## multiplier is read from, gated on the replicated `observed_by` window exactly
@@ -62,36 +67,72 @@ func visible_words() -> Array[Dictionary]:
 	return words
 
 
+## Every observed peer that leans to one reaction, as `visible_words` gives a weakness:
+## its id, the reaction and where it is.
+func visible_leans() -> Array[Dictionary]:
+	var leans: Array[Dictionary] = []
+	for body in _observed():
+		var lean := _lean_of(body)
+		if not lean.is_empty():
+			leans.append({"actor_id": body.actor_id, "word": lean, "at": body.global_position})
+	return leans
+
+
 ## The phrase the player reads. Static so a test pins the copy without a viewport.
 static func text_for(word: String) -> String:
 	return "weak to %s" % word
 
 
+static func lean_text_for(reaction: String) -> String:
+	return "leans to %s" % reaction
+
+
+## The phrases an observed `body` shows, from the one nearest it up.
+static func lines_over(body: Actor) -> Array[String]:
+	var lines: Array[String] = []
+	var weakness := Attack.weakness_of(body.resist)
+	if not weakness.is_empty():
+		lines.append(text_for(weakness))
+	var lean := _lean_of(body)
+	if not lean.is_empty():
+		lines.append(lean_text_for(lean))
+	return lines
+
+
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
-	for body in _revealed():
-		var text := text_for(Attack.weakness_of(body.resist))
-		var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, FONT_SIZE)
-		# `draw_string` anchors on the baseline and left edge, so the measured width
-		# centres the text over the body.
-		var lift := Vector2(size.x * 0.5, body.half_extent() + MARGIN_PX)
-		var at := to_local(body.global_position) - lift
-		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, FONT_SIZE, TEXT_COLOR)
+	for body in _observed():
+		var lift := body.half_extent() + MARGIN_PX
+		for text: String in lines_over(body):
+			var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, FONT_SIZE)
+			# `draw_string` anchors on the baseline and left edge, so the measured width
+			# centres the text over the body.
+			var at := to_local(body.global_position) - Vector2(size.x * 0.5, lift)
+			draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, FONT_SIZE, TEXT_COLOR)
+			lift += size.y
 
 
-## Peers whose reveal for this player is running and that have a weakness to name.
-## True while the body's mark for this player is still ahead of the run clock
-## (`Actor.is_observed_by`), against the same replicated tick the authority
-## stamped it on.
+## The reaction `body` leans to, or "". Only an `EnemySquare` has an archetype.
+static func _lean_of(body: Actor) -> String:
+	return Clash.lean_of((body as EnemySquare).archetype) if body is EnemySquare else ""
+
+
+## Observed peers that have a weakness to name.
 func _revealed() -> Array[Actor]:
+	return _observed().filter(
+		func(body: Actor) -> bool: return not Attack.weakness_of(body.resist).is_empty()
+	)
+
+
+## Peers whose reveal for this player is running: the body's mark for this player is
+## still ahead of the run clock (`Actor.is_observed_by`), against the same replicated
+## tick the authority stamped it on.
+func _observed() -> Array[Actor]:
 	var found: Array[Actor] = []
 	if owner_actor == null:
 		return found
 	for peer in owner_actor.peers():
 		var other: Actor = peer
-		if (
-			other.is_observed_by(owner_actor.actor_id)
-			and not Attack.weakness_of(other.resist).is_empty()
-		):
+		if other.is_observed_by(owner_actor.actor_id):
 			found.append(other)
 	return found
