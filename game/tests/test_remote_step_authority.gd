@@ -634,6 +634,8 @@ func test_a_step_into_a_running_fight_after_its_rpc_is_kept() -> void:
 	var server_remote: PlayerActor = fight["server_remote"]
 	_net.add_hostile_beside_reach(self, fight)
 
+	# Held until `displace` releases: the credit must outlast the wait for the RPC.
+	_net.hold_audit(true)
 	_net.request_move(server_remote)
 	await _net.advance_frames(self, 2)
 	await _net.displace(fight, NetLoopback.STEP)
