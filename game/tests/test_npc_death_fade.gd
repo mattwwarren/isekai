@@ -20,13 +20,11 @@ const _AWAY_FROM_THE_ENEMIES := Vector2(2000.0, 0.0)
 ## Long enough for a one-millisecond fade to have finished several times over,
 ## short enough that a 400ms one cannot have started to run out.
 const _BETWEEN_THE_TWO_SPANS_S := 0.05
-## How many alpha readings the fade case takes, and how long it leaves between
-## them. Three readings is the fewest that can show a direction rather than a
-## drop, and 20ms is long enough that a real frame is guaranteed to have run
-## between two of them while three of them together stay well inside the 400ms
-## span the body is still meant to be on screen for.
+## How many alpha readings the fade case takes. Three is the fewest that can
+## show a direction rather than a drop.
 const _FADE_SAMPLES := 3
-const _BETWEEN_FADE_SAMPLES_S := 0.02
+## How far the fade is hand-stepped between two readings, as a share of its span.
+const _FADE_SAMPLE_STEP := 0.1
 
 var _arena: Arena
 var _enemy: EnemySquare
@@ -192,6 +190,8 @@ func test_a_killed_enemy_stops_blocking_bodies_on_the_killing_blow() -> void:
 ## runs the fade faster or slower cannot change a walk.
 func test_a_corpse_blocks_nothing_wherever_its_fade_clock_stands() -> void:
 	_enemy.take_damage(_KILLING_BLOW, "player:1")
+	# This case sets the fade clock itself; a slow frame must not also run it.
+	_enemy.set_process(false)
 
 	for elapsed_ms: float in [0.0, _enemy.death_fade_ms() * 0.75]:
 		_enemy.death_fade_elapsed_ms = elapsed_ms
@@ -252,6 +252,8 @@ func test_a_killed_enemys_body_fades_out_before_it_is_freed() -> void:
 		. is_equal_approx(1.0, 0.001)
 	)
 
+	# Resumed from `process_frame`, so the next one has a whole idle step behind it.
+	await get_tree().process_frame
 	_enemy.take_damage(_KILLING_BLOW, "player:1")
 	var alphas := await _fade_alphas()
 
@@ -313,13 +315,14 @@ func test_a_killed_npc_death_still_emits_the_c4_death_link_before_any_free() -> 
 ## than called directly, which is what makes it fire on every peer.
 func test_a_killed_npc_with_persona_text_shows_last_words_for_the_fade_duration() -> void:
 	var npc := _spawn_persona_npc()
-	assert_str(npc.persona_text).is_not_empty()
+	var line := npc.persona_text
+	assert_str(line).is_not_empty()
 
 	npc.take_damage(_KILLING_BLOW, "player:1")
-	await _settle()
+	npc.hit_feedback_component._process(0.0)
 
 	(
-		assert_bool(_has_floating_text(npc.persona_text))
+		assert_bool(_has_floating_text(line))
 		. override_failure_message("a persona died without saying its own line")
 		. is_true()
 	)
@@ -340,12 +343,13 @@ func test_the_last_words_run_on_their_own_fade_span_not_the_hit_numbers() -> voi
 		. is_greater(1)
 	)
 
+	var line := npc.persona_text
 	npc.take_damage(_KILLING_BLOW, "player:1")
-	await _settle()
-	await get_tree().create_timer(_BETWEEN_THE_TWO_SPANS_S).timeout
+	npc.hit_feedback_component._process(0.0)
+	_step_the_numbers(_BETWEEN_THE_TWO_SPANS_S)
 
 	(
-		assert_bool(_has_floating_text(npc.persona_text))
+		assert_bool(_has_floating_text(line))
 		. override_failure_message("the last words were retired on the hit number's span")
 		. is_true()
 	)
@@ -365,7 +369,7 @@ func test_a_killed_anonymous_enemy_gets_no_last_words_text() -> void:
 	var expected := "%d" % roundi(_enemy.hp)
 
 	_enemy.take_damage(_KILLING_BLOW, "player:1")
-	await _settle()
+	_enemy.hit_feedback_component._process(0.0)
 
 	(
 		assert_array(LedgerSupport.floating_texts())
@@ -401,15 +405,13 @@ func _spawn_persona_npc() -> NPCSquare:
 	)
 
 
-## `SceneTree.process_frame` fires before the idle step, so one await resumes
-## *ahead* of every `_process` in the tree -- including the
-## `HitFeedbackComponent` diff that turns a replicated field into a label. Three
-## of them is the same margin `test_hit_feedback.gd` settles its own feedback
-## channels with.
-func _settle() -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await get_tree().process_frame
+## Runs every live number's tween forward by `seconds` of its own time, however
+## long a frame takes. Over a copy: a tween that ends retires its label.
+func _step_the_numbers(seconds: float) -> void:
+	for label: Label in DamageNumbers.live_labels().duplicate():
+		var tween: Tween = DamageNumbers._tweens[label.get_instance_id()]
+		tween.pause()
+		tween.custom_step(seconds)
 
 
 ## Each corpse carries its own fade counter, advanced by the frame clock and
@@ -426,14 +428,16 @@ func _finish_fade() -> void:
 	await get_tree().process_frame
 
 
-## `_FADE_SAMPLES` readings of the dying square's alpha, spaced by a real wait
-## rather than by bare frames: the fade is advanced by the frame clock, and a
-## headless run's frames can be short enough that two consecutive ones differ by
-## less than a float usefully shows.
+## `_FADE_SAMPLES` readings of the dying square's alpha. The first follows one
+## real frame, which proves the engine's loop drives the fade; the rest are
+## hand-stepped, so a long frame cannot run the span out between two of them.
 func _fade_alphas() -> Array[float]:
-	var alphas: Array[float] = []
-	for _sample: int in _FADE_SAMPLES:
-		await get_tree().create_timer(_BETWEEN_FADE_SAMPLES_S).timeout
+	await get_tree().process_frame
+	var alphas: Array[float] = [_enemy.modulate.a]
+	assert_float(alphas[0]).override_failure_message("a frame did not fade the corpse").is_less(1.0)
+	_enemy.set_process(false)
+	for _sample: int in _FADE_SAMPLES - 1:
+		_enemy._advance_death_fade(_enemy.death_fade_ms() * _FADE_SAMPLE_STEP / 1000.0)
 		alphas.append(_enemy.modulate.a)
 	return alphas
 

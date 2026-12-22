@@ -375,12 +375,17 @@ func test_a_remote_clients_panel_follows_the_downers_replicated_state() -> void:
 	panel._process(0.0)
 	assert_bool(panel.button_for(DownedResolver.AGGRESS).disabled).is_false()
 
+	# By id, and with neither copy's fade running: a slow frame would otherwise free
+	# the corpse before the client's hp has been read.
+	var downer_id := server_downer.actor_id
+	server_downer.set_process(false)
+	net.client_arena.actor_for_id(downer_id).set_process(false)
 	server_downer.hp = 0.0
-	await net.pump_until(
-		func() -> bool:
-			var seen := net.client_arena.actor_for_id(server_downer.actor_id)
-			return seen != null and seen.hp <= 0.0
-	)
+	var client_sees_it_fallen := func() -> bool:
+		var seen := net.client_arena.actor_for_id(downer_id)
+		return seen != null and seen.hp <= 0.0
+	await net.pump_until(client_sees_it_fallen)
+	assert_bool(client_sees_it_fallen.call()).is_true()
 	panel._process(0.0)
 
 	assert_bool(panel.button_for(DownedResolver.AGGRESS).disabled).is_true()

@@ -250,17 +250,26 @@ func request_move(server_remote: PlayerActor) -> void:
 	client_arena.turn_controller.request_player_move.rpc_id(1, server_remote.actor_id)
 
 
+## Stops or restarts the server's turn clock: audit ticks, the move-RPC credit
+## countdown and the idle count. RPC handlers still run while it is held.
+func hold_audit(held: bool) -> void:
+	server_arena.turn_controller.set_physics_process(not held)
+
+
 ## Moves the remote client's body by `delta` and pumps until the server's copy
-## shows it, before any audit tick has had to run.
+## shows it, with the audit held so no tick runs first however slow a frame is.
+## The caller advances a frame to get a judgement.
 func displace(spawned: Dictionary, delta: Vector2) -> void:
 	var client_remote: PlayerActor = spawned[CLIENT_REMOTE_KEY]
 	var server_remote: PlayerActor = spawned[SERVER_REMOTE_KEY]
 	var to := client_remote.position + delta
+	hold_audit(true)
 	client_remote.position = to
 	await pump_until(
 		func() -> bool:
 			return server_remote.global_position.distance_to(to) < TestSupport.POSITION_EPSILON
 	)
+	hold_audit(false)
 
 
 ## One `STEP` that the audit holds for its move RPC.
