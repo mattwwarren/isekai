@@ -8,14 +8,28 @@ extends RefCounted
 ## and mutates nothing in the game. It only counts what the battle reports.
 ##
 ## A fight opens on `TurnBasedCombat.phase_changed(PLAYER, 1)` and counts a turn
-## on each `phase_changed(ENEMY, n)`. Presses and fires come from the player's
-## own events (`note_press`). A fight closes when `turn_index` is back to 0, which
+## on each `phase_changed(ENEMY, n)`. Presses, fires and strikes come from the
+## Event stream (`note_event`). A fight closes when `turn_index` is back to 0, which
 ## `poll` detects, since the engine emits no signal at the end. Only completed
 ## fights are reported, and a fight is attributed to the floor current when it
 ## opens. Counts are integers. Ratios and pools are rounded to three decimals.
 ## Nothing here reads a clock or an RNG, so the same battle gives the same report.
+##
+## The clash report (RFC 0020 T1, #1216). A reaction is the reacting body's own
+## `dodge`, `block` or `parry` Event, read from the Events emitted before the
+## player's strike Event. The target's reaction puts that strike in `strikes_missed`,
+## `strikes_softened` or `strikes_turned`. With no reaction a `success` is
+## `strikes_landed`, and a `fail` is in no bucket: it is still a press. A strike with
+## no target is in no bucket either. A fight's `hostiles` are the distinct bodies in
+## the player's fight reach at any of its PLAYER phases, plus any body it struck.
 
 const RATIO_DECIMALS := 0.001
+const STRIKES_LANDED := "strikes_landed"
+const STRIKE_BUCKET_BY_REACTION := {
+	VerbParams.DODGE: "strikes_missed",
+	VerbParams.BLOCK: "strikes_softened",
+	VerbParams.PARRY: "strikes_turned",
+}
 
 ## Insertion-ordered: floors appear in the report in first-seen order.
 var _floors: Dictionary = {}
@@ -25,6 +39,12 @@ var _open_turns := 0
 var _open_presses := 0
 var _open_fires := 0
 var _open_not_fired: Dictionary = {}
+## Bucket name to count, for the open fight.
+var _open_strikes: Dictionary = _zero_strikes()
+## Hostile actor ids of the open fight, used as a set.
+var _open_hostiles: Dictionary = {}
+## Reacting actor id to reaction verb, since the player's last turn action.
+var _reactions: Dictionary = {}
 var _player: Actor = null
 var _snapshot: Array = []
 var _last_mana := 0.0
@@ -64,12 +84,36 @@ func begin_fight(floor: int) -> void:
 	_open_presses = 0
 	_open_fires = 0
 	_open_not_fired = {}
+	_open_strikes = _zero_strikes()
+	_open_hostiles = {}
+	_reactions = {}
 	_snapshot = []
 
 
 func note_turn() -> void:
 	if _open:
 		_open_turns += 1
+
+
+## One Event from the battle. Another body's reaction is held for the strike it
+## answers; the player's turn action is a press, and a strike is bucketed. Does
+## nothing when no fight is open.
+func note_event(player_id: String, event: Dictionary) -> void:
+	if not _open:
+		return
+	var actor := str(event.get(ContractVocabulary.EVENT_ACTOR_FIELD, ""))
+	var verb := str(event.get(ContractVocabulary.EVENT_VERB_FIELD, ""))
+	if actor != player_id:
+		if STRIKE_BUCKET_BY_REACTION.has(verb):
+			_reactions[actor] = verb
+		return
+	if not TurnBasedCombat.TURN_ACTIONS.has(verb):
+		return
+	var fired: Array = event.get(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, [])
+	note_press(fired.size(), fired)
+	if verb == VerbParams.STRIKE:
+		_note_strike(event)
+	_reactions = {}
 
 
 ## A press by the player. A press outside any fight is not counted. `fired_ids` are the
@@ -97,24 +141,27 @@ func end_fight(mana: float, body: float) -> void:
 	var key := str(_open_floor)
 	if not _floors.has(key):
 		_floors[key] = {"fights": 0, "turns": 0, "presses": 0, "skills_fired": 0, "ends": []}
+		(_floors[key] as Dictionary).merge(_zero_strikes())
+		_floors[key]["hostiles"] = 0
 	var bucket: Dictionary = _floors[key]
 	bucket["fights"] = int(bucket["fights"]) + 1
 	bucket["turns"] = int(bucket["turns"]) + _open_turns
 	bucket["presses"] = int(bucket["presses"]) + _open_presses
 	bucket["skills_fired"] = int(bucket["skills_fired"]) + _open_fires
-	(
-		(bucket["ends"] as Array)
-		. append(
-			{
-				"turns": _open_turns,
-				"presses": _open_presses,
-				"skills_fired": _open_fires,
-				"not_fired": _open_not_fired.duplicate(true),
-				"mana": snappedf(mana, RATIO_DECIMALS),
-				"body": snappedf(body, RATIO_DECIMALS),
-			}
-		)
-	)
+	var clash := _open_strikes.duplicate()
+	clash["hostiles"] = _open_hostiles.size()
+	for field: String in clash:
+		bucket[field] = int(bucket[field]) + int(clash[field])
+	var end := {
+		"turns": _open_turns,
+		"presses": _open_presses,
+		"skills_fired": _open_fires,
+		"not_fired": _open_not_fired.duplicate(true),
+		"mana": snappedf(mana, RATIO_DECIMALS),
+		"body": snappedf(body, RATIO_DECIMALS),
+	}
+	end.merge(clash)
+	(bucket["ends"] as Array).append(end)
 	_open = false
 
 
@@ -128,7 +175,7 @@ func poll(turn_index: int, mana: float, body: float) -> void:
 
 
 ## Per-floor buckets keyed by `str(floor)`, in first-seen order. Each bucket
-## carries the integer counts (so a reader can recompute any ratio), the two
+## carries the integer counts (so a reader can recompute any ratio), the three
 ## ratios, and one `ends` entry per completed fight.
 func report() -> Dictionary:
 	var out := {}
@@ -138,6 +185,7 @@ func report() -> Dictionary:
 		var turns := int(bucket["turns"])
 		var presses := int(bucket["presses"])
 		var fired := int(bucket["skills_fired"])
+		var hostiles := int(bucket["hostiles"])
 		out[key] = {
 			"fights": fights,
 			"turns": turns,
@@ -147,8 +195,14 @@ func report() -> Dictionary:
 			snappedf(float(turns) / fights, RATIO_DECIMALS) if fights > 0 else 0.0,
 			"fires_per_press":
 			snappedf(float(fired) / presses, RATIO_DECIMALS) if presses > 0 else 0.0,
+			STRIKES_LANDED: int(bucket[STRIKES_LANDED]),
+			"hostiles": hostiles,
+			"hostiles_per_fight":
+			snappedf(float(hostiles) / fights, RATIO_DECIMALS) if fights > 0 else 0.0,
 			"ends": (bucket["ends"] as Array).duplicate(true),
 		}
+		for field: String in STRIKE_BUCKET_BY_REACTION.values():
+			out[key][field] = int(bucket[field])
 	return out
 
 
@@ -157,5 +211,29 @@ func _on_phase_changed(phase: TurnBasedCombat.Phase, turn_number: int) -> void:
 		if turn_number == 1:
 			begin_fight(int(_floor_provider.call()))
 		_snapshot = FirePreview.why(_player, false)
+		if _open and _player != null:
+			for id: String in FullRunTargets.hostile_ids_in_reach(_player):
+				_open_hostiles[id] = true
 	elif phase == TurnBasedCombat.Phase.ENEMY:
 		note_turn()
+
+
+## Buckets one strike by the player: the target's reaction decides, else a
+## `success` landed. A `fail` with no reaction is in no bucket.
+func _note_strike(event: Dictionary) -> void:
+	var target: Variant = event.get(ContractVocabulary.EVENT_TARGET_FIELD)
+	if target == null:
+		return
+	_open_hostiles[str(target)] = true
+	var reaction := str(_reactions.get(str(target), ""))
+	if not reaction.is_empty():
+		_open_strikes[STRIKE_BUCKET_BY_REACTION[reaction]] += 1
+	elif str(event.get(ContractVocabulary.EVENT_OUTCOME_FIELD, "")) == "success":
+		_open_strikes[STRIKES_LANDED] += 1
+
+
+static func _zero_strikes() -> Dictionary:
+	var zeros := {STRIKES_LANDED: 0}
+	for bucket: String in STRIKE_BUCKET_BY_REACTION.values():
+		zeros[bucket] = 0
+	return zeros

@@ -12,6 +12,10 @@ const _MAX_PHYSICS_TICKS := 6000
 const _FIXTURE := "%s/fixtures/floor/valid/04_no_boss.json"
 const _LEDGER := "res://tests/fixtures/ledger_2026-11-12_run.json"
 
+const _CLASH_FIELDS := [
+	"strikes_landed", "strikes_softened", "strikes_missed", "strikes_turned", "hostiles"
+]
+
 var _fixture_path := _FIXTURE % ContractLoader.contract_dir()
 
 
@@ -32,9 +36,10 @@ func after_test() -> void:
 
 ## One complete bot run on a fresh arena. `seed_doc`, when not empty, is seeded
 ## into the body's ledger before the bot starts (a synthetic doc, never a file).
-## Returns `{result, enemy_turns, player_id}`; the arena and bot are freed before
-## returning, so two runs in one case cannot share a listener. `armed_ids`, when an Array, is
-## the body's armed hand, set after the ledger is seeded (#1172); null leaves it with no hand.
+## Returns `{result, enemy_turns, player_id}` and the listener's own counts; the arena
+## and bot are freed before returning, so two runs in one case cannot share a listener.
+## `armed_ids`, when an Array, is the body's armed hand, set after the ledger is seeded
+## (#1172); null leaves it with no hand.
 ## `lines` is the preview line (`line_with_why`) the body would read at each PLAYER phase.
 ## `durable` gives the body a roomy hp ceiling: a bot with no firing skill is otherwise downed
 ## and dies on the held-skill keep-or-lose panel, which the bot never answers, so it would stall.
@@ -71,12 +76,18 @@ func _run(
 	# The player's own turn-action events, counted here independently of the bot's
 	# press filter, so the report's `presses` can be checked against them.
 	var presses_seen := [0]
+	var strikes_hit := [0]
 	var count_press := func(event: Dictionary) -> void:
 		if (
 			str(event.get("actor", "")) == player.actor_id
 			and TurnBasedCombat.TURN_ACTIONS.has(str(event.get("verb", "")))
 		):
 			presses_seen[0] += 1
+			if (
+				str(event.get("verb", "")) == VerbParams.STRIKE
+				and str(event.get("outcome", "")) == "success"
+			):
+				strikes_hit[0] += 1
 	EventSink.event_submitted.connect(count_press)
 
 	if not seed_doc.is_empty():
@@ -105,6 +116,7 @@ func _run(
 		"result": bot.last_result.duplicate(true),
 		"enemy_turns": enemy_turns[0],
 		"presses_seen": presses_seen[0],
+		"strikes_hit": strikes_hit[0],
 		"player_id": player.actor_id,
 		"turn_index": arena.turn_controller.turn_index,
 		"lines": lines,
@@ -198,6 +210,9 @@ func test_the_pace_report_is_byte_stable_across_two_runs_with_the_ledger() -> vo
 	for key: String in first["result"]["pace"]:
 		for end: Dictionary in first["result"]["pace"][key]["ends"]:
 			assert_bool(end.has("not_fired")).is_true()
+		var bucket: Dictionary = first["result"]["pace"][key]
+		assert_bool(bucket.has("strikes_landed")).is_true()
+		assert_bool(bucket.has("hostiles_per_fight")).is_true()
 	assert_str(JSON.stringify(first["result"]["pace"])).is_equal(
 		JSON.stringify(second["result"]["pace"])
 	)
@@ -224,6 +239,25 @@ func test_every_fight_boundary_matches_the_battles_own_turn_count() -> void:
 	assert_int(_sum(pace, "presses")).is_equal(int(run["presses_seen"]))
 	assert_int(_sum(pace, "presses")).is_greater(0)
 	assert_int(int(run["turn_index"])).is_equal(0)
+
+
+## #1216: the report's clash counts agree with the run's own strike events, and each floor is
+## the sum of its fights. Softened counts here too, so a reacting hostile does not break it.
+func test_strike_outcomes_and_hostiles_add_up_over_a_live_run() -> void:
+	var run: Dictionary = await _run()
+	var pace: Dictionary = run["result"]["pace"]
+
+	var reached := _sum(pace, "strikes_landed") + _sum(pace, "strikes_softened")
+	assert_int(reached).is_greater(0)
+	assert_int(reached).is_equal(int(run["strikes_hit"]))
+	for key: String in pace:
+		var totals := {}
+		for end: Dictionary in pace[key]["ends"]:
+			assert_int(int(end["hostiles"])).is_greater_equal(1)
+			for field: String in _CLASH_FIELDS:
+				totals[field] = int(totals.get(field, 0)) + int(end[field])
+		for field: String in _CLASH_FIELDS:
+			assert_int(int(pace[key][field])).is_equal(int(totals[field]))
 
 
 func test_a_seeded_strike_skill_fires_on_presses_and_the_unseeded_run_does_not() -> void:
@@ -302,4 +336,26 @@ func test_the_bot_counts_only_turn_action_verbs_as_presses() -> void:
 	var floor_report: Dictionary = bot._pace.report()["0"]
 	assert_int(floor_report["presses"]).is_equal(1)
 	assert_int(floor_report["skills_fired"]).is_equal(2)
+	EventSink.clear()
+
+
+## #1216: the bot hands the pace every event, before its own log filter. A reaction Event need
+## not name the player as its target.
+func test_the_bot_hands_the_pace_a_reaction_that_does_not_name_the_player() -> void:
+	var player := TestSupport.make_player("player:reaction")
+	add_child(auto_free(player))
+	var bot: FullRunBot = auto_free(FullRunBot.new())
+	bot.quit_on_finish = false
+	bot.actor = player
+	add_child(bot)
+	bot._pace.begin_fight(0)
+
+	for event: Dictionary in [
+		{"actor": "e:1", "verb": "dodge", "outcome": "success", "target": "e:1"},
+		{"actor": player.actor_id, "verb": "strike", "outcome": "fail", "target": "e:1"},
+	]:
+		EventSink.event_submitted.emit(event)
+	bot._pace.end_fight(0.0, 0.0)
+
+	assert_int(bot._pace.report()["0"]["strikes_missed"]).is_equal(1)
 	EventSink.clear()

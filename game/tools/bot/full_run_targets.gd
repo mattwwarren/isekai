@@ -2,8 +2,9 @@ class_name FullRunTargets
 extends RefCounted
 
 ## The full-run bot's hostile queries over a live arena: the hostile standing in
-## a room, the nearest one in strike range or anywhere, and the one whose
-## telegraph is about to land on the bot's body. Stateless and static. Moved out
+## a room, the nearest one in strike range or anywhere, the one whose telegraph
+## is about to land on the bot's body, and the ids of those in its fight reach
+## (#1216). Stateless and static. Moved out
 ## of `FullRunBot` (#813), which sat near gdlint's `max-file-lines` ceiling;
 ## `arena` is the bot's arena and `actor` the body it drives.
 
@@ -65,3 +66,13 @@ static func imminent_enemy(arena: Arena, actor: PlayerActor) -> EnemySquare:
 		):
 			return enemy
 	return null
+
+
+## Ids of the standing hostiles inside `actor`'s fight reach, the engine's own "in combat" test.
+static func hostile_ids_in_reach(actor: Actor) -> Array[String]:
+	var found: Array[String] = []
+	var reach := TurnBasedCombat.reach_px(actor)
+	for peer: Actor in actor.peers():
+		if actor.is_opponent_of(peer) and actor.edge_distance_to(peer) <= reach:
+			found.append(peer.actor_id)
+	return found

@@ -18,10 +18,11 @@ extends Node
 ## 0016 T1). It is a read-only stdout line, not part of `FULL_RUN_RESULT`.
 ##
 ## `FULL_RUN_RESULT` ends with a `pace` object (`FullRunPace`): per floor, the
-## fights, turns, presses and skills fired, with the two ratios and the pools at
-## each fight's end. It is measured, never gated. `ledger_path` (`--bot-ledger=`)
-## seeds the body's ledger from a recorded export first (`FullRunLedger`), and is
-## refused with `ledger:oracle-active` while the oracle link is live.
+## fights, turns, presses, skills fired, strikes by outcome and hostiles, with
+## their ratios and the pools at each fight's end. It is measured, never gated.
+## `ledger_path` (`--bot-ledger=`) seeds the body's ledger from a recorded export
+## first (`FullRunLedger`), and is refused with `ledger:oracle-active` while the
+## oracle link is live.
 
 signal finished(success: bool, reason: String)
 
@@ -610,6 +611,7 @@ func _on_event_submitted(event: Dictionary) -> void:
 	if actor == null:
 		return
 	var me := actor.actor_id
+	_pace.note_event(me, event)
 	if String(event.get("actor", "")) != me and String(event.get("target", "")) != me:
 		return
 	var vitals := {
@@ -621,12 +623,6 @@ func _on_event_submitted(event: Dictionary) -> void:
 		"exhaustion": actor.exhaustion_component.percent(),
 	}
 	print(FullRunPolicy.verb_log_line(_frame, event, vitals))
-	if (
-		String(event.get("actor", "")) == me
-		and TurnBasedCombat.TURN_ACTIONS.has(String(event.get("verb", "")))
-	):
-		var fired: Array = event.get(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, [])
-		_pace.note_press(fired.size(), fired)
 
 
 func _on_meditate_submitted(payload: Dictionary) -> void:
