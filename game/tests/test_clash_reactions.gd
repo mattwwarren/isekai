@@ -211,7 +211,10 @@ func test_a_none_draw_does_not_use_up_the_reaction() -> void:
 func test_the_draw_is_off_until_the_arena_turns_it_on() -> void:
 	assert_bool(_seed_for(Clash.DODGE)).is_true()
 	_arena.clash_enabled = false
+	Clash.note_chosen_dodge(_enemy, _player)
 	_assert_no_reaction()
+	# No draw to skip, so nothing is spent.
+	assert_array(_rows()).has_size(1)
 	var fresh: Arena = auto_free(TestSupport.make_arena())
 	assert_bool(fresh.clash_enabled).is_false()
 
@@ -363,6 +366,208 @@ func test_a_run_replays_its_reactions() -> void:
 	assert_array(reacted).is_not_empty()
 
 
+# --- The opening (RFC 0020 B3) --------------------------------------------------
+
+
+## Through the real beat: the dodge's own turn is counted before the hostile's
+## blow lands, so the opening still has both of its turns.
+func test_a_chosen_dodge_opens_the_attacker() -> void:
+	_arena.turn_controller.enabled = true
+	_player.verb_controller.resolve("dodge", {})
+	assert_array(_strike_outcomes(_enemy)).is_equal(["fail"])
+	assert_array(_rows()).is_equal([_row(_enemy, 2)])
+	assert_array(_rows(_enemy)).is_empty()
+
+
+## The opening is earned through the beat. The clock is off for the strike that
+## spends it, so the hostile's own answer does not move the pool asserted here.
+func test_an_opened_attacker_is_not_drawn_for() -> void:
+	_arena.turn_controller.enabled = true
+	_player.verb_controller.resolve("dodge", {})
+	assert_array(_rows()).has_size(1)
+	_arena.turn_controller.enabled = false
+	assert_bool(_seed_for(Clash.DODGE)).is_true()
+	var hp := _enemy.hp
+	var body := _enemy.body_component.current
+	var mark := _enemy.reacted_at_turn
+	assert_str(_strike()["outcome"]).is_equal("success")
+	var power := _player.verb_controller.verb_params.strike.power
+	assert_float(hp - _enemy.hp).is_equal_approx(power, 0.001)
+	assert_array(_reaction_events()).is_empty()
+	assert_float(_enemy.body_component.current).is_equal(body)
+	assert_int(_enemy.reacted_at_turn).is_equal(mark)
+	assert_array(_rows()).is_empty()
+
+
+func test_a_chosen_parry_opens_the_attacker() -> void:
+	_arena.turn_controller.enabled = true
+	_player.verb_controller.resolve("block", {})
+	assert_array(_strike_outcomes(_enemy)).is_equal(["fail"])
+	assert_array(_rows()).is_equal([_row(_enemy, 2)])
+
+
+func test_a_block_that_cannot_pay_for_a_parry_opens_nothing() -> void:
+	_player.verb_controller.resolve("block", {})
+	_player.body_component.current = 1.0
+	assert_bool(_player.verb_controller.can_afford_parry()).is_false()
+	assert_str(_enemy_strike()["outcome"]).is_equal("success")
+	assert_array(_rows()).is_empty()
+
+
+func test_an_opening_lasts_two_own_turns() -> void:
+	var clock := TimelineClock.new()
+	Clash.note_chosen_dodge(_enemy, _player)
+	assert_array(_rows()).is_equal([_row(_enemy, 2)])
+	# The attacker's own turns do not count it down.
+	clock.advance(_enemy)
+	assert_array(_rows()).is_equal([_row(_enemy, 2)])
+	clock.advance(_player)
+	assert_array(_rows()).is_equal([_row(_enemy, 1)])
+	clock.advance(_player)
+	assert_array(_rows()).is_empty()
+	assert_bool(_seed_for(Clash.DODGE)).is_true()
+	assert_str(_strike()["outcome"]).is_equal("fail")
+	assert_array(_reaction_events()).has_size(1)
+
+
+func test_the_first_strike_spends_the_opening() -> void:
+	Clash.note_chosen_dodge(_enemy, _player)
+	assert_bool(_seed_for(Clash.DODGE)).is_true()
+	assert_str(_strike()["outcome"]).is_equal("success")
+	assert_bool(_seed_for(Clash.DODGE)).is_true()
+	assert_str(_strike()["outcome"]).is_equal("fail")
+	assert_array(_reaction_events()).has_size(1)
+
+
+func test_a_strike_on_a_staggered_body_still_spends() -> void:
+	Clash.note_chosen_block(_enemy, _player)
+	_enemy.stagger(700)
+	assert_str(_strike()["outcome"]).is_equal("success")
+	assert_array(_rows()).is_empty()
+
+
+## A player body is never drawn for, but a strike on it spends all the same.
+func test_a_strike_on_a_player_body_still_spends() -> void:
+	var other: PlayerActor = TestSupport.make_player("player:other")
+	_arena.actors.add_child(other, true)
+	Clash.note_chosen_dodge(other, _player)
+	assert_array(_rows()).has_size(1)
+	assert_str(Clash.react(_player, other)).is_equal(Clash.NONE)
+	assert_array(_rows()).is_empty()
+
+
+func test_a_strike_that_never_arrives_keeps_the_opening() -> void:
+	Clash.note_chosen_dodge(_enemy, _player)
+	_enemy.height_layer = HeightLayer.AIRBORNE
+	assert_str(_strike()["outcome"]).is_equal("fail")
+	assert_array(_rows()).has_size(1)
+
+	_stand_up(true)
+	Clash.note_chosen_dodge(_enemy, _player)
+	_enemy.open_iframes()
+	assert_str(_strike()["outcome"]).is_equal("fail")
+	assert_array(_rows()).has_size(1)
+	# The hostile avoided that blow, and earns nothing for it.
+	assert_array(_rows(_enemy)).is_empty()
+
+
+func test_a_fresh_answer_refreshes_rather_than_stacks() -> void:
+	Clash.note_chosen_dodge(_enemy, _player)
+	TimelineClock.new().advance(_player)
+	Clash.note_chosen_block(_enemy, _player)
+	assert_array(_rows()).is_equal([_row(_enemy, 2)])
+
+
+func test_an_opening_on_one_attacker_opens_no_other() -> void:
+	var second := _second_hostile()
+	Clash.note_chosen_dodge(_enemy, _player)
+	assert_bool(_seed_for(Clash.DODGE, second)).is_true()
+	var event := _player.verb_controller.resolve(
+		"strike", {"target": second, "shape": Attack.SHAPE_SWEEP}
+	)
+	assert_str(event["outcome"]).is_equal("fail")
+	assert_array(_reaction_events(second)).has_size(1)
+	var rows := _rows()
+	assert_array(rows).has_size(1)
+	assert_str(rows[0]["actor_id"]).is_equal(_enemy.actor_id)
+
+
+func test_drawn_reactions_open_nothing() -> void:
+	for reaction: String in Clash.REACTIONS:
+		_stand_up(true)
+		assert_bool(_seed_for(reaction)).is_true()
+		_strike()
+		assert_array(_reaction_events()).override_failure_message(reaction).has_size(1)
+		assert_array(_rows()).override_failure_message(reaction).is_empty()
+		assert_array(_rows(_enemy)).override_failure_message(reaction).is_empty()
+
+
+func test_a_dead_or_freed_attacker_holds_no_opening() -> void:
+	var second := _second_hostile()
+	Clash.note_chosen_dodge(_enemy, _player)
+	Clash.note_chosen_dodge(second, _player)
+	assert_array(_rows()).has_size(2)
+
+	_enemy.hp = 0.0
+	assert_array(_rows()).is_equal([_row(second, 2)])
+	assert_bool(_player.opening_component.spend(_enemy)).is_false()
+
+	# Retired with its floor: still alive, but on its way out of the tree.
+	second.queue_free()
+	assert_array(_rows()).is_empty()
+	second.free()
+	assert_array(_rows()).is_empty()
+
+	# Recording sweeps out what no longer counts, so the store stays bounded.
+	_enemy.hp = ROOMY_HP
+	Clash.note_chosen_dodge(_enemy, _player)
+	assert_int(_player.opening_component._open.size()).is_equal(1)
+
+
+func test_a_respawn_clears_openings() -> void:
+	Clash.note_chosen_dodge(_enemy, _player)
+	_player.is_dead = true
+	_arena.game_over._respawn_player_after_death(_player)
+	assert_array(_rows()).is_empty()
+
+
+## D-AUTH: a replica's copy of the arena writes nothing.
+func test_openings_are_written_only_on_the_authority() -> void:
+	var openings := _player.opening_component
+	_arena.set_multiplayer_authority(2)
+	openings.record(_enemy)
+	_arena.set_multiplayer_authority(1)
+	assert_array(_rows()).is_empty()
+
+	openings.record(_enemy)
+	_arena.set_multiplayer_authority(2)
+	var spent := openings.spend(_enemy)
+	openings.reset()
+	_arena.set_multiplayer_authority(1)
+	assert_bool(spent).is_false()
+	assert_array(_rows()).is_equal([_row(_enemy, 2)])
+
+
+## Outside an arena there is no replica to refuse, as for verb momentum.
+func test_a_bare_body_records_and_spends() -> void:
+	var striker: PlayerActor = auto_free(TestSupport.make_player("player:bare"))
+	add_child(striker)
+	var target: EnemySquare = auto_free(TestSupport.make_enemy("enemy:bare"))
+	add_child(target)
+	striker.opening_component.record(target)
+	assert_array(_rows(striker)).is_equal([_row(target, 2)])
+	assert_bool(striker.opening_component.spend(target)).is_true()
+	assert_bool(striker.opening_component.spend(target)).is_false()
+
+
+## D-AUTH and D-WALL: no RPC, no clock and no rng of its own.
+func test_the_opening_component_declares_no_rpc() -> void:
+	var text := FileAccess.get_file_as_string("res://actors/opening_component.gd")
+	assert_str(text).is_not_empty()
+	for banned: String in ["@rpc", "randf", "randi", "Time.", "OS."]:
+		assert_bool(text.contains(banned)).override_failure_message(banned).is_false()
+
+
 ## A fresh arena and fight, replacing the last one. The Warden has the highest
 ## odds, so a seed for any reaction is found at once.
 func _stand_up(clash_enabled: bool) -> void:
@@ -419,6 +624,33 @@ func _reaction_events(actor: Actor = _enemy) -> Array:
 		func(event: Dictionary) -> bool:
 			return event["actor"] == actor.actor_id and event["verb"] in REACTION_EVENT_VERBS
 	)
+
+
+## Every strike `actor` threw, as its outcome.
+func _strike_outcomes(actor: Actor) -> Array:
+	var outcomes: Array = []
+	for event: Dictionary in TestSupport.strike_events():
+		if event["actor"] == actor.actor_id:
+			outcomes.append(event["outcome"])
+	return outcomes
+
+
+## The openings `actor` holds; defaults to the player's.
+func _rows(actor: Actor = _player) -> Array:
+	return actor.opening_component.open_rows()
+
+
+func _row(attacker: Actor, turns_left: int) -> Dictionary:
+	return {"actor_id": attacker.actor_id, "turns_left": turns_left}
+
+
+func _second_hostile() -> EnemySquare:
+	var second := TestSupport.add_enemy_to_arena(_arena, "enemy:second", Vector2(0.0, 40.0))
+	second.set_physics_process(false)
+	second.archetype = "the-warden"
+	second.hp_max = ROOMY_HP
+	second.hp = ROOMY_HP
+	return second
 
 
 func _refill() -> void:

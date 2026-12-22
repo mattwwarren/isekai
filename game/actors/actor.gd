@@ -304,6 +304,7 @@ var _hp_last_seen_percent := 0.0
 @onready var exhaustion_component: ExhaustionComponent = $ExhaustionComponent
 @onready var verb_controller: VerbController = $VerbController
 @onready var verb_momentum_component: VerbMomentumComponent = $VerbMomentumComponent
+@onready var opening_component: OpeningComponent = $OpeningComponent
 @onready var hit_feedback_component: HitFeedbackComponent = $HitFeedbackComponent
 @onready var verb_telegraph_component: VerbTelegraphComponent = $VerbTelegraphComponent
 

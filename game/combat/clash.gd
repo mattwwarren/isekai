@@ -128,11 +128,11 @@ static func react(attacker: Actor, target: Actor) -> String:
 	var arena := Arena.containing(target)
 	if arena == null or not arena.clash_enabled or arena.run_state == null:
 		return NONE
-	if target is PlayerActor:
-		return NONE
 	# An opening is spent by any strike that reaches the body, so it is asked
-	# before the body's own eligibility.
-	if spend_opening(attacker, target) or not _may_react(attacker, target):
+	# before whether the body could have reacted at all.
+	if spend_opening(attacker, target):
+		return NONE
+	if target is PlayerActor or not _may_react(attacker, target):
 		return NONE
 	var archetype := (target as EnemySquare).archetype if target is EnemySquare else ""
 	var odds := chances(archetype, target, attacker)
@@ -155,20 +155,20 @@ static func react(attacker: Actor, target: Actor) -> String:
 
 
 ## Whether `striker`'s blow spends an opening on `target`, which then cannot
-## react. RFC 0020 B3 (#1221) fills this in; no body has an opening yet.
-static func spend_opening(_striker: Actor, _target: Actor) -> bool:
-	return false
+## react (`OpeningComponent`, RFC 0020 B3).
+static func spend_opening(striker: Actor, target: Actor) -> bool:
+	return striker.opening_component.spend(target)
 
 
-## A player dodged this blow by decision. RFC 0020 B3 (#1221) fills this in.
-static func note_chosen_dodge(_attacker: Actor, _target: Actor) -> void:
-	pass
+## A player dodged this blow by decision, which opens the attacker to it.
+static func note_chosen_dodge(attacker: Actor, target: Actor) -> void:
+	target.opening_component.record(attacker)
 
 
-## A player's block turned this blow into a parry. RFC 0020 B3 (#1221) fills this
-## in.
-static func note_chosen_block(_attacker: Actor, _target: Actor) -> void:
-	pass
+## A player's block turned this blow into a parry, which opens the attacker to it.
+## A block that only softens a blow never gets here.
+static func note_chosen_block(attacker: Actor, target: Actor) -> void:
+	target.opening_component.record(attacker)
 
 
 ## `target` countered this blow. RFC 0020 B2 (#1220) fills this in; until then a
