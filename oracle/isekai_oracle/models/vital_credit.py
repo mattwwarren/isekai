@@ -41,8 +41,8 @@ class VitalKind(enum.StrEnum):
 
     ``BODY`` is the grown body pool, credited by dex-governing verbs (dodge,
     jump, sneak, parry); ``MANA`` is the grown mana pool, credited by mana spent
-    in combat and survived (RFC 0015 A2). Both are floored at the untrained
-    baseline by a death's decay (``domain.vitals.UNTRAINED_PROFICIENCY``).
+    in combat and survived (RFC 0015 A2). A death's decay floors every kind at
+    the untrained baseline (``domain.vitals.UNTRAINED_PROFICIENCY``).
     """
 
     VITALITY = "vitality"

@@ -93,8 +93,8 @@ _EPS: float = 1e-6
 """How far inside ``(0, 100)`` an inverted proficiency is pulled before the log.
 
 The logistic never actually reaches either end, so its inverse is infinite
-there -- but decay can drive a stored proficiency to exactly 0, and that row
-still has to carry a ``use_count`` Postgres will accept. The same guard
+there -- but a row wiped before the decay floor can hold a stored proficiency
+of exactly 0, and it still has to carry a ``use_count`` Postgres will accept. The same guard
 ``skill_progress`` keeps over its own curve.
 """
 

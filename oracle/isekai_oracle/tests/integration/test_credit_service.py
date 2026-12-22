@@ -921,6 +921,31 @@ async def _vital_row(session: AsyncSession, actor: str, kind: VitalKind) -> Vita
     return row
 
 
+async def _vital_decay_audits(session: AsyncSession, actor: str) -> list[dict[str, Any]]:
+    """The ``details`` of every vital-decay audit row written for ``actor``."""
+    result = await session.execute(
+        select(ActivityLog).where(col(ActivityLog.resource_type) == credit_service.VITAL_DECAY_RESOURCE_TYPE)
+    )
+    return [row.details for row in result.scalars().all() if row.details["actor"] == actor]
+
+
+async def _assert_death_leaves_the_row_alone(session: AsyncSession, actor: str, kind: VitalKind) -> None:
+    """A death takes nothing from ``actor``'s ``kind`` row, writes neither field and audits nothing."""
+    seeded = await _vital_row(session, actor, kind)
+    assert seeded is not None
+    before = (seeded.proficiency, seeded.use_count)
+
+    decayed = await credit_service.decay_vitals_by(session, actor, 500.0, death_replay_key=f"test:{actor}:low")
+    await session.commit()
+
+    assert decayed[kind] == 0.0
+    row = await _vital_row(session, actor, kind)
+    assert row is not None
+    await session.refresh(row)
+    assert (row.proficiency, row.use_count) == before
+    assert await _vital_decay_audits(session, actor) == []
+
+
 def _vital_counter_value(kind: VitalKind) -> float:
     try:
         value: float = vital_credit_updates_total.labels(kind=kind.value)._value.get()
@@ -1610,10 +1635,10 @@ class TestGetVitals:
         assert vitals.calm_bonus is not None
 
     @pytest.mark.asyncio
-    async def test_a_fully_decayed_calm_row_reports_an_explicit_zero(
+    async def test_a_fully_decayed_calm_row_reports_the_untrained_figure(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        """S1 reads 0.0 and absent alike as the base depth; the row is what decides which is sent."""
+        """A death floors calm at the untrained baseline, so its row reports that figure, not zero."""
         actor = actor_factory()
         await credit_service.credit_meditation(session, _meditation(actor, floor=1))
         await credit_service.decay_vitals_by(session, actor, 500.0, death_replay_key=f"test:{actor}:calm")
@@ -1622,10 +1647,23 @@ class TestGetVitals:
         vitals = await credit_service.get_vitals(session, actor)
 
         assert vitals is not None
-        assert vitals.calm_bonus == 0.0
+        assert vitals.calm_bonus == pytest.approx(calm_bonus(UNTRAINED_PROFICIENCY))
         assert vitals.hp_max_bonus == 0.0
         assert vitals.will_max_bonus == 0.0
         assert vitals.mana_max_bonus == 0.0
+
+    @pytest.mark.asyncio
+    async def test_a_calm_row_wiped_before_the_floor_reports_an_explicit_zero(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """S1 reads 0.0 and absent alike as the base depth; the row is what decides which is sent."""
+        actor = actor_factory()
+        await _seed_vitals(session, actor, 0.0, kinds=(VitalKind.CALM,))
+
+        vitals = await credit_service.get_vitals(session, actor)
+
+        assert vitals is not None
+        assert vitals.calm_bonus == 0.0
 
     @pytest.mark.asyncio
     async def test_a_fully_decayed_body_row_reports_an_explicit_zero(
@@ -1793,10 +1831,10 @@ class TestDecayVitalsBy:
         decayed = await credit_service.decay_vitals_by(session, actor, 20.0, death_replay_key=f"test:{actor}:resolve")
         await session.commit()
 
-        assert decayed[VitalKind.RESOLVE] == pytest.approx(5.0)
+        assert decayed[VitalKind.RESOLVE] == pytest.approx(5.0 - UNTRAINED_PROFICIENCY)
         row = await _vital_row(session, actor, VitalKind.RESOLVE)
         assert row is not None
-        assert row.proficiency == 0.0
+        assert row.proficiency == pytest.approx(UNTRAINED_PROFICIENCY)
 
     @pytest.mark.asyncio
     async def test_it_creates_no_row_for_a_kind_the_actor_has_never_earned(
@@ -1829,6 +1867,65 @@ class TestDecayVitalsBy:
         assert row is not None
         assert row.proficiency == pytest.approx(40.0 - amount)
         assert row.use_count == pytest.approx(use_count_from_proficiency(40.0 - amount))
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", list(VitalKind))
+    async def test_a_death_never_takes_any_vital_below_the_untrained_baseline(
+        self, session: AsyncSession, actor_factory: Callable[[], str], kind: VitalKind
+    ) -> None:
+        actor = actor_factory()
+        await _seed_vitals(session, actor, 40.0, kinds=(kind,))
+
+        decayed = await credit_service.decay_vitals_by(session, actor, 500.0, death_replay_key=f"test:{actor}:floor")
+        await session.commit()
+
+        assert decayed[kind] == pytest.approx(40.0 - UNTRAINED_PROFICIENCY)
+        row = await _vital_row(session, actor, kind)
+        assert row is not None
+        assert row.proficiency == pytest.approx(UNTRAINED_PROFICIENCY)
+        assert row.use_count == 0.0
+        (audit,) = await _vital_decay_audits(session, actor)
+        assert audit["kind"] == kind.value
+        assert audit["before"]["proficiency"] == pytest.approx(40.0)
+        assert audit["after"] == {"proficiency": row.proficiency, "use_count": row.use_count}
+        assert audit["amount_taken"] == pytest.approx(decayed[kind])
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("proficiency", [0.0, UNTRAINED_PROFICIENCY / 2])
+    @pytest.mark.parametrize("kind", list(VitalKind))
+    async def test_a_row_below_the_baseline_is_neither_raised_nor_taken_from(
+        self, session: AsyncSession, actor_factory: Callable[[], str], kind: VitalKind, proficiency: float
+    ) -> None:
+        actor = actor_factory()
+        await _seed_vitals(session, actor, proficiency, kinds=(kind,))
+
+        await _assert_death_leaves_the_row_alone(session, actor, kind)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", list(VitalKind))
+    async def test_a_row_at_the_baseline_has_nothing_taken(
+        self, session: AsyncSession, actor_factory: Callable[[], str], kind: VitalKind
+    ) -> None:
+        actor = actor_factory()
+        session.add(VitalCredit(actor=actor, kind=kind, use_count=0.0, proficiency=UNTRAINED_PROFICIENCY))
+        await session.commit()
+
+        await _assert_death_leaves_the_row_alone(session, actor, kind)
+
+    @pytest.mark.asyncio
+    async def test_a_death_leaves_con_and_lck_at_the_neutral_attribute(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await _seed_vitals(session, actor, 40.0, kinds=(VitalKind.VITALITY, VitalKind.LUCK))
+        await credit_service.decay_vitals_by(session, actor, 500.0, death_replay_key=f"test:{actor}:neutral")
+        await session.commit()
+
+        attributes = await credit_service.get_attributes(session, actor, None)
+
+        assert attributes is not None
+        assert attributes.con == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE)
+        assert attributes.lck == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE)
 
 
 def _survived_red(*, success: bool) -> RedRoll:
