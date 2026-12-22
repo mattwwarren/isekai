@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>isekai (異世界)</title>
+  <meta name="description" content="A top-down descent where your skills are invented from how you play.">
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      max-width: 40rem;
+      margin: 0 auto;
+      padding: 2rem 1rem 4rem;
+      font-family: system-ui, sans-serif;
+      line-height: 1.6;
+    }
+    h1 { line-height: 1.2; margin-bottom: 0.25rem; }
+    h2 { margin-top: 2.5rem; font-size: 1.25rem; }
+    li { margin-bottom: 0.5rem; }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      padding: 1rem;
+      border: 1px solid currentColor;
+      border-radius: 0.4rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>isekai (異世界)</h1>
+    <p>A top-down descent where your skills are invented from how you play.</p>
+
+    <h2>What it is</h2>
+    <p>You go down a stack of stone floors, in hard fights where you read what the
+      enemy is about to do. Fights are turn-based: the game waits for your
+      decision.</p>
+    <p>There are thirteen things a character can do, and no more: dodge, strike,
+      block, parry, sprint, jump, crouch, sneak, observe, persuade, intimidate,
+      deceive and soothe.</p>
+    <p>There are no skill points and no designed skill tree. Talking is a way of
+      fighting, so the game can be beaten without striking a blow.</p>
+
+    <h2>How a skill comes to exist</h2>
+    <ol>
+      <li>You play. The game notices something you keep doing, such as dodging and
+        then striking, and saves it. Nothing is granted yet.</li>
+      <li>New patterns count toward your next skill offer. Repeating old ones does
+        not.</li>
+      <li>When you have shown enough, an offer opens once a fight is over. It does
+        not open after every fight.</li>
+      <li>A language model writes the choices: new skills from your saved
+        patterns, or an upgrade or fusion of skills you already hold.</li>
+      <li>Each one is checked and balanced before you see it. The model can combine
+        only effects the game already understands, and it can never add a
+        fourteenth action.</li>
+      <li>You pick one.</li>
+    </ol>
+
+    <h2>What you can play today</h2>
+    <p>There is nothing to download here. You build and run the game from its
+      source code with Godot 4.7.2; the README is the place to start.</p>
+    <ul>
+      <li><strong>Without a model:</strong> the turn-based floors, the fights, the
+        talking actions and upgrades for the current run. You start with one
+        borrowed, hand-written skill, but no new skills are invented and the
+        characters cannot hold a conversation. The descent is also shorter: the
+        full descent needs the game's service.</li>
+      <li><strong>With the game's service running against a language model on your
+        own machine or network:</strong> skills invented from your play, and
+        characters you can type to. This also needs Docker, uv and npm.</li>
+    </ul>
+
+    <h2>For a coding agent</h2>
+    <p>The source is on GitHub:
+      <a href="https://github.com/mattwwarren/isekai">mattwwarren/isekai</a>.
+      Paste this prompt into your agent:</p>
+    <pre>Clone https://github.com/mattwwarren/isekai and read CLAUDE.md, ARCHITECTURE.md and README.md before changing anything. Then help me build and run it.</pre>
+
+    <!-- SUPPORT-LINK-SLOT: put the support link inside this section and remove "hidden".
+         Update scripts/test-site.sh in the same change: it rejects any other link. -->
+    <section id="support" hidden></section>
+  </main>
+</body>
+</html>

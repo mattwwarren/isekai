@@ -85,7 +85,8 @@ run_scripts_job() {
     cd "${REPO_ROOT}" &&
       run_step scripts "shellcheck" -- shellcheck scripts/*.sh scripts/lib/*.sh &&
       run_step scripts "database guard tests" -- bash "${REPO_ROOT}/scripts/test-db-url.sh" &&
-      run_step scripts "demo banner tests" -- bash "${REPO_ROOT}/scripts/test-demo-banner.sh"
+      run_step scripts "demo banner tests" -- bash "${REPO_ROOT}/scripts/test-demo-banner.sh" &&
+      run_step scripts "site page tests" -- bash "${REPO_ROOT}/scripts/test-site.sh"
   )
 }
 

@@ -57,3 +57,6 @@ wiki/private/
 .claude/review-verdict.md
 .claude/review-verdict.json
 CLAUDE.local.md
+
+# wrangler local state
+.wrangler/
