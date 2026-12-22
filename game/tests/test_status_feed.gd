@@ -12,7 +12,7 @@ const COMPONENT_PATH := "res://actors/verb_momentum_component.gd"
 const PLAYER_SCENE := "res://scenes/player_actor.tscn"
 const ENEMY_SCENE := "res://scenes/enemy_square.tscn"
 const CHAIN_SKILL := "skill:chain"
-const VIEW_KEYS := ["streak_verb", "streak", "turns_taken", "chains", "regens"]
+const VIEW_KEYS := ["streak_verb", "streak", "turns_taken", "chains", "regens", "openings"]
 
 var _arena: Arena
 var _player: PlayerActor
@@ -127,6 +127,31 @@ func test_a_will_regen_names_will_and_two_regens_on_one_pool_give_one_row() -> v
 	assert_array(StatusFeed.view_of(body)["regens"]).is_equal([{"pool": "will", "turns_left": 4}])
 
 
+# --- Opening (RFC 0020 B3) ----------------------------------------------------
+
+
+func test_the_view_carries_an_open_opening_and_drops_it() -> void:
+	var enemy := MomentumSupport.opponent_beside(self, _arena, _player)
+	assert_array(StatusFeed.view_of(_player)["openings"]).is_empty()
+	_player.opening_component.record(enemy)
+	var view := StatusFeed.view_of(_player)
+	assert_array(view["openings"]).is_equal([{"actor_id": enemy.actor_id, "turns_left": 2}])
+	assert_dict(StatusFeed.sanitise(view)).is_equal(view)
+	_clock.advance(_player)
+	var later := StatusFeed.view_of(_player)
+	assert_array(later["openings"]).is_equal([{"actor_id": enemy.actor_id, "turns_left": 1}])
+	assert_int(later.hash()).is_not_equal(view.hash())
+	assert_bool(_player.opening_component.spend(enemy)).is_true()
+	assert_array(StatusFeed.view_of(_player)["openings"]).is_empty()
+
+
+## A body whose components are not there yet reads as holding no opening.
+func test_a_body_with_no_opening_component_reads_empty() -> void:
+	var body := _bare_body()
+	body.opening_component = null
+	assert_dict(StatusFeed.view_of(body)).is_equal(StatusFeed.empty_view())
+
+
 # --- Aura and convert make no entry (R2) --------------------------------------
 
 
@@ -198,7 +223,14 @@ func test_the_component_still_declares_no_rpc() -> void:
 
 func test_no_synchronizer_replicates_any_status_state() -> void:
 	var banned := [
-		"VerbMomentumComponent", "StatusFeed", "turns_taken", "streak", "chains", "regens"
+		"VerbMomentumComponent",
+		"StatusFeed",
+		"turns_taken",
+		"streak",
+		"chains",
+		"regens",
+		"OpeningComponent",
+		"openings",
 	]
 	var fight := TestSupport.make_combat_arena(_arena, _player)
 	var enemy: EnemySquare = auto_free(fight["enemy"])
@@ -317,12 +349,43 @@ func test_sanitise_truncates_lists_to_their_closed_sets() -> void:
 	assert_int((out["regens"] as Array).size()).is_equal(StatModifiers.REGEN_TARGETS.size())
 
 
-func test_sanitise_ignores_a_non_dictionary_and_always_returns_five_typed_keys() -> void:
+func test_sanitise_bounds_opening_rows() -> void:
+	var longest := "e".repeat(StatusFeed.MAX_ACTOR_ID_LENGTH)
+	var rows: Array = [
+		"not a row",
+		{"actor_id": "", "turns_left": 1},
+		{"actor_id": 7, "turns_left": 1},
+		{"actor_id": longest + "e", "turns_left": 1},
+		{"actor_id": "enemy:lapsed", "turns_left": 0},
+		{"actor_id": "enemy:float", "turns_left": 1.5},
+		{"turns_left": 1},
+		{"actor_id": longest, "turns_left": 1, "extra": true},
+		{"actor_id": "enemy:near", "turns_left": 250},
+	]
+	(
+		assert_array(StatusFeed.sanitise({"openings": rows})["openings"])
+		. is_equal(
+			[
+				{"actor_id": longest, "turns_left": 1},
+				{"actor_id": "enemy:near", "turns_left": OpeningComponent.OPENING_TURNS},
+			]
+		)
+	)
+	var many: Array = []
+	for index: int in StatusFeed.MAX_OPENINGS + 3:
+		many.append({"actor_id": "enemy:%d" % index, "turns_left": 1})
+	assert_array(StatusFeed.sanitise({"openings": many})["openings"]).is_equal(
+		many.slice(0, StatusFeed.MAX_OPENINGS)
+	)
+
+
+func test_sanitise_ignores_a_non_dictionary_and_always_returns_six_typed_keys() -> void:
 	for bad: Variant in [null, [], "view", 3]:
 		assert_dict(StatusFeed.sanitise(bad)).is_empty()
 	var cases: Array = [
 		{},
 		{"streak_verb": 4, "streak": "x", "turns_taken": 1.5, "chains": "no", "regens": {}},
+		{"openings": "no"},
 		{"streak_verb": "strike", "streak": 2, "turns_taken": 7},
 	]
 	for view: Dictionary in cases:
@@ -333,6 +396,7 @@ func test_sanitise_ignores_a_non_dictionary_and_always_returns_five_typed_keys()
 		assert_int(typeof(out["turns_taken"])).is_equal(TYPE_INT)
 		assert_int(typeof(out["chains"])).is_equal(TYPE_ARRAY)
 		assert_int(typeof(out["regens"])).is_equal(TYPE_ARRAY)
+		assert_int(typeof(out["openings"])).is_equal(TYPE_ARRAY)
 		assert_dict(StatusFeed.sanitise(out)).is_equal(out)
 
 

@@ -270,6 +270,32 @@ func test_a_running_regen_shows_on_a_guest_in_its_hue_and_drops_at_expiry() -> v
 	assert_array(_rows(client_actor)).is_empty()
 
 
+# --- The guest's own opening (RFC 0020 B3) -----------------------------------------
+
+
+func test_a_guest_reads_its_opening_through_the_feed() -> void:
+	var joined := await _settled()
+	var server_actor: Actor = joined[0]
+	var client_actor: Actor = joined[1]
+	var opponent := MomentumSupport.opponent_beside(self, _net.server_arena, server_actor)
+	server_actor.opening_component.record(opponent)
+	var view := await _received_when(
+		func(v: Dictionary) -> bool: return not (v["openings"] as Array).is_empty()
+	)
+	assert_array(view["openings"]).is_equal([{"actor_id": opponent.actor_id, "turns_left": 2}])
+	assert_array(client_actor.opening_component.open_rows()).is_empty()
+
+	# D-AUTH: the guest's own copy refuses the write and keeps nothing.
+	client_actor.opening_component.record(client_actor)
+	assert_array(client_actor.opening_component.open_rows()).is_empty()
+
+	assert_bool(server_actor.opening_component.spend(opponent)).is_true()
+	view = await _received_when(
+		func(v: Dictionary) -> bool: return (v["openings"] as Array).is_empty()
+	)
+	assert_array(view["openings"]).is_empty()
+
+
 # --- Remaining turns and exhaustion on a guest -----------------------------------
 
 
