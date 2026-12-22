@@ -509,15 +509,23 @@ func _surge(
 	effective.power *= params.dark_energy_power_multiplier
 
 
-## The seeded stream one red attempt draws from, keyed on this actor and the
-## per-actor sequence number alone — never on `Time.get_ticks_msec()`, which the
-## Event id embeds and which is not replay-stable. `salt` separates the three
+## The seeded stream one red attempt draws from. `salt` separates the three
 ## phases of one attempt so a checkpoint's draw cannot shift the success roll.
+func _red_rng(salt: String) -> RandomNumberGenerator:
+	return resolution_rng("red", salt)
+
+
+## The seeded stream one draw of this actor's current resolution reads, keyed on
+## `tag`, this actor and its sequence number alone — never on
+## `Time.get_ticks_msec()`, which the Event id embeds and which is not
+## replay-stable. The sequence moves when the resolution's Event is minted, so
+## during the resolution it counts this actor's earlier Events. `salt` separates
+## two draws that share a tag.
 ##
 ## A bare unit fixture has no arena to hold a run seed, so it falls back to a
 ## generator seeded off the same key: still deterministic, just not tied to a run.
-func _red_rng(salt: String) -> RandomNumberGenerator:
-	var key := "%s|red|%d" % [_actor.actor_id, _sequence]
+func resolution_rng(tag: String, salt := "") -> RandomNumberGenerator:
+	var key := "%s|%s|%d" % [_actor.actor_id, tag, _sequence]
 	if not salt.is_empty():
 		key = "%s|%s" % [key, salt]
 	var arena := Arena.containing(_actor)
@@ -570,20 +578,42 @@ func resolve_parry(attacker: Actor) -> Dictionary:
 	# gets its own breadcrumb for the feedback component to diff — see
 	# `Actor.last_parry_at_ms`.
 	_actor.last_parry_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
-	# No fired ids: a parry is a conversion of a held block, not a requested
-	# verb, so it never runs through `EffectInterpreter` at all.
-	var event := _event("parry", "success", attacker, build_ctx(attacker), [])
+	return _emit_reaction(VerbParams.PARRY, attacker, build_ctx(attacker))
+
+
+func can_afford_parry() -> bool:
+	return can_afford_reaction(VerbParams.PARRY)
+
+
+## A reaction drawn for this body (`Clash.react`, D-REACT, an RFC 0020 proposal),
+## paid for and reported. Not a decision, so it never enters `_resolve`: no turn,
+## momentum, cooldown, skill, backlash or stance moves. The cost is one flat body
+## charge, block's included, though a held block drains it as a rate. Returns
+## `{}`, with nothing spent, when the body cannot pay.
+func resolve_reaction(verb: String, attacker: Actor) -> Dictionary:
+	if not can_afford_reaction(verb):
+		return {}
+	# Before the spend: ctx describes the moment of the attempt.
+	var ctx := build_ctx(attacker)
+	_actor.body_component.spend(modified_spec(verb).cost)
+	return _emit_reaction(verb, attacker, ctx)
+
+
+## Reads the modified column: a reaction is not a requested verb, so it never
+## goes through `effective_spec` and the proficiency layer has to be applied here
+## or not at all.
+func can_afford_reaction(verb: String) -> bool:
+	return _actor.body_component.can_spend(modified_spec(verb).cost)
+
+
+## The Event of a verb this body answered `attacker` with rather than requested.
+## No fired ids: a reaction never runs through `EffectInterpreter` at all.
+func _emit_reaction(verb: String, attacker: Actor, ctx: Dictionary) -> Dictionary:
+	var event := _event(verb, "success", attacker, ctx, [])
 	_last_damage_type = ""
 	EventSink.submit(event)
-	_record("parry")
+	_record(verb)
 	return event
-
-
-## Both read the modified columns: a parry is a conversion rather than a
-## requested verb, so neither of these goes through `effective_spec` and the
-## proficiency layer has to be applied here or not at all.
-func can_afford_parry() -> bool:
-	return _actor.body_component.can_spend(modified_spec(VerbParams.PARRY).cost)
 
 
 ## True when this actor's latest decision was the block it is holding (D-WINDOW):
