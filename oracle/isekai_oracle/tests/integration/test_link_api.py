@@ -28,6 +28,7 @@ from sqlmodel import col
 
 from isekai_oracle.api import link as link_api
 from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
+from isekai_oracle.api.link_connection import LinkConnection
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import ATTRIBUTES, SocialBreakState, Verb
@@ -65,6 +66,7 @@ from isekai_oracle.services import (
     stream_service,
     taunt_service,
 )
+from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, world_shaped_frame
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
@@ -3595,6 +3597,17 @@ async def _receive(socket: LinkSocket, count: int) -> list[dict[str, Any]]:
     return [await socket.receive_json() for _ in range(count)]
 
 
+async def _greet_and_settle(socket: LinkSocket, actor: str, run: str) -> None:
+    """Greet as ``actor`` in ``run`` and return once that greeting's whole handler has finished.
+
+    The ``hello`` reply is sent ahead of the vitals snapshot, so receiving it proves nothing
+    about the rest. ``reply_to`` reads on to the ack of a ``world_shaped`` barrier, which the
+    oracle handles only after the greeting's whole handler has returned.
+    """
+    frames = await reply_to(socket, hello_frame(1, actors=[actor], run=run), 2)
+    assert _types(frames) == ["hello"]
+
+
 async def _ledger_keys(session: AsyncSession) -> list[str]:
     result = await session.execute(select(col(IngestedEvent.event_id)))
     return sorted(result.scalars().all())
@@ -3838,6 +3851,34 @@ class TestMeditateBoundPerRun:
             assert _types(await _receive(second_socket, 1)) == ["hello"]
 
         assert await _calm_proficiency(session, actor) is None
+
+    async def test_a_settled_greeting_has_finished_its_vitals_snapshot(
+        self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The ``hello`` reply is sent ahead of the snapshot, so settling must outlast the whole handler."""
+        real_send_hello_vitals = LinkConnection.send_hello_vitals
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def held(connection: LinkConnection, own: AsyncSession, actors: list[str]) -> None:
+            if actors == [actor]:
+                entered.set()
+                await release.wait()
+            await real_send_hello_vitals(connection, own, actors)
+
+        monkeypatch.setattr(LinkConnection, "send_hello_vitals", held)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            task = asyncio.create_task(_greet_and_settle(socket, actor, RUN_A))
+            try:
+                async with asyncio.timeout(RECEIVE_TIMEOUT_S):
+                    await entered.wait()
+                done, _ = await asyncio.wait({task}, timeout=0.2)
+                assert not done
+            finally:
+                release.set()
+                await task
 
     async def test_two_sockets_racing_one_pair_credit_it_once(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
