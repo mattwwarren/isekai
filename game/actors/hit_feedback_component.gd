@@ -262,11 +262,14 @@ func _say_skills_fired(fresh: int) -> int:
 
 
 ## What the clash just did to this body, as one word `row` text rows up: the reaction
-## it drew, or the rung a counter cost it.
+## it drew, or the rung a counter cost it. A counter says both at once over two bodies
+## closer together than the words are wide, so the rung goes one row higher.
 func _say_clash(row: int) -> void:
 	last_clash_word = ClashWords.word_for(_actor.clash_mark.y)
 	if HitStop.is_headless_server():
 		return
+	if _actor.clash_mark.y >= Clash.REACTIONS.size():
+		row += 1
 	DamageNumbers.request_text(
 		_actor,
 		last_clash_word,

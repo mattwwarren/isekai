@@ -99,7 +99,24 @@ func test_a_chip_shows_its_number_and_its_word_on_different_rows() -> void:
 	Clash.land_rung(_player, _enemy, Clash.CHIP_PRESSURE)
 	await _settle()
 	assert_array(LedgerSupport.floating_texts()).contains_exactly_in_any_order(["4", "Hurt"])
-	_assert_rows_above("4", "Hurt", 1)
+	_assert_rows_above("4", "Hurt", 2)
+
+
+func test_a_block_shows_the_softened_number_under_its_word() -> void:
+	_enemy.hp -= 6.0
+	_mark(_enemy, Clash.BLOCK)
+	await _settle()
+	_assert_rows_above("6", "Blocked", 1)
+
+
+## Side by side the two bodies are closer than the words are wide, so on one row
+## they would print over each other.
+func test_a_counters_two_words_take_different_rows() -> void:
+	assert_float(_player.global_position.y).is_equal(_enemy.global_position.y)
+	_mark(_enemy, Clash.COUNTER)
+	_mark(_player, Clash.TURNED)
+	await _settle()
+	_assert_rows_above("Countered", "Turned", 1)
 
 
 ## Two skills fired on the beat that drew the reaction hold the first two rows.
@@ -108,10 +125,10 @@ func test_the_word_sits_above_the_skill_lines_of_its_frame() -> void:
 	var ids := PackedStringArray([granted[0]["id"], granted[1]["id"]])
 	_player.recent_skill_fires = ids
 	_player.skill_fire_seq += 2
-	_mark(_player, Clash.TURNED)
+	_mark(_player, Clash.BLOCK)
 	await _settle()
 	assert_array(LedgerSupport.floating_texts()).has_size(3)
-	_assert_rows_above(SkillReadout.fire_line(granted[0]), "Turned", 2)
+	_assert_rows_above(SkillReadout.fire_line(granted[0]), "Blocked", 2)
 
 
 func test_a_headless_server_draws_no_word() -> void:

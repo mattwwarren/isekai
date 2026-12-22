@@ -459,7 +459,7 @@ reads `not yet`, never `needs <verb>`.
 
 RFC 0020 B4 (#1222). When an enemy or NPC answers a strike, one word floats over
 it: what it did. When it counters, a second word floats over the striker: what the
-counter cost. A player's own chosen dodge or block gets no word. No odds, rate or
+counter cost, one row higher so the two never print over each other. A player's own chosen dodge or block gets no word. No odds, rate or
 pressure is shown.
 
 While observe's window runs, an enemy whose three base rates are not all equal also
