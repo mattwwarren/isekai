@@ -2,8 +2,9 @@ class_name GuardedBody
 extends CharacterBody2D
 
 ## The half of a body that answers "can this attack land right now": the
-## stagger deadline, the block flag, and two turn-scoped flags beside them.
-## Stagger is on the run clock (D-WALL). A dodge and a fresh block press have no
+## two stagger deadlines, the block flag, and two turn-scoped flags beside them.
+## `stagger` is on the run clock and `stumble` on the body's own turns; D-WALL
+## allows both, and `is_staggered` reads both. A dodge and a fresh block press have no
 ## window at all (D-WINDOW): each answers every attack that lands before the
 ## body's own next decision, which `VerbController._resolve` closes.
 ##
@@ -18,6 +19,9 @@ const COLLISION_SHAPE_NODE := "CollisionShape2D"
 var block_press_is_fresh := false
 var dodging := false
 var stagger_until_tick := 0
+## The `turns_taken` this body stumbles until (RFC 0020 B2). Authority-only and not
+## replicated, like `stagger_until_tick`.
+var stumbled_until_turn := 0
 var blocking := false
 ## The `turn_count` this body last reacted to a strike at (`Clash.react`), or -1
 ## before it ever has. A body reacts once between two of its own decisions, and
@@ -76,17 +80,32 @@ func stagger(duration_ms: int) -> void:
 	stagger_until_tick = Arena.now_tick_of(self) + duration_ms
 
 
-## In clock ticks, despite the `_ms` name.
+## Costs this body exactly its next turn after the one it is resolving now, which
+## is where a countered strike calls it: that strike's own commit is the first of
+## the two turns counted here, the lost one the second. Counted on the body's own
+## turns rather than on the run clock, which another body's beat can move past a
+## tick deadline before this body decides again.
+func stumble() -> void:
+	stumbled_until_turn = _turns_elapsed() + 2
+
+
+## In clock ticks, despite the `_ms` name. Reads `stagger` alone: a stumble is not
+## measured in ticks, so this stays 0 through one.
 func stagger_remaining_ms() -> int:
 	return maxi(0, stagger_until_tick - Arena.now_tick_of(self))
 
 
 func is_staggered() -> bool:
-	return stagger_remaining_ms() > 0
+	return stagger_remaining_ms() > 0 or _turns_elapsed() < stumbled_until_turn
 
 
 func is_blocking() -> bool:
 	return blocking
+
+
+## The turns this body has committed on the timeline clock. `Actor` holds the count.
+func _turns_elapsed() -> int:
+	return 0
 
 
 func _drop_dodge_collision() -> void:

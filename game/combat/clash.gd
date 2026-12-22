@@ -2,9 +2,10 @@ class_name Clash
 extends RefCounted
 
 ## The odds that a struck body reacts, the draw of one reaction (RFC 0020 S1),
-## and the reaction itself (B1): `StrikeSwing.resolve` calls `react` on a blow
-## that is about to reach its target. D-CLASH, D-ODDS and D-REACT are that RFC's
-## proposals, not yet in `ARCHITECTURE.md`.
+## the reaction itself (B1), and what a drawn counter costs its striker (B2):
+## `StrikeSwing.resolve` calls `react` on a blow that is about to reach its target,
+## and `answer_counter` when that drew a counter. D-CLASH, D-ODDS, D-REACT,
+## D-PRESSURE and D-LADDER are that RFC's proposals, not yet in `ARCHITECTURE.md`.
 ##
 ## Stateless, like `RedRoll`: every entry point is static. `draw` takes its
 ## `RandomNumberGenerator` from the caller; `react` hands it the striker's own
@@ -63,6 +64,26 @@ const BASE_RATES := {
 }
 ## For a body with no row of its own, such as an NPC.
 const DEFAULT_BASE_RATES := {DODGE: 0.05, BLOCK: 0.05, COUNTER: 0.05}
+
+## D-LADDER's rungs, in rising order of what the counter costs the striker.
+const TURNED := "turned"
+const STUMBLE := "stumble"
+const CHIP := "chip"
+const BACKLASH := "backlash"
+const RUNGS: Array[String] = [TURNED, STUMBLE, CHIP, BACKLASH]
+## The pressure each rung above `TURNED` starts at, inclusive. These, the chip and
+## the weights are approved starting values, retuned from E1's report.
+const STUMBLE_PRESSURE := 1.2
+const CHIP_PRESSURE := 2.0
+const BACKLASH_PRESSURE := 2.6
+## The HP the chip rung takes.
+const CHIP_DAMAGE := 4.0
+## What one body's gap counts for in the pressure. Every gap is below 1.0, so a
+## lone boss needs the weight to press harder than three fodder.
+const BODY_WEIGHT := 1.0
+const BOSS_WEIGHT := 5.0
+## The backlash pick's own stream, so it moves no reaction or red roll draw.
+const BACKLASH_TAG := "clash_backlash"
 
 
 ## `archetype`'s row, or the default, as a copy the caller may edit.
@@ -171,10 +192,93 @@ static func note_chosen_block(_attacker: Actor, _target: Actor) -> void:
 	pass
 
 
-## `target` countered this blow. RFC 0020 B2 (#1220) fills this in; until then a
-## counter only turns the strike.
-static func answer_counter(_attacker: Actor, _target: Actor) -> void:
-	pass
+## `target` drew a counter to `attacker`'s blow: the pressure on the attacker picks
+## what that costs (D-LADDER). Reached only from an authority-resolved strike
+## (D-AUTH). A player's chosen parry never comes here; it keeps its fixed stagger.
+static func answer_counter(attacker: Actor, target: Actor) -> void:
+	land_rung(attacker, target, pressure(attacker, target))
+
+
+## How hard `striker` is pressed when `countering` counters it (D-PRESSURE): the gap
+## of `str` over the striker's `con`, weighted, summed over the countering body and
+## every other standing hostile that has the striker in its own strike reach. Asked
+## by reach at this moment and never by horde group (D-GROUP). A pure read: a
+## joining body pays nothing and emits nothing.
+static func pressure(striker: Actor, countering: Actor) -> float:
+	var total := _press_of(countering, striker)
+	for peer: Actor in countering.peers():
+		if peer != striker and _joins(peer, striker):
+			total += _press_of(peer, striker)
+	return total
+
+
+## The highest rung whose threshold `total` reaches.
+static func rung_for(total: float) -> String:
+	if total >= BACKLASH_PRESSURE:
+		return BACKLASH
+	if total >= CHIP_PRESSURE:
+		return CHIP
+	if total >= STUMBLE_PRESSURE:
+		return STUMBLE
+	return TURNED
+
+
+## Applies the rung `total` reaches to `striker` and returns it. Announced before it
+## is applied, so a chip that ends the fight is still counted in it.
+static func land_rung(striker: Actor, countering: Actor, total: float) -> String:
+	var rung := rung_for(total)
+	var arena := Arena.containing(countering)
+	if arena != null:
+		arena.turn_controller.clash_rung_landed.emit(striker.actor_id, rung)
+	match rung:
+		STUMBLE:
+			_stumble(striker, arena)
+		CHIP:
+			striker.last_hit_from_position = countering.global_position
+			StrikeSwing.deal(striker, CHIP_DAMAGE, countering.actor_id, VerbParams.PARRY, "")
+			if striker.hp > 0.0:
+				_stumble(striker, arena)
+		BACKLASH:
+			var rng := striker.verb_controller.resolution_rng(BACKLASH_TAG, countering.actor_id)
+			BacklashRemap.apply(striker, BacklashCatalog.pick(rng), rng)
+	return rung
+
+
+## One action lost. A body the turn clock commits loses its next turn. A driven body
+## outside it, such as a soothed one striking from the real-time state machine, never
+## has a turn counted and would stumble for good, so it loses one action's worth of
+## the run clock instead.
+static func _stumble(striker: Actor, arena: Arena) -> void:
+	var off_clock := (
+		arena != null
+		and not striker is PlayerActor
+		and not arena.turn_controller.should_pause_enemy(striker as EnemySquare)
+	)
+	if off_clock:
+		striker.stagger(TimelineClock.interval(striker))
+	else:
+		striker.stumble()
+
+
+## Whether `body` adds its weight against `striker`. `Actor.peers` has already left
+## out the dead.
+static func _joins(body: Actor, striker: Actor) -> bool:
+	return (
+		body is EnemySquare
+		and body.disposition_kind() == Actor.DISPOSITION_HOSTILE
+		and body.edge_distance_to(striker) <= (body as EnemySquare).strike_reach_px()
+	)
+
+
+static func _press_of(body: Actor, striker: Actor) -> float:
+	var weight := BOSS_WEIGHT if body.actor_id == FloorSpawner.BOSS_ACTOR_ID else BODY_WEIGHT
+	return (
+		weight
+		* GapCurve.gap(
+			ActorAttributes.effective(body, ActorAttributes.STR),
+			ActorAttributes.effective(striker, ActorAttributes.CON)
+		)
+	)
 
 
 ## D-REACT's eligibility: standing, unbroken, not already spent since the body's

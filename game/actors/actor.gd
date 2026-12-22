@@ -542,6 +542,10 @@ func _approach(target: Actor, speed_scale: float = 1.0) -> void:
 	movement_component.speed_scale = speed_scale
 
 
+func _turns_elapsed() -> int:
+	return turns_taken
+
+
 ## Whether a verb may reach this body at all. Plain `true` here — an ordinary
 ## body is always a legal target — and overridden by `PlayerActor`, whose corpse
 ## has to leave the target set for the length of the death delay (#83). Read by
