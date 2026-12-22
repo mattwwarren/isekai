@@ -170,6 +170,38 @@ func test_the_list_is_ordered_fewest_turns_first_then_newest() -> void:
 	assert_array(_list().line_ids()).is_equal(["rider:heat", "regen:hp", "streak:strike", "scar"])
 
 
+## RFC 0020 B4, R1: behind four earlier states a held opening leaves the strip, but it
+## is still counted by "+N more" and still listed.
+func test_an_opening_behind_four_earlier_states_is_counted_and_listed() -> void:
+	await _build(DESKTOP, "none")
+	_player.enter_break_state(SocialParams.FLEE_STATE, TimelineClock.BASE_INTERVAL_TICKS * 3)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var drift := {"id": "backlash:test", "op": ContractBacklashChecks.OP_AIM_DRIFT}
+	drift.merge({"duration_turns": 3, "drift": 0.2})
+	BacklashRemap.apply(_player, drift, rng)
+	_player.exhaustion_component.current = 20.0
+	StatModifiers.set_timed(_player, "rider:heat", 0, "attr.con", -3.0, 3)
+	var enemy := TestSupport.add_enemy_to_arena(_arena, "enemy:open", Vector2(40.0, 0.0))
+	enemy.set_physics_process(false)
+	_player.opening_component.record(enemy)
+	_quiet()
+	await StatusSupport.settle(self)
+	_quiet()
+
+	var expected := ["will_break", "backlash:aim_drift", "woozy", "rider:heat", "opening"]
+	assert_array(_ids(_all())).is_equal(expected)
+	assert_int(_strip().form()).is_equal(StatusStrip.FORM_FULL)
+	assert_array(Array(_strip().entry_keys())).is_equal(expected.slice(0, 4))
+	assert_str(_strip().more_text()).is_equal("+1 more")
+	_strip().activate(StatusStrip.TARGET_MORE)
+	_assert_lists_every_entry()
+	assert_int(_list().line_ids().size()).is_equal(5)
+	var line := Array(_list().line_ids()).find("opening")
+	assert_int(line).is_greater_equal(0)
+	assert_str(_list()._lines[line].text).is_equal("Opening, 2 turns left")
+
+
 # --- Every entry is on a visible line, within the room ------------------------
 
 

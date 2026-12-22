@@ -39,6 +39,7 @@ extends GdUnitTestSuite
 # the way `KNOWN_UNFIXED` does in `test_floor_openings.gd`. A change that
 # rewords a baselined string edits `plain_words.json` in the same change.
 
+const ClashWords = preload("res://ui/clash_words.gd")
 const ROOT := "res://"
 ## Third-party code, test suites and the dev harness are not player-facing.
 const SKIPPED := ["res://addons", "res://tests", "res://tools"]
@@ -380,9 +381,9 @@ func test_data_file_is_well_formed() -> void:
 	var data := _data()
 	var keys := data.keys()
 	keys.sort()
-	var expected := ["allow_files", "known_violations", "retired"]
+	var expected := ["allow_files", "clash_words", "known_violations", "retired"]
 	if data.has("_comment"):
-		expected = ["_comment", "allow_files", "known_violations", "retired"]
+		expected = ["_comment", "allow_files", "clash_words", "known_violations", "retired"]
 		assert_bool(data["_comment"] is String).is_true()
 	assert_array(keys).is_equal(expected)
 	var seen: Array[String] = []
@@ -604,6 +605,27 @@ func test_every_say_cell_avoids_every_retired_pattern() -> void:
 			. override_failure_message("a Say cell names an agent: %s" % cell)
 			. is_false()
 		)
+
+
+## The clash's words (RFC 0020 B4) are listed in the data file, said by the code and
+## held by the glossary, all three alike.
+func test_the_clash_words_match_the_screens_and_the_glossary() -> void:
+	var data := _data()
+	var spoken := ClashWords.WORDS.duplicate()
+	for reaction: String in Clash.REACTIONS:
+		spoken["lean_" + reaction] = WeaknessReadout.lean_text_for(reaction)
+	spoken["opening"] = StatusReadout.NAMES["opening"]["name"]
+	assert_dict(data.get("clash_words", {})).is_equal(spoken)
+
+	var says := {}
+	for table: Dictionary in glossary_tables(_glossary()):
+		var column: int = table["header"].find(SAY_HEADER)
+		for row: Array in table["rows"]:
+			if column >= 0 and column < row.size():
+				says[row[column]] = true
+	for word: String in spoken.values():
+		assert_bool(says.has(word)).override_failure_message("no Say cell: %s" % word).is_true()
+		assert_array(retired_hits(word, data["retired"])).override_failure_message(word).is_empty()
 
 
 func test_glossary_table_reader_splits_on_unescaped_pipes_only() -> void:

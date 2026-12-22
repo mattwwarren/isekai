@@ -129,5 +129,18 @@
       "reason": "The rumour templates a persona repeats (floors/record_rumors.gd:24-29), held byte for byte against the oracle's rumors.py and pinned by test_offline_record_parity.py, so they cannot be reworded here. RECORD_TEMPLATE_RITE carries the word 'rite'."
     }
   ],
+  "clash_words": {
+    "dodge": "Dodged",
+    "block": "Blocked",
+    "counter": "Countered",
+    "turned": "Turned",
+    "stumble": "Stumbled",
+    "chip": "Hurt",
+    "backlash": "Backlash",
+    "lean_dodge": "leans to dodge",
+    "lean_block": "leans to block",
+    "lean_counter": "leans to counter",
+    "opening": "Opening"
+  },
   "known_violations": []
 }
