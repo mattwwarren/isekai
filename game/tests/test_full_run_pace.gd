@@ -45,6 +45,10 @@ func test_one_fight_reports_its_exact_counts_and_end() -> void:
 					"strikes_softened": 0,
 					"strikes_missed": 0,
 					"strikes_turned": 0,
+					"rung_turned": 0,
+					"rung_stumble": 0,
+					"rung_chip": 0,
+					"rung_backlash": 0,
 					"hostiles": 0,
 					"mana": 12.5,
 					"body": -4.0,
@@ -166,6 +170,10 @@ func test_signals_open_count_and_close_a_fight_through_poll() -> void:
 					"strikes_softened": 0,
 					"strikes_missed": 0,
 					"strikes_turned": 0,
+					"rung_turned": 0,
+					"rung_stumble": 0,
+					"rung_chip": 0,
+					"rung_backlash": 0,
 					"hostiles": 0,
 					"mana": 7.0,
 					"body": 8.0,
@@ -463,3 +471,56 @@ func test_each_player_phase_samples_the_hostiles_in_fight_reach() -> void:
 	pace.detach()
 	EventSink.clear()
 	SkillLedger.clear()
+
+
+## `[turned, stumble, chip, backlash]` of one floor bucket or `ends` entry.
+func _rungs(row: Dictionary) -> Array:
+	return [row["rung_turned"], row["rung_stumble"], row["rung_chip"], row["rung_backlash"]]
+
+
+## #1220: the battle announces each rung, and the pace counts it per floor and fight.
+func test_rungs_are_counted_per_floor_and_fight() -> void:
+	var pace := FullRunPace.new()
+	var floor := [0]
+	pace.attach(_turns, func() -> int: return floor[0])
+	# With no fight open, a rung is in no count.
+	_turns.clash_rung_landed.emit(_ME, Clash.CHIP)
+
+	_turns.phase_changed.emit(TurnBasedCombat.Phase.PLAYER, 1)
+	for rung: String in [Clash.TURNED, Clash.TURNED, Clash.STUMBLE]:
+		_turns.clash_rung_landed.emit(_ME, rung)
+	# A second start while open is a restart: nothing carries into the next fight.
+	_turns.phase_changed.emit(TurnBasedCombat.Phase.PLAYER, 1)
+	_turns.clash_rung_landed.emit(_ME, Clash.CHIP)
+	pace.poll(0, 0.0, 0.0)
+	floor[0] = 1
+	_turns.phase_changed.emit(TurnBasedCombat.Phase.PLAYER, 1)
+	_turns.clash_rung_landed.emit(_ME, Clash.BACKLASH)
+	pace.poll(0, 0.0, 0.0)
+
+	var out := pace.report()
+	assert_array(_rungs(out["0"])).is_equal([2, 1, 1, 0])
+	assert_array(_rungs(out["0"]["ends"][0])).is_equal([2, 1, 0, 0])
+	assert_array(_rungs(out["0"]["ends"][1])).is_equal([0, 0, 1, 0])
+	assert_array(_rungs(out["1"])).is_equal([0, 0, 0, 1])
+
+	pace.begin_fight(2)
+	pace.detach()
+	_turns.clash_rung_landed.emit(_ME, Clash.CHIP)
+	pace.end_fight(0.0, 0.0)
+	assert_array(_rungs(pace.report()["2"])).is_equal([0, 0, 0, 0])
+
+
+## The strike buckets are the player's own, so the rungs beside them are too: a
+## countered body that is not the player is left out.
+func test_only_the_players_own_rungs_are_counted() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player(_ME))
+	var pace := FullRunPace.new()
+	pace.attach(_turns, func() -> int: return 0, player)
+	pace.begin_fight(0)
+	_turns.clash_rung_landed.emit("enemy:betrayer", Clash.STUMBLE)
+	_turns.clash_rung_landed.emit(_ME, Clash.TURNED)
+	pace.end_fight(0.0, 0.0)
+
+	assert_array(_rungs(pace.report()["0"])).is_equal([1, 0, 0, 0])
+	pace.detach()

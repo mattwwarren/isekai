@@ -22,6 +22,10 @@ extends RefCounted
 ## `strikes_landed`, and a `fail` is in no bucket: it is still a press. A strike with
 ## no target is in no bucket either. A fight's `hostiles` are the distinct bodies in
 ## the player's fight reach at any of its PLAYER phases, plus any body it struck.
+##
+## The ladder (RFC 0020 B2, #1220). `rung_*` counts what each counter of the player's
+## strikes cost it, from `TurnBasedCombat.clash_rung_landed`; like the strike buckets,
+## another body's are left out. The counts are measured, never gated.
 
 const RATIO_DECIMALS := 0.001
 const STRIKES_LANDED := "strikes_landed"
@@ -30,6 +34,8 @@ const STRIKE_BUCKET_BY_REACTION := {
 	VerbParams.BLOCK: "strikes_softened",
 	VerbParams.PARRY: "strikes_turned",
 }
+
+const RUNG_FIELD := "rung_%s"
 
 ## Insertion-ordered: floors appear in the report in first-seen order.
 var _floors: Dictionary = {}
@@ -41,6 +47,8 @@ var _open_fires := 0
 var _open_not_fired: Dictionary = {}
 ## Bucket name to count, for the open fight.
 var _open_strikes: Dictionary = _zero_strikes()
+## Rung field to count, for the open fight.
+var _open_rungs: Dictionary = _zero_rungs()
 ## Hostile actor ids of the open fight, used as a set.
 var _open_hostiles: Dictionary = {}
 ## Reacting actor id to reaction verb, since the player's last turn action.
@@ -54,19 +62,21 @@ var _floor_provider: Callable = Callable()
 
 
 ## Connects to a battle controller. `floor_provider` returns the floor index a
-## fight belongs to when it opens. `player`, when given, is the body whose reasons are
-## tallied; null takes no snapshot.
+## fight belongs to when it opens. `player`, when given, is the body whose reasons and
+## rungs are tallied; null takes no snapshot and counts every striker's rungs.
 func attach(turns: TurnBasedCombat, floor_provider: Callable, player: Actor = null) -> void:
 	detach()
 	_turns = turns
 	_floor_provider = floor_provider
 	_player = player
 	turns.phase_changed.connect(_on_phase_changed)
+	turns.clash_rung_landed.connect(_on_clash_rung_landed)
 
 
 func detach() -> void:
 	if _turns != null and _turns.phase_changed.is_connected(_on_phase_changed):
 		_turns.phase_changed.disconnect(_on_phase_changed)
+		_turns.clash_rung_landed.disconnect(_on_clash_rung_landed)
 	_turns = null
 	_floor_provider = Callable()
 	_player = null
@@ -85,6 +95,7 @@ func begin_fight(floor: int) -> void:
 	_open_fires = 0
 	_open_not_fired = {}
 	_open_strikes = _zero_strikes()
+	_open_rungs = _zero_rungs()
 	_open_hostiles = {}
 	_reactions = {}
 	_snapshot = []
@@ -142,6 +153,7 @@ func end_fight(mana: float, body: float) -> void:
 	if not _floors.has(key):
 		_floors[key] = {"fights": 0, "turns": 0, "presses": 0, "skills_fired": 0, "ends": []}
 		(_floors[key] as Dictionary).merge(_zero_strikes())
+		(_floors[key] as Dictionary).merge(_zero_rungs())
 		_floors[key]["hostiles"] = 0
 	var bucket: Dictionary = _floors[key]
 	bucket["fights"] = int(bucket["fights"]) + 1
@@ -149,6 +161,7 @@ func end_fight(mana: float, body: float) -> void:
 	bucket["presses"] = int(bucket["presses"]) + _open_presses
 	bucket["skills_fired"] = int(bucket["skills_fired"]) + _open_fires
 	var clash := _open_strikes.duplicate()
+	clash.merge(_open_rungs)
 	clash["hostiles"] = _open_hostiles.size()
 	for field: String in clash:
 		bucket[field] = int(bucket[field]) + int(clash[field])
@@ -203,6 +216,8 @@ func report() -> Dictionary:
 		}
 		for field: String in STRIKE_BUCKET_BY_REACTION.values():
 			out[key][field] = int(bucket[field])
+		for field: String in _zero_rungs():
+			out[key][field] = int(bucket[field])
 	return out
 
 
@@ -216,6 +231,11 @@ func _on_phase_changed(phase: TurnBasedCombat.Phase, turn_number: int) -> void:
 				_open_hostiles[id] = true
 	elif phase == TurnBasedCombat.Phase.ENEMY:
 		note_turn()
+
+
+func _on_clash_rung_landed(striker_id: String, rung: String) -> void:
+	if _open and (_player == null or striker_id == _player.actor_id):
+		_open_rungs[RUNG_FIELD % rung] += 1
 
 
 ## Buckets one strike by the player: the target's reaction decides, else a
@@ -236,4 +256,11 @@ static func _zero_strikes() -> Dictionary:
 	var zeros := {STRIKES_LANDED: 0}
 	for bucket: String in STRIKE_BUCKET_BY_REACTION.values():
 		zeros[bucket] = 0
+	return zeros
+
+
+static func _zero_rungs() -> Dictionary:
+	var zeros := {}
+	for rung: String in Clash.RUNGS:
+		zeros[RUNG_FIELD % rung] = 0
 	return zeros
