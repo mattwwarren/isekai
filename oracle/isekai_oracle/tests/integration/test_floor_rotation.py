@@ -43,9 +43,9 @@ from isekai_oracle.tests.integration.support.wheel import turn_and_commit
 GOLDEN_WORLD = "golden-world"
 
 GOLDEN_STORED_DIGESTS = {
-    0: "4e53fd04c80adb6a8ab4a5d2285bcfe26b1122ee52adbcc1b6981fee3b469503",
-    1: "a88a4e934a4371109584ccca899eebf28c1b6105350f4a74fd7c5bc9f572b59a",
-    4: "a2812a9d409e5d91b48b4fe1dc52246fd9f01db6a37948238444f07f65f89f67",
+    0: "5d8182a9c0d47a0cc627c76b1d7ed9eaf9a2dd63c1b42302f72de58ea56b9681",
+    1: "fbf7decb79a33b2039116a1d73a13c55c0513af7dc978a8610bf2cad99f7a231",
+    4: "88a68f3af5c9e3ace29740389807402b9398b5ad8c79c6a2584e462d1423b553",
     5: "31f81ff5bca7d241da8203b63d1ca6f21a9f95000e559c5c9e84fd5b39194184",
     7: "346a5de60a79a3d76110c30d92047d9c713f3ad88cfb858df878405d5a89c5ba",
     10: "31c811df82dba4f45ba64eca25c25e3ea0c24da0e0fbc6b497f3250044dadb3e",
@@ -85,7 +85,12 @@ Recaptured by #1096 (RFC 0019 A3, D-RUMORCARRY as proposed): rumors follow their
 zero holds no adventurer, so every stored floor's ``rumors`` is ``[]`` and every digest moved, here
 and in ``PRE_1043_STORED_DIGESTS``. ``rumors`` is the one key that moved: the unit golden's structural
 diff (``test_rotation_zero_golden.py``) of each floor's document before and after shows personas,
-spawns, events and rooms byte-equal."""
+spawns, events and rooms byte-equal.
+
+Recaptured by #1217 (RFC 0020 D-ONEHIT): a fodder room holds three 10 HP hostiles where it held one of
+30 HP, so floors 0, 1 and 4 moved. A structural diff of this world's documents before and after shows
+``spawns[*].hp_max`` and ``spawns[*].count`` as the only keys that moved; floors 5, 7, 10, 15, 22 and 30
+are byte-equal."""
 
 PRE_1043_STORED_DIGESTS = {
     10: "135befedd7251132a73725483266d3d868c88943eb74f591d21720eec00341d0",

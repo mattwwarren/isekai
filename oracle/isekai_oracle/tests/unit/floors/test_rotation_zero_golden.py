@@ -31,6 +31,11 @@ rotation zero holds no adventurer, so every floor's ``rumors`` is now ``[]``. Ev
 for that one reason: a structural diff of each floor's document before and after this change
 shows ``rumors`` as the only key that moved, and its personas, spawns, events, rooms, edges,
 boss and every other field byte-equal.
+
+Recaptured by #1217 (RFC 0020 D-ONEHIT): a fodder room holds three 10 HP hostiles where it held one
+of 30 HP, so floors 0, 1 and 4 moved, here and in ``PRE_1043_BUILD_DIGESTS``. A structural diff of
+each floor's document before and after this change shows ``spawns[*].hp_max`` and ``spawns[*].count``
+as the only keys that moved; floors 5, 7, 10, 15, 22 and 30 are byte-equal.
 """
 
 from __future__ import annotations
@@ -59,9 +64,9 @@ from isekai_oracle.tests.helpers.stat_blocks import (
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD
 
 GOLDEN_BUILD_DIGESTS = {
-    0: "221778b3c9d0aa70991af224de0e1bc335f41f69412668096c9b03d6218e5f83",
-    1: "56c5d66d016ed6e442ca1880c43268c337faf912971d3a2557d4e8a000944f58",
-    4: "501f5beaebaad0399cc9dbeeeeb1d166f382eb097810862ea8a5515b26cf959d",
+    0: "8f4432ad0246084c9379b6d8f036d0a8b24415364208c566a5db596f2a788e42",
+    1: "3c6e01032f9a70437c53a91f4b61590abfdb7196100abeb2fbef997669be4e53",
+    4: "35ba15b6c63f3e7e6163a02a4a20a05b16f8b589df9c2dec9c269def42d41146",
     5: "b7cb411cd020fcd918546a8477f75ceda1ed8a48f4c235b3e8f4091640221825",
     7: "a298710d44040be0a440c47e804aba7ee150260463b1da589a0c07400967fda6",
     10: "dcfd911df1ca455ba71654ee83a3da40183f9db6818064d748f5e9e9f374a0a0",
@@ -89,9 +94,9 @@ their ``GOLDEN_BUILD_DIGESTS`` did not move.
 """
 
 PRE_1043_BUILD_DIGESTS = {
-    0: "221778b3c9d0aa70991af224de0e1bc335f41f69412668096c9b03d6218e5f83",
-    1: "56c5d66d016ed6e442ca1880c43268c337faf912971d3a2557d4e8a000944f58",
-    4: "501f5beaebaad0399cc9dbeeeeb1d166f382eb097810862ea8a5515b26cf959d",
+    0: "8f4432ad0246084c9379b6d8f036d0a8b24415364208c566a5db596f2a788e42",
+    1: "3c6e01032f9a70437c53a91f4b61590abfdb7196100abeb2fbef997669be4e53",
+    4: "35ba15b6c63f3e7e6163a02a4a20a05b16f8b589df9c2dec9c269def42d41146",
     5: "b7cb411cd020fcd918546a8477f75ceda1ed8a48f4c235b3e8f4091640221825",
     7: "a298710d44040be0a440c47e804aba7ee150260463b1da589a0c07400967fda6",
     10: "c548952ee6e56101e7c4f4290568c2c3d93eba447ebd2cc50fa732f5facabdf0",
