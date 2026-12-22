@@ -136,6 +136,31 @@ func test_an_index_outside_the_marks_has_no_word() -> void:
 		assert_str(ClashWords.word_for(index)).is_empty()
 
 
+## Any of the three bodies can strike or react, so each carries the mark: on change,
+## and with the spawn, so a joiner seeds from it.
+func test_every_body_scene_replicates_the_mark_on_change() -> void:
+	var path := NodePath(".:clash_mark")
+	var bodies := {
+		"ServerStateSynchronizer": [_player],
+		"MultiplayerSynchronizer":
+		[_enemy, TestSupport.add_npc_to_arena(_arena, "npc:near", Vector2(0.0, -80.0))],
+	}
+	for synchronizer: String in bodies:
+		for body: Actor in bodies[synchronizer]:
+			var sync := body.get_node(synchronizer) as MultiplayerSynchronizer
+			var config := sync.replication_config
+			var label := body.actor_id
+			assert_bool(config.has_property(path)).override_failure_message(label).is_true()
+			if not config.has_property(path):
+				continue
+			assert_bool(config.property_get_spawn(path)).override_failure_message(label).is_true()
+			(
+				assert_int(config.property_get_replication_mode(path))
+				. override_failure_message(label)
+				. is_equal(SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
+			)
+
+
 ## The authority draws and lands; the guest's mirror of each body says it (D-AUTH).
 func test_a_guest_sees_a_reaction_on_a_hostile_and_a_rung_on_itself() -> void:
 	_net = NetLoopback.new(get_tree())
