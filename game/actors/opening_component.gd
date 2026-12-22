@@ -75,8 +75,8 @@ func _may_write() -> bool:
 
 
 ## How many more of this body's turns the opening on `id` lasts; live only
-## above 0. It is 0 when there is none or the attacker is dead or gone. A retired floor's bodies are
-## queued for deletion while still alive.
+## above 0. It is 0 when there is none or the attacker is dead or gone. A retired
+## floor's bodies are queued for deletion while still alive.
 func _turns_left(id: int) -> int:
 	if not _open.has(id) or not is_instance_id_valid(id):
 		return 0
