@@ -74,8 +74,8 @@ func _may_write() -> bool:
 	return arena == null or arena.is_multiplayer_authority()
 
 
-## How many more of this body's turns the opening on `id` lasts, 0 when it has
-## none, it lapsed, or the attacker is dead or gone. A retired floor's bodies are
+## How many more of this body's turns the opening on `id` lasts; live only
+## above 0. It is 0 when there is none or the attacker is dead or gone. A retired floor's bodies are
 ## queued for deletion while still alive.
 func _turns_left(id: int) -> int:
 	if not _open.has(id) or not is_instance_id_valid(id):
@@ -83,4 +83,4 @@ func _turns_left(id: int) -> int:
 	var attacker := instance_from_id(id) as Actor
 	if attacker.is_queued_for_deletion() or not attacker.is_targetable():
 		return 0
-	return maxi(0, int(_open[id]) - _body().turns_taken)
+	return int(_open[id]) - _body().turns_taken

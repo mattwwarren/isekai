@@ -385,7 +385,7 @@ func test_sanitise_ignores_a_non_dictionary_and_always_returns_six_typed_keys() 
 	var cases: Array = [
 		{},
 		{"streak_verb": 4, "streak": "x", "turns_taken": 1.5, "chains": "no", "regens": {}},
-		{"openings": "no"},
+		{"openings": null},
 		{"streak_verb": "strike", "streak": 2, "turns_taken": 7},
 	]
 	for view: Dictionary in cases:
@@ -397,6 +397,7 @@ func test_sanitise_ignores_a_non_dictionary_and_always_returns_six_typed_keys() 
 		assert_int(typeof(out["chains"])).is_equal(TYPE_ARRAY)
 		assert_int(typeof(out["regens"])).is_equal(TYPE_ARRAY)
 		assert_int(typeof(out["openings"])).is_equal(TYPE_ARRAY)
+		assert_array(out["openings"]).is_empty()
 		assert_dict(StatusFeed.sanitise(out)).is_equal(out)
 
 
