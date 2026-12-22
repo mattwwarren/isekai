@@ -1,0 +1,54 @@
+{
+  "_note": "Recorded 2026-12-21 from Godot 4.7.2.stable.official.ed1daf0bf by a throwaway script that held its own copy of the rates and curve and called neither Clash nor GapCurve. Each row's draws are successive randf() samples from one RandomNumberGenerator seeded with seed, walked dodge, block, counter, none. Never hand-edit a draw: a retune re-records every row.",
+  "tolerance": 1e-9,
+  "vectors": [
+    {
+      "seed": 1215,
+      "archetype": "husk",
+      "target": {"dex": 50, "con": 50, "str": 50},
+      "striker": {"dex": 50, "str": 50},
+      "chances": {"dodge": 0.03, "block": 0.05, "counter": 0.07, "none": 0.85},
+      "draws": ["none","none","none","none","none","none","counter","none","none","none","none","dodge","none","counter","none","none"]
+    },
+    {
+      "seed": 1215,
+      "archetype": "husk",
+      "target": {"dex": 80, "con": 80, "str": 80},
+      "striker": {"dex": 30, "str": 30},
+      "chances": {"dodge": 0.05284782467867294, "block": 0.08807970779778825, "counter": 0.12331159091690354, "none": 0.7357608766066353},
+      "draws": ["none","counter","none","counter","counter","none","block","none","none","none","none","dodge","none","block","none","counter"]
+    },
+    {
+      "seed": 1216,
+      "archetype": "the-warden",
+      "target": {"dex": 50, "con": 50, "str": 50},
+      "striker": {"dex": 50, "str": 50},
+      "chances": {"dodge": 0.08, "block": 0.22, "counter": 0.15, "none": 0.55},
+      "draws": ["none","block","none","block","block","none","block","counter","none","counter","none","counter","none","none","block","block"]
+    },
+    {
+      "seed": 1217,
+      "archetype": "the-choirmaster",
+      "target": {"dex": 65, "con": 65, "str": 65},
+      "striker": {"dex": 50, "str": 50},
+      "chances": {"dodge": 0.25826252249031817, "block": 0.12913126124515908, "counter": 0.1936968918677386, "none": 0.4189093243967841},
+      "draws": ["none","block","none","none","none","dodge","dodge","none","none","none","counter","dodge","dodge","dodge","dodge","dodge"]
+    },
+    {
+      "seed": 1218,
+      "archetype": "the-kennel-master",
+      "target": {"dex": 100, "con": 100, "str": 100},
+      "striker": {"dex": 0, "str": 0},
+      "chances": {"dodge": 0.4320860676166797, "block": 0.15712220640606533, "counter": 0.2946041370113725, "none": 0.11618758896588233},
+      "draws": ["counter","counter","counter","block","dodge","dodge","none","dodge","block","block","block","dodge","dodge","block","none","block"]
+    },
+    {
+      "seed": 1219,
+      "archetype": "",
+      "target": {"dex": 40, "con": 70, "str": 55},
+      "striker": {"dex": 60, "str": 45},
+      "chances": {"dodge": 0.031002551887238754, "block": 0.07310585786300049, "counter": 0.04501660026875222, "none": 0.8508749899810085},
+      "draws": ["none","none","block","none","none","counter","none","block","none","counter","none","none","none","none","none","none"]
+    }
+  ]
+}
