@@ -315,6 +315,18 @@ static func read_doc(path: String) -> Dictionary:
 	return doc
 
 
+## The hostile bodies standing in `room_id` of `arena`'s built floor. A floor's
+## spawns carry their room in their actor id, so a suite can ask for one room's
+## bodies without re-deriving the embedding to find them by position.
+static func enemies_in_room(arena: Arena, room_id: String) -> Array:
+	var prefix := "enemy:%s:" % room_id
+	var found: Array = []
+	for child in arena.actors.get_children():
+		if child is EnemySquare and String(child.actor_id).begins_with(prefix):
+			found.append(child)
+	return found
+
+
 ## `FloorBuilder.build(doc)`, its root freed when `suite`'s case ends. For the
 ## handful of floors a case builds; a sweep over hundreds builds directly and
 ## frees each root itself, or every tree stays alive until the case is over.

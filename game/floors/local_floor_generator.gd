@@ -41,12 +41,17 @@ const MINIBOSS_FLOOR_OFFSET := 5
 
 ## The toughness curve (D-FODDER). The opening floors are deliberately soft --
 ## flat, telegraph-free, and two rooms longer, so a new descent is a place to
-## learn the verbs rather than a wall. From floor five the curve ramps to the
-## first boss floor's 100/12 and keeps climbing at the same slope past it.
+## learn the verbs rather than a wall. A fodder hostile falls to one plain player
+## strike at equal attributes, and a room holds three (RFC 0020 D-ONEHIT); that
+## head-count also divides a fodder body's XP (`RunState.record_defeat`). From
+## floor five the curve ramps, from a base of its own, to the first boss floor's
+## 100/12 and keeps climbing at the same slope past it.
 const FODDER_FLOOR_MAX := 4
-const FODDER_HP_MAX := 30
+const FODDER_HP_MAX := 10
 const FODDER_STRIKE_POWER := 9
 const FODDER_EXTRA_ROOMS := 2
+const FODDER_HOSTILES_PER_ROOM := 3
+const HP_RAMP_BASE := 30
 const HP_MAX_PER_FLOOR := 70.0 / 6.0
 const STRIKE_POWER_PER_FLOOR := 3.0 / 6.0
 
@@ -161,7 +166,9 @@ static func is_miniboss_floor(floor: int) -> bool:
 
 ## How much damage an ordinary hostile on `floor` takes before it falls (D-FODDER).
 static func hostile_hp_max(floor: int) -> int:
-	return FODDER_HP_MAX + roundi(HP_MAX_PER_FLOOR * maxi(0, floor - FODDER_FLOOR_MAX))
+	if floor <= FODDER_FLOOR_MAX:
+		return FODDER_HP_MAX
+	return HP_RAMP_BASE + roundi(HP_MAX_PER_FLOOR * (floor - FODDER_FLOOR_MAX))
 
 
 ## What one ordinary hostile's strike takes off the player on `floor` (D-FODDER).
@@ -291,8 +298,11 @@ static func build(world: String, floor: int, seed: int, spawn_attributes := fals
 
 	# Fodder floors read flat and untelegraphed: the tells arrive with the curve.
 	var tier := 0 if fodder_floor else mini(floor / 3, TELEGRAPH_TIER_MAX)
-	# Mirrors curves.hostiles_per_room (#1039): the step lands on 6, 11, 16, not 5, 10, 15.
-	var count := mini(1 + maxi(0, floor - 1) / 5, HOSTILES_PER_ROOM_MAX)
+	# Mirrors curves.hostiles_per_room: three on a fodder floor (#1217), then from
+	# one, the step landing on 6, 11, 16, not 5, 10, 15 (#1039).
+	var count := FODDER_HOSTILES_PER_ROOM
+	if not fodder_floor:
+		count = mini(1 + (floor - 1) / 5, HOSTILES_PER_ROOM_MAX)
 	var hp_max := hostile_hp_max(floor)
 	var strike_power := hostile_strike_power(floor)
 	# The events draw from their own stream and need only the rooms and the

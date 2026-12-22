@@ -30,7 +30,8 @@ def test_fodder_floors_ship_flat_toughness_tier_zero_and_two_extra_chambers(
 
     assert hostiles
     for spawn in hostiles:
-        assert (spawn.hp_max, spawn.strike_power, spawn.telegraph_tier) == (30, 9, 0)
+        assert (spawn.hp_max, spawn.strike_power, spawn.telegraph_tier) == (10, 9, 0)
+        assert spawn.count == 3
     assert len(document.rooms) == curves.effective_chamber_count(floor) + 1
     assert len(document.rooms) == curves.chamber_count(floor) + curves.FODDER_EXTRA_CHAMBERS + 1
 

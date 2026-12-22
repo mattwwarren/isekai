@@ -29,8 +29,14 @@ const DIGEST_SEED := 4242
 ## firepit guide that event placed. A structural diff of each floor's document
 ## against the pre-change capture shows only those keys moved; the hostile spawns
 ## are byte-equal.
+##
+## Re-captured under #1217 (three 10 HP hostiles a fodder room): only floor 3
+## moved, and putting its hostiles' `count` back to 1 and `hp_max` to 30
+## reproduces the digest it had. Floor 5 was added then, captured from the
+## generator before the change, to hold the first floor past the fodder band.
 const MAIN_DIGESTS := {
-	3: "ea87c401b5cbb2310ca9f69a9dbcc983b00a3a89c9776bd80eb4b82f8086a387",
+	3: "563bffee1a6b6134534376b789e653458ef13f8d80a6727f289bd3f25f47222e",
+	5: "5765d8c758118d708deea046126346fccd6e5458b5d960035bea5c08c1ae7223",
 	7: "d574136559198587361bb289555ebbda4176ae8d405fcb21219878b0a90777bb",
 	10: "4bd0b562c3d576fd09fdf053a3b3bd2ba62c4c89d710df1486b1d88e879554e2",
 }
@@ -176,7 +182,7 @@ func test_the_base_rows_equal_the_files() -> void:
 
 
 ## R3: off by default, and off is main, byte for byte: digest identity on floors
-## 3, 7 and 10, and no block key on floors 0 to 10.
+## 3, 5, 7 and 10, and no block key on floors 0 to 10.
 func test_the_default_build_digests_to_main() -> void:
 	for floor: int in MAIN_DIGESTS:
 		var omitted := _digest(
@@ -215,11 +221,12 @@ func test_a_gate_on_floor_stripped_of_its_blocks_digests_to_main() -> void:
 		)
 
 
-## #1039: the headcount is `1 + max(0, floor - 1) / 5`, the step on 6, 11, 16, ...
+## #1217: three on every fodder floor. #1039: past them the headcount is
+## `1 + max(0, floor - 1) / 5`, the step on 6, 11, 16, ...
 ## Floors chosen to be neither boss floors (10, 20, 30) nor multiples of five, so
 ## the assertion holds whether or not #1043 has emptied the miniboss room.
 func test_the_hostile_headcount_steps_after_every_fifth_floor() -> void:
-	var expected := {0: 1, 4: 1, 6: 2, 9: 2, 11: 3, 16: 4}
+	var expected := {0: 3, 4: 3, 6: 2, 9: 2, 11: 3, 16: 4}
 	for floor: int in expected:
 		var hostiles := _hostile_spawns(LocalFloorGenerator.build(DIGEST_WORLD, floor, DIGEST_SEED))
 		(

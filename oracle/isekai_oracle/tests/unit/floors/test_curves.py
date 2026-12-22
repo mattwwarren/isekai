@@ -46,22 +46,28 @@ def test_the_boss_always_telegraphs_one_tier_above_the_roster(floor: int) -> Non
 
 @pytest.mark.parametrize(
     ("floor", "expected"),
-    [(0, 1), (4, 1), (5, 1), (6, 2), (10, 2), (11, 3), (15, 3), (16, 4), (30, 6)],
+    [(0, 3), (4, 3), (5, 1), (6, 2), (10, 2), (11, 3), (15, 3), (16, 4), (30, 6)],
 )
-def test_hostiles_per_room_steps_the_floor_after_every_fifth(floor: int, expected: int) -> None:
+def test_hostiles_per_room_is_three_on_fodder_floors_then_steps_after_every_fifth(floor: int, expected: int) -> None:
     assert curves.hostiles_per_room(floor) == expected
 
 
-@pytest.mark.parametrize("floor", [5, 10, 15, 20, 25, 30])
+def test_hostiles_per_room_drops_from_the_fodder_crowd_to_one_at_floor_five() -> None:
+    """#1217: three one-strike bodies a room through floor four, then the stepping curve from one."""
+    assert curves.hostiles_per_room(4) == 3
+    assert curves.hostiles_per_room(5) == 1
+
+
+@pytest.mark.parametrize("floor", [10, 15, 20, 25, 30])
 def test_hostiles_per_room_never_steps_on_a_multiple_of_five(floor: int) -> None:
     """The step lands on 6, 11, 16, ...; a multiple of five keeps the count of the floor before."""
     assert curves.hostiles_per_room(floor) == curves.hostiles_per_room(floor - 1)
 
 
 @pytest.mark.parametrize("floor", [-1, -7])
-def test_hostiles_per_room_is_one_below_zero(floor: int) -> None:
-    """The max(0, ...) guard keeps a negative floor at the floor-zero count, not 0 (Python and GDScript agree)."""
-    assert curves.hostiles_per_room(floor) == 1
+def test_hostiles_per_room_below_zero_is_the_floor_zero_count(floor: int) -> None:
+    """A negative floor reads as a fodder floor, so it keeps the floor-zero count (Python and GDScript agree)."""
+    assert curves.hostiles_per_room(floor) == 3
 
 
 @pytest.mark.parametrize(
@@ -134,12 +140,12 @@ def test_the_boss_curves_never_cap(floor: int) -> None:
 
 @pytest.mark.parametrize(
     ("floor", "hp_max", "strike_power"),
-    [(0, 30, 9), (4, 30, 9), (5, 42, 10), (7, 65, 11), (9, 88, 12), (10, 100, 12), (11, 112, 13)],
+    [(0, 10, 9), (4, 10, 9), (5, 42, 10), (7, 65, 11), (9, 88, 12), (10, 100, 12), (11, 112, 13)],
 )
 def test_the_hostile_toughness_curve_starts_at_fodder_and_meets_the_player_at_ten(
     floor: int, hp_max: int, strike_power: int
 ) -> None:
-    """D-FODDER: flat 30/9 through the opening band, the player's own 100/12 by floor ten."""
+    """D-FODDER: flat 10/9 through the opening band, the player's own 100/12 by floor ten."""
     assert curves.hostile_hp_max(floor) == hp_max
     assert curves.hostile_strike_power(floor) == strike_power
 
@@ -217,7 +223,7 @@ def test_effective_chamber_count_is_the_base_curve_past_the_fodder_band(floor: i
 
 
 def test_effective_chamber_count_recedes_after_the_fodder_band() -> None:
-    """The one deliberately non-monotonic curve, so it is excluded from the sweep below.
+    """One of two deliberately non-monotonic curves (with ``hostiles_per_room``), so the sweep below leaves it out.
 
     The two extra chambers are a teaching space, not a difficulty knob: floor
     five takes them back because by then the player knows the verbs and the
@@ -236,7 +242,8 @@ def test_every_curve_is_monotonic_and_positive(floor: int) -> None:
     assert curves.hostile_hp_max(floor) >= 1
     assert curves.hostile_strike_power(floor) >= 1
     assert curves.telegraph_tier(floor + 1) >= curves.telegraph_tier(floor)
-    assert curves.hostiles_per_room(floor + 1) >= curves.hostiles_per_room(floor)
+    if floor != curves.FODDER_FLOOR_MAX:  # the crowd thins to one there; pinned by its own test above
+        assert curves.hostiles_per_room(floor + 1) >= curves.hostiles_per_room(floor)
     assert curves.extra_edges(floor + 1) >= curves.extra_edges(floor)
     assert curves.rumor_count(floor + 1) >= curves.rumor_count(floor)
     assert curves.persona_will_max(floor + 1) >= curves.persona_will_max(floor)

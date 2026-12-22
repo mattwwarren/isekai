@@ -902,11 +902,15 @@ that settled it.
 
 ### D-FODDER — Ordinary hostiles start weaker than the player
 A floor document's spawn entry carries `hp_max` and `strike_power`. Hostiles on
-floors zero to four ship at 30 HP and strike 9 on telegraph tier zero, and the
-curves reach the player's starting 100 HP and strike 12 near floor ten and
-exceed them after. The player's own starting numbers do not change. Floor
-numbers follow D-CADENCE.
+floors zero to four ship at 10 HP, at or below one plain player strike at equal
+attributes, three to a room, and strike 9 on telegraph tier zero, and the curves
+reach the player's starting 100 HP and strike 12 near floor ten and exceed them
+after. The player's own starting numbers do not change. Floor numbers follow
+D-CADENCE.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+Recorded directly, 2026-12-21: [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions)'s
+D-ONEHIT. It replaces "Hostiles on floors zero to four ship at 30 HP and strike 9
+on telegraph tier zero".
 
 ### D-CADENCE — Bosses every ten floors, minibosses on the fives
 Boss entries and boss rooms exist only on floors divisible by ten, never on

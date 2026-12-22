@@ -34,9 +34,11 @@ func test_the_run_levels_on_the_curve() -> void:
 	assert_int(third.experience).is_equal(0)
 
 
-## The kill payout is unchanged by the pacing change: floor 0 pays the base.
+## The kill payout is unchanged by the pacing change: past the fodder floors a
+## body pays the base plus its floor's steps. `test_fodder_room.gd` holds the
+## fodder split.
 func test_the_kill_payout_is_unchanged() -> void:
 	var run: RunState = auto_free(RunState.new())
-	assert_int(run.record_defeat("enemy:x", 0)).is_equal(
-		RunState.DEFEAT_XP_BASE + 0 * RunState.DEFEAT_XP_FLOOR_STEP
+	assert_int(run.record_defeat("enemy:x", 5)).is_equal(
+		RunState.DEFEAT_XP_BASE + 5 * RunState.DEFEAT_XP_FLOOR_STEP
 	)

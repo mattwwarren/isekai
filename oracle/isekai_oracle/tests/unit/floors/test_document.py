@@ -234,7 +234,7 @@ def test_every_hostile_spawn_carries_the_fodder_curve_toughness_and_telegraph(
         assert spawn.strike_power == curves.hostile_strike_power(floor)
         assert spawn.telegraph_tier == curves.hostile_telegraph_tier(floor)
         if floor <= curves.FODDER_FLOOR_MAX:
-            assert (spawn.hp_max, spawn.strike_power, spawn.telegraph_tier) == (30, 9, 0)
+            assert (spawn.hp_max, spawn.strike_power, spawn.telegraph_tier) == (10, 9, 0)
 
 
 @pytest.mark.parametrize("floor", FLOORS)

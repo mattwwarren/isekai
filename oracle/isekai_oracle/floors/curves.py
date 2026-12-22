@@ -5,11 +5,12 @@ complexity per a documented curve". These integer functions *are* that curve:
 they are the one place a change to how the descent escalates can be made, and
 ``tests/unit/floors/test_curves.py`` pins every one of them by table.
 
-Every curve here is monotonic in ``floor`` except ``effective_chamber_count``,
-which gives the fodder band two extra chambers and takes them back at floor
-five; that dip is pinned by its own test rather than swept with the rest. Every
-cap is deliberate -- an uncapped telegraph tier eventually produces an enemy no
-player can read.
+Every curve here is monotonic in ``floor`` except two, which both step down at
+floor five: ``effective_chamber_count`` gives the fodder band two extra chambers
+and takes them back, and ``hostiles_per_room`` crowds a fodder room with three
+one-strike hostiles and then restarts from one. Each dip is pinned by its own
+test rather than swept with the rest. Every cap is deliberate -- an uncapped
+telegraph tier eventually produces an enemy no player can read.
 
 The persona allotment is the one seeded exception. Personas are rare, so the
 floors of each ten-floor decade share a keyed draw of 0 to ``PERSONAS_PER_DECADE_MAX``
@@ -86,15 +87,19 @@ LOST_FLOORS_PER_FACT = 5
 
 # The toughness curve (D-FODDER). The opening floors are deliberately soft --
 # flat, telegraph-free, and two chambers longer -- so a new descent is a place
-# to learn the verbs rather than a wall. From floor five the curve ramps to the
-# player's own starting 100/12 at the first boss floor and keeps the same slope
-# past it. These mirror `game/floors/local_floor_generator.gd`: D-SPLIT lets
-# the two runtimes be independent, not divergent, so retuning either means
-# retuning both.
+# to learn the verbs rather than a wall. A fodder hostile falls to one plain
+# player strike at equal attributes, and a room holds three (RFC 0020 D-ONEHIT).
+# From floor five the curve ramps, from a base of its own, to the player's own
+# starting 100/12 at the first boss floor and keeps the same slope past it. The
+# game also divides a fodder body's XP by the head-count. These mirror
+# `game/floors/local_floor_generator.gd`: D-SPLIT lets the two runtimes be
+# independent, not divergent, so retuning either means retuning both.
 FODDER_FLOOR_MAX = 4
-FODDER_HP_MAX = 30
+FODDER_HP_MAX = 10
 FODDER_STRIKE_POWER = 9
 FODDER_EXTRA_CHAMBERS = 2
+FODDER_HOSTILES_PER_ROOM = 3
+HOSTILE_HP_RAMP_BASE = 30
 HOSTILE_HP_MAX_PER_FLOOR = 70 / 6
 HOSTILE_STRIKE_POWER_PER_FLOOR = 3 / 6
 
@@ -197,7 +202,9 @@ def boss_floor_below(floor: int) -> int | None:
 
 def hostile_hp_max(floor: int) -> int:
     """How much damage an ordinary hostile on ``floor`` takes before it falls (D-FODDER)."""
-    return FODDER_HP_MAX + round_half_away_from_zero(HOSTILE_HP_MAX_PER_FLOOR * _ramp(floor))
+    if is_fodder_floor(floor):
+        return FODDER_HP_MAX
+    return HOSTILE_HP_RAMP_BASE + round_half_away_from_zero(HOSTILE_HP_MAX_PER_FLOOR * _ramp(floor))
 
 
 def hostile_strike_power(floor: int) -> int:
@@ -252,10 +259,13 @@ def boss_telegraph_tier(floor: int) -> int:
 
 
 def hostiles_per_room(floor: int) -> int:
-    """The headcount steps on the floor after each fifth (6, 11, 16, ...).
+    """Three on a fodder floor, then one from floor five, stepping on the floor after each fifth (6, 11, 16, ...).
 
-    A multiple of five keeps the count of the floor before it, so it never doubles on a boss or miniboss floor.
+    Past the fodder band a multiple of five keeps the count of the floor before it, so it never doubles on a boss
+    or miniboss floor. Floor five is the exception: it drops from the fodder crowd back to one.
     """
+    if is_fodder_floor(floor):
+        return FODDER_HOSTILES_PER_ROOM
     return 1 + max(0, floor - 1) // 5
 
 

@@ -31,7 +31,7 @@ func test_a_hostile_spawn_becomes_an_enemy_square_at_the_documents_telegraph_tie
 	var doc := _fixture("01_basic.json")
 	_arena.build_floor(doc)
 	var spawn: Dictionary = doc["spawns"][0]
-	var hostiles := _enemies_in_room(doc, spawn["room"])
+	var hostiles := FloorFixtures.enemies_in_room(_arena, spawn["room"])
 	assert_int(hostiles.size()).is_equal(1)
 	assert_int(hostiles[0].tier).is_equal(int(spawn["telegraph_tier"]))
 	assert_float(hostiles[0].disposition).is_equal_approx(-1.0, 0.001)
@@ -47,7 +47,7 @@ func test_a_count_of_two_spawns_two_bodies_on_a_fixed_offset_row() -> void:
 
 	var spawn: Dictionary = doc["spawns"][0]
 	assert_int(int(spawn["count"])).is_equal(2)
-	var hostiles := _enemies_in_room(doc, spawn["room"])
+	var hostiles := FloorFixtures.enemies_in_room(_arena, spawn["room"])
 	assert_int(hostiles.size()).is_equal(2)
 
 	var center: Vector2 = centers[spawn["room"]]
@@ -208,7 +208,7 @@ func test_a_persona_never_spawns_on_a_hostile_sharing_its_room() -> void:
 	_arena.build_floor(doc)
 
 	var centers: Dictionary = _arena.floor_state.room_centers
-	var hostiles := _enemies_in_room(doc, HOSTILE_ROOM_ID)
+	var hostiles := FloorFixtures.enemies_in_room(_arena, HOSTILE_ROOM_ID)
 	assert_int(hostiles.size()).is_equal(1)
 	assert_vector(hostiles[0].global_position).is_equal_approx(
 		centers[HOSTILE_ROOM_ID], Vector2.ONE * 0.001
@@ -223,7 +223,7 @@ func test_personas_in_a_two_hostile_room_stand_clear_and_the_row_keeps_its_offse
 	_arena.build_floor(doc)
 
 	var center: Vector2 = _arena.floor_state.room_centers[TWO_HOSTILE_ROOM_ID]
-	var hostiles := _enemies_in_room(doc, TWO_HOSTILE_ROOM_ID)
+	var hostiles := FloorFixtures.enemies_in_room(_arena, TWO_HOSTILE_ROOM_ID)
 	assert_int(hostiles.size()).is_equal(2)
 	var half_tile := Arena.TILE_PX * 0.5
 	var seen := [hostiles[0].global_position.x, hostiles[1].global_position.x]
@@ -241,7 +241,7 @@ func test_personas_in_a_two_hostile_room_stand_clear_and_the_row_keeps_its_offse
 func test_a_backfill_replacement_does_not_land_on_a_standing_body() -> void:
 	var doc := FloorFixtures.make_two_room_floor_doc(2)
 	_arena.build_floor(doc)
-	var hostiles := _enemies_in_room(doc, HOSTILE_ROOM_ID)
+	var hostiles := FloorFixtures.enemies_in_room(_arena, HOSTILE_ROOM_ID)
 	assert_int(hostiles.size()).is_equal(1)
 
 	var refreshed := doc.duplicate(true)
@@ -275,7 +275,7 @@ func test_a_miniboss_does_not_stand_on_a_row_member() -> void:
 
 	var miniboss := _enemy_with_id(FloorSpawner.miniboss_actor_id(MINIBOSS_EVENT_ID))
 	assert_bool(miniboss != null).override_failure_message("no miniboss was spawned").is_true()
-	assert_int(_enemies_in_room(doc, MINIBOSS_ROOM_ID).size()).is_equal(4)
+	assert_int(FloorFixtures.enemies_in_room(_arena, MINIBOSS_ROOM_ID).size()).is_equal(4)
 	_assert_no_two_bodies_within_a_tile()
 
 
@@ -371,7 +371,7 @@ func test_the_local_generator_emits_the_toughness_and_heal_fields_the_contract_r
 ## failure here rather than a test that agrees with whatever it is handed.
 func test_the_toughness_curve_is_flat_through_the_fodder_floors_then_ramps() -> void:
 	for floor: int in range(0, 5):
-		assert_int(LocalFloorGenerator.hostile_hp_max(floor)).is_equal(30)
+		assert_int(LocalFloorGenerator.hostile_hp_max(floor)).is_equal(10)
 		assert_int(LocalFloorGenerator.hostile_strike_power(floor)).is_equal(9)
 		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
 		for spawn in doc["spawns"]:
@@ -499,7 +499,7 @@ func test_a_dispatched_hostile_carries_the_spawn_entrys_toughness() -> void:
 	doc["spawns"] = [FloorFixtures.make_hostile_spawn("room:1", 0, 1, 55, 7)]
 	_arena.build_floor(doc)
 
-	var hostiles := _enemies_in_room(doc, "room:1")
+	var hostiles := FloorFixtures.enemies_in_room(_arena, "room:1")
 	assert_int(hostiles.size()).is_equal(1)
 	var enemy: EnemySquare = hostiles[0]
 	assert_float(enemy.hp_max).is_equal_approx(55.0, 0.001)
@@ -507,41 +507,22 @@ func test_a_dispatched_hostile_carries_the_spawn_entrys_toughness() -> void:
 	assert_float(enemy.verb_controller.verb_params.strike.power).is_equal_approx(7.0, 0.001)
 
 
-## The ticket's literal acceptance criterion: a fodder body (hp_max=30,
-## strike_power=9) dies in three player strikes, and its own strike needs
-## twelve to kill a fresh player. Driven through real `Actor.take_damage`
-## calls, counted to death, rather than asserting the values landed on the
-## body — every other test in this file would still pass if the damage
-## arithmetic (or a strike verb that never read `verb_params.strike.power`)
-## were broken.
-func test_the_fodder_body_dies_in_three_and_kills_a_fresh_player_in_twelve() -> void:
+## The hostile's half of D-FODDER: a fodder body (hp_max=10, strike_power=9)
+## needs twelve strikes to kill a fresh player. Driven through real
+## `Actor.take_damage` calls, counted to death, rather than asserting the values
+## landed on the body. The player's half, one strike a body, goes through the
+## real verb in `test_fodder_room.gd`.
+func test_a_fodder_body_kills_a_fresh_player_in_twelve() -> void:
 	var doc := _fixture("01_basic.json")
-	doc["spawns"] = [FloorFixtures.make_hostile_spawn("room:1", 0, 1, 30, 9)]
+	doc["spawns"] = [FloorFixtures.make_hostile_spawn("room:1", 0, 1, 10, 9)]
 	_arena.build_floor(doc)
-	var hostiles := _enemies_in_room(doc, "room:1")
+	var hostiles := FloorFixtures.enemies_in_room(_arena, "room:1")
 	assert_int(hostiles.size()).is_equal(1)
 	var enemy: EnemySquare = hostiles[0]
 
 	var player: PlayerActor = auto_free(TestSupport.make_player())
 	_arena.actors.add_child(player, true)
-
-	var player_power: float = player.verb_controller.verb_params.strike.power
 	var enemy_power: float = enemy.verb_controller.verb_params.strike.power
-
-	var strikes_to_kill_enemy := 0
-	while enemy.hp > 0.0:
-		enemy.take_damage(player_power, player.actor_id)
-		strikes_to_kill_enemy += 1
-	(
-		assert_int(strikes_to_kill_enemy)
-		. override_failure_message(
-			(
-				"expected 3 player strikes at power %s to kill a %s-hp fodder body, took %d"
-				% [player_power, enemy.hp_max, strikes_to_kill_enemy]
-			)
-		)
-		. is_equal(3)
-	)
 
 	player.hp = player.hp_max
 	var strikes_to_kill_player := 0
@@ -700,7 +681,7 @@ func test_local_floors_never_stand_a_body_on_a_trigger() -> void:
 func test_a_warp_onto_an_occupied_checkpoint_lands_a_tile_clear_of_the_body() -> void:
 	_arena.build_floor(_fixture("01_basic.json"))
 	var checkpoint := FloorFixtures.find_checkpoint(_arena)
-	var hostiles := _enemies_in_room({}, HOSTILE_ROOM_ID)
+	var hostiles := FloorFixtures.enemies_in_room(_arena, HOSTILE_ROOM_ID)
 	assert_object(checkpoint).is_not_null()
 	assert_int(hostiles.size()).is_equal(1)
 	if checkpoint == null or hostiles.is_empty():
@@ -738,7 +719,7 @@ func test_a_warp_onto_a_clear_checkpoint_lands_on_it() -> void:
 func test_an_ascent_onto_an_occupied_landing_lands_a_tile_clear_of_the_body() -> void:
 	_arena.build_floor(_fixture("01_basic.json"))
 	var stairs := FloorFixtures.find_stairs(_arena)
-	var hostiles := _enemies_in_room({}, HOSTILE_ROOM_ID)
+	var hostiles := FloorFixtures.enemies_in_room(_arena, HOSTILE_ROOM_ID)
 	assert_object(stairs).is_not_null()
 	assert_int(hostiles.size()).is_equal(1)
 	if stairs == null or hostiles.is_empty():
@@ -827,17 +808,6 @@ func _fixture(file_name: String) -> Dictionary:
 	var doc := TestSupport.make_floor_doc(path)
 	assert_bool(doc.is_empty()).override_failure_message("cannot read %s" % path).is_false()
 	return doc
-
-
-## A floor's spawns carry their room in their actor id, so a suite can ask for
-## one room's bodies without re-deriving the embedding to find them by position.
-func _enemies_in_room(_doc: Dictionary, room_id: String) -> Array:
-	var prefix := "enemy:%s:" % room_id
-	var found: Array = []
-	for child in _arena.actors.get_children():
-		if child is EnemySquare and String(child.actor_id).begins_with(prefix):
-			found.append(child)
-	return found
 
 
 func _enemy_with_id(actor_id: String) -> EnemySquare:

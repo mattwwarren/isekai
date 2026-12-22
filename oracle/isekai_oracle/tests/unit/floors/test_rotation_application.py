@@ -78,7 +78,7 @@ class TestApplyRosterShift:
         assert roster.apply_roster_shift(hostiles, 0.0) == hostiles
 
     def test_the_lower_edge_drops_a_spawn_whose_count_reaches_zero(self) -> None:
-        hostiles = _hostiles()
+        hostiles = _hostiles(5)
         assert all(spawn.count == 1 for spawn in hostiles)
 
         shifted = roster.apply_roster_shift(hostiles, -0.25)
