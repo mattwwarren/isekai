@@ -447,10 +447,18 @@ func test_a_paired_step_followed_at_once_by_a_verb_is_kept() -> void:
 	var server_remote: PlayerActor = fight["server_remote"]
 	_net.open_the_remotes_turn(self, fight)
 	var taken := server_remote.turns_taken
+	var to := NetLoopback.REMOTE_AT + NetLoopback.STEP
 
-	client_remote.position = NetLoopback.REMOTE_AT + NetLoopback.STEP
+	# No audit tick until the step has arrived; the RPC handlers run regardless.
+	_net.hold_audit(true)
+	client_remote.position = to
 	_net.request_move(server_remote)
 	client_remote.verb_controller.request_verb.rpc_id(1, VerbParams.STRIKE, {})
+	await _net.pump_until(
+		func() -> bool:
+			return server_remote.global_position.distance_to(to) < TestSupport.POSITION_EPSILON
+	)
+	_net.hold_audit(false)
 	await _net.pump_until(func() -> bool: return turns.turn_index == 3)
 	await _net.advance_frames(self, 5)
 
