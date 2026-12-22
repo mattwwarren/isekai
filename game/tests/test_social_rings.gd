@@ -15,7 +15,8 @@ extends GdUnitTestSuite
 # holds by construction rather than by a conditional somebody has to remember.
 
 const _SOCIAL_VERBS := ["persuade", "intimidate", "deceive", "soothe"]
-const _SLACK_MS := 80
+## Float slack on a ring progress read back out of its radius.
+const _PROGRESS_EPSILON := 0.0001
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -47,7 +48,7 @@ func test_every_social_ring_is_the_will_hue_and_carries_its_verbs_mark() -> void
 		_reset_target()
 		_player.verb_controller.resolve(verb, {"target": _enemy})
 
-		await _settle()
+		_observe()
 
 		var ring := _telegraph().active_social_ring()
 		(
@@ -79,7 +80,7 @@ func test_every_social_ring_is_the_will_hue_and_carries_its_verbs_mark() -> void
 ## ring can hold it, and is hidden once the ring is too small.
 func test_the_collapsing_rings_mark_hides_once_the_ring_is_too_small() -> void:
 	_player.verb_controller.resolve("persuade", {"target": _enemy})
-	await _settle()
+	_observe()
 	var ring := _telegraph().active_social_ring()
 	assert_object(ring).is_not_null()
 	assert_bool(ring.collapsing).is_true()
@@ -105,10 +106,18 @@ func test_the_dissipating_rings_mark_is_drawn_throughout_in_the_faded_colour() -
 	ring.spawned_at_ms = Time.get_ticks_msec() - 900
 
 	assert_bool(ring.mark_ops().is_empty()).is_false()
+	# Each read takes the clock afresh, so the state's own progress comes back out
+	# of its radius and has to sit between a read on either side of it.
+	var before := ring.progress()
 	var state := ring.ring_state()
+	var after := ring.progress()
 	assert_float(state["radius"]).is_greater_equal(SocialRing.START_RADIUS_PX)
+	var elapsed := inverse_lerp(
+		SocialRing.START_RADIUS_PX, SocialRing.DISSIPATE_RADIUS_PX, float(state["radius"])
+	)
+	assert_float(elapsed).is_between(before - _PROGRESS_EPSILON, after + _PROGRESS_EPSILON)
 	var faded: Color = state["color"]
-	assert_float(faded.a).is_equal_approx(ring.color.a * (1.0 - ring.progress()), 0.001)
+	assert_float(faded.a).is_equal_approx(ring.color.a * (1.0 - elapsed), 0.001)
 	assert_float(faded.a).is_less(1.0)
 	TestSupport.assert_color(self, faded, UITokens.POOL_WILL, "the fade keeps the will hue")
 
@@ -116,7 +125,7 @@ func test_the_dissipating_rings_mark_is_drawn_throughout_in_the_faded_colour() -
 func test_a_successful_social_verb_collapses_the_ring_onto_the_target() -> void:
 	_player.verb_controller.resolve("persuade", {"target": _enemy})
 
-	await _settle()
+	_observe()
 
 	var ring := _telegraph().active_social_ring()
 	assert_object(ring).is_not_null()
@@ -126,7 +135,15 @@ func test_a_successful_social_verb_collapses_the_ring_onto_the_target() -> void:
 		. is_true()
 	)
 
-	await _wait_ms(_duration_ms("persuade") + _SLACK_MS)
+	assert_int(ring.until_ms - ring.spawned_at_ms).is_equal(_duration_ms("persuade"))
+	assert_object(_telegraph().active_social_ring()).is_same(ring)
+
+	# The deadline back-dated rather than waited out; the component then drops
+	# its reference to the freed ring.
+	ring.until_ms = Time.get_ticks_msec() - 1
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_observe()
 
 	(
 		assert_object(_telegraph().active_social_ring())
@@ -144,7 +161,7 @@ func test_a_gated_social_failure_draws_no_ring() -> void:
 	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": _enemy})
 	assert_str(event["outcome"]).is_equal("fail")
 
-	await _settle()
+	_observe()
 
 	(
 		assert_object(_telegraph().active_social_ring())
@@ -181,7 +198,7 @@ func test_a_mana_gated_social_press_reports_mana_and_keeps_the_fail_outcome() ->
 		. is_equal("fail")
 	)
 
-	await _settle()
+	_observe()
 
 	assert_object(_telegraph().active_social_ring()).is_null()
 	assert_int(_enemy.last_social_at_ms).is_equal(0)
@@ -221,9 +238,10 @@ func test_social_ring_channel_is_independent_of_the_strike_and_will_hit_channels
 	# moved cannot flash. Neutral is the disposition where this case has a will
 	# hit to be independent *of*.
 	_enemy.disposition = 0.0
+	var before_ms := Time.get_ticks_msec()
 	_player.verb_controller.resolve("persuade", {"target": _enemy})
 
-	await _settle()
+	_observe()
 
 	(
 		assert_object(_telegraph().active_social_ring())
@@ -231,14 +249,14 @@ func test_social_ring_channel_is_independent_of_the_strike_and_will_hit_channels
 		. is_not_null()
 	)
 	(
-		assert_bool(_enemy.hit_feedback_component.is_will_bar_flashing())
+		assert_int(_enemy.hit_feedback_component._will_flash_until_ms)
 		. override_failure_message("a landed persuade still flashes the will bar it emptied")
-		. is_true()
+		. is_greater_equal(before_ms + _enemy.feedback_params.will.flash_ms)
 	)
 	(
-		assert_bool(_enemy.hit_feedback_component.is_body_flashing())
+		assert_int(_enemy.hit_feedback_component._flash_until_ms)
 		. override_failure_message("a social verb must never whiten the body (R4)")
-		. is_false()
+		. is_equal(0)
 	)
 	(
 		assert_object(_telegraph().active_strike_arc())
@@ -256,7 +274,7 @@ func test_each_rings_duration_matches_feedback_params() -> void:
 		_reset_target()
 		_player.verb_controller.resolve(verb, {"target": _enemy})
 
-		await _settle()
+		_observe()
 
 		var ring := _telegraph().active_social_ring()
 		assert_object(ring).is_not_null()
@@ -291,6 +309,9 @@ func _reset_target() -> void:
 	_enemy.will_break_state = ""
 	_enemy.will_break_until_ms = 0
 	_enemy.last_social_at_ms = 0
+	# Two resolves can share a millisecond with no frame between them, and a
+	# stamp equal to the last one seen spawns no ring.
+	_telegraph()._prev_social_at_ms = 0
 
 
 ## Since B4 an empty pool buys a roll rather than a refusal, so "starved" has to
@@ -301,16 +322,12 @@ func _starve_caster() -> void:
 	TestSupport.force_red_failure(_player)
 
 
-## Three frames, the same wait `test_hit_feedback.gd` uses: the feedback
-## component diffs `will` in its own `_process`, which runs after the actor's.
-func _settle() -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await get_tree().process_frame
-
-
-func _wait_ms(milliseconds: int) -> void:
-	await get_tree().create_timer(milliseconds / 1000.0).timeout
+## The telegraph and the feedback component diff the body's breadcrumbs in their
+## own `_process`. Run both now, with no frame between: the ring and the flash
+## are wall-clock spans, and a slow frame would outlast them.
+func _observe() -> void:
+	_telegraph()._process(0.0)
+	_enemy.hit_feedback_component._process(0.0)
 
 
 ## A ring for a verb with no mark of its own draws the ring alone, never a fallback mark.

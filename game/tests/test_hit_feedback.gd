@@ -48,6 +48,7 @@ func after_test() -> void:
 func test_a_landed_strike_flashes_knocks_back_and_spawns_one_number() -> void:
 	var params := _feedback_params()
 	var before_hp := _player.hp
+	var before_ms := Time.get_ticks_msec()
 	_enemy.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
 	var dealt := before_hp - _player.hp
 	(
@@ -55,13 +56,13 @@ func test_a_landed_strike_flashes_knocks_back_and_spawns_one_number() -> void:
 		. override_failure_message("the strike has to land for there to be feedback to assert on")
 		. is_greater(0.0)
 	)
-	await _settle()
+	_observe(_player)
+	var after_ms := Time.get_ticks_msec()
 
-	var remaining := _player.hit_feedback_component._flash_until_ms - Time.get_ticks_msec()
 	(
-		assert_int(remaining)
+		assert_int(_player.hit_feedback_component._flash_until_ms)
 		. override_failure_message("a struck body flashes for the strike profile's flash_ms")
-		. is_between(params.strike.flash_ms - 60, params.strike.flash_ms)
+		. is_between(before_ms + params.strike.flash_ms, after_ms + params.strike.flash_ms)
 	)
 	TestSupport.assert_color(
 		self, _body_of(_player).color, params.strike.flash_color, "a struck body flashes white"
@@ -114,6 +115,7 @@ func test_a_landed_strike_flashes_knocks_back_and_spawns_one_number() -> void:
 func test_a_landed_will_hit_shivers_in_place_and_spawns_a_blue_number() -> void:
 	var params := _feedback_params()
 	var before_will := _enemy.will
+	var before_ms := Time.get_ticks_msec()
 	_player.verb_controller.resolve("intimidate", {"target": _enemy})
 	var dealt := before_will - _enemy.will
 	(
@@ -126,18 +128,18 @@ func test_a_landed_will_hit_shivers_in_place_and_spawns_a_blue_number() -> void:
 		. override_failure_message("this case is about an ordinary will hit, not a break")
 		. is_false()
 	)
-	await _settle()
+	_observe(_enemy)
+	var after_ms := Time.get_ticks_msec()
 
 	(
 		assert_int(_enemy.hit_feedback_component._flash_until_ms)
 		. override_failure_message("a social verb must never whiten the body (R4)")
 		. is_equal(0)
 	)
-	var remaining := _enemy.hit_feedback_component._will_flash_until_ms - Time.get_ticks_msec()
 	(
-		assert_int(remaining)
+		assert_int(_enemy.hit_feedback_component._will_flash_until_ms)
 		. override_failure_message("a will hit flashes the bar for the will profile's flash_ms")
-		. is_between(params.will.flash_ms - 60, params.will.flash_ms)
+		. is_between(before_ms + params.will.flash_ms, after_ms + params.will.flash_ms)
 	)
 	TestSupport.assert_color(
 		self,
@@ -177,7 +179,7 @@ func test_a_landed_will_hit_shivers_in_place_and_spawns_a_blue_number() -> void:
 func test_hit_stop_disables_viewport_updates_on_an_ordinary_landed_strike() -> void:
 	var params := _feedback_params()
 	_enemy.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
-	await _settle()
+	_observe(_player)
 
 	(
 		assert_int(_viewport_update_mode())
@@ -189,6 +191,8 @@ func test_hit_stop_disables_viewport_updates_on_an_ordinary_landed_strike() -> v
 	# Back-dating the deadline beats waiting on a real clock, the same idiom the
 	# parry suite uses: what is under test is "now >= deadline", not 60ms.
 	HitStop.until_ms = Time.get_ticks_msec() - 1
+	# Two: the first may resume ahead of the autoload's own `_process`.
+	await get_tree().process_frame
 	await get_tree().process_frame
 	(
 		assert_int(_viewport_update_mode())
@@ -202,7 +206,7 @@ func test_hit_stop_is_longer_on_a_parry_success() -> void:
 	var params := _feedback_params()
 	_player.verb_controller.resolve("block", {})
 	_enemy.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
-	await _settle()
+	_observe(_player)
 
 	(
 		assert_int(HitStop.last_duration_ms)
@@ -225,7 +229,7 @@ func test_hit_stop_never_arms_when_game_bootstrap_reports_headless_server() -> v
 	# case, and `reset()` sets `headless_override` back to `AUTO`.
 	HitStop.headless_override = HitStop.HeadlessOverride.FORCE_SERVER
 	_enemy.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
-	await _settle()
+	_observe(_player)
 
 	(
 		assert_int(HitStop.arm_count)
@@ -272,7 +276,7 @@ func test_damage_number_pool_caps_at_eight_live_and_recycles_the_oldest() -> voi
 ## top, and it has to beat the struck body itself, not merely the ground.
 func test_a_spawned_number_draws_above_the_body_it_reports_on() -> void:
 	_enemy.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
-	await _settle()
+	_observe(_player)
 
 	assert_int(DamageNumbers.live_count()).is_equal(1)
 	var label := DamageNumbers.live_labels()[0]
@@ -397,7 +401,8 @@ func test_two_hits_in_one_frame_each_flash_and_number_but_hit_stop_arms_once() -
 
 	_player.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _enemy})
 	west.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _player})
-	await _settle()
+	_observe(_player)
+	_observe(_enemy)
 
 	(
 		assert_int(_player.hit_feedback_component._flash_until_ms)
@@ -471,9 +476,7 @@ func test_a_non_authority_peer_lurches_away_from_the_attacker_not_the_origin() -
 		. is_equal_approx(expected_from, Vector2(_POSITION_EPSILON, _POSITION_EPSILON))
 	)
 
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await get_tree().process_frame
+	_observe(client_actor)
 
 	var component := client_actor.hit_feedback_component
 	(
@@ -532,7 +535,9 @@ func test_a_landed_strike_shakes_the_local_players_camera_by_the_hp_shake_px() -
 	var client_actor := await _spawn_local_player()
 	var params := client_actor.feedback_params
 	var component := client_actor.hit_feedback_component
+	var before_ms := Time.get_ticks_msec()
 	await _strike_the_local_player(client_actor)
+	var after_ms := Time.get_ticks_msec()
 
 	(
 		assert_bool(component.is_camera_shaking())
@@ -547,11 +552,10 @@ func test_a_landed_strike_shakes_the_local_players_camera_by_the_hp_shake_px() -
 	# The shake waits the hit-stop freeze out before it starts, the same way the
 	# knockback lurch does, so its window covers both.
 	var window := params.strike.hit_stop_ms + params.camera_shake_ms
-	var remaining := component._camera_shake_until_ms - Time.get_ticks_msec()
 	(
-		assert_int(remaining)
+		assert_int(component._camera_shake_until_ms)
 		. override_failure_message("the shake runs for the freeze plus the params' camera_shake_ms")
-		. is_between(window - 60, window)
+		. is_between(before_ms + window, after_ms + window)
 	)
 
 
@@ -570,7 +574,7 @@ func test_a_landed_will_hit_shakes_the_local_players_camera_by_the_will_shake_px
 		. is_less(server_actor.will_max)
 	)
 	await _net.pump_until(func() -> bool: return is_equal_approx(client_actor.will, expected_will))
-	await _settle()
+	_observe(client_actor)
 
 	(
 		assert_bool(component.is_camera_shaking())
@@ -640,7 +644,7 @@ func test_the_camera_shake_waits_out_the_hit_stop_freeze() -> void:
 ## be a no-op there rather than a crash on a node that is not present.
 func test_camera_shake_never_arms_without_a_local_camera() -> void:
 	_player.verb_controller.resolve("strike", {"shape": _STRIKE_SHAPE, "target": _enemy})
-	await _settle()
+	_observe(_enemy)
 
 	var component := _enemy.hit_feedback_component
 	(
@@ -649,9 +653,9 @@ func test_camera_shake_never_arms_without_a_local_camera() -> void:
 		. is_null()
 	)
 	(
-		assert_bool(component.is_body_flashing())
+		assert_int(component._flash_until_ms)
 		. override_failure_message("the strike has to land for the no-shake claim to mean anything")
-		. is_true()
+		. is_greater(0)
 	)
 	(
 		assert_bool(component.is_camera_shaking())
@@ -686,7 +690,7 @@ func _strike_the_local_player(client_actor: Actor) -> void:
 		. is_less(100.0)
 	)
 	await _net.pump_until(func() -> bool: return is_equal_approx(client_actor.hp, expected_hp))
-	await _settle()
+	_observe(client_actor)
 
 
 func _spawn_server_attacker(server_actor: Actor) -> EnemySquare:
@@ -711,15 +715,13 @@ func _spawn_quiet_enemy(actor_id: String, offset: Vector2) -> EnemySquare:
 	return enemy
 
 
-## The component diffs hp/will in its own `_process`, which runs after the parent
-## Actor's — so a hit landed between frames is detected on the next tick and
-## drawn on the one after it. A third frame is slack, not signal: it keeps the
-## 60ms flash-margin assertions off the edge of exactly two frames. It does not
+## The component diffs hp/will in its own `_process` and the actor draws the
+## flash in its own. Run both now, with no frame between: the flash, shake and
+## freeze spans are wall-clock, and a slow frame would outlast them. It does not
 ## advance a tween to its end; `_run_tween_out` does that.
-func _settle() -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await get_tree().process_frame
+func _observe(actor: Actor) -> void:
+	actor.hit_feedback_component._process(0.0)
+	actor._process(0.0)
 
 
 ## Steps `tween` to its end on its own clock, paused, so how long a frame took is

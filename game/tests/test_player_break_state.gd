@@ -413,17 +413,28 @@ func test_a_remote_players_zero_direction_break_reaches_the_server_via_rpc() -> 
 	turns.enabled = true
 	net.client_arena.turn_controller.enabled = true
 	server_host.global_position = Vector2.ZERO
+	# One shared physics space: the client's body must not be pushed off the
+	# server's copy of itself, or the authority refuses its pass as a held step.
+	client_remote.collision_mask = 0
 	# The remote body's position is its own client's to predict (D-AUTH).
 	client_remote.position = _REMOTE_AT
 	await net.pump_until(
 		func() -> bool:
 			return server_remote.global_position.distance_to(_REMOTE_AT) < _POSITION_EPSILON
 	)
+	# The audit takes the jump as a warp before any hostile is near it.
+	await TestSupport.advance_one_physics_frame(net.server_arena)
+	(
+		assert_vector(net.anchor_of(server_remote))
+		. override_failure_message("the audit never took the jump as a warp before the spawns")
+		. is_equal_approx(_REMOTE_AT, Vector2.ONE * _POSITION_EPSILON)
+	)
 	for at: Vector2 in [Vector2.ZERO, _REMOTE_AT]:
 		var enemy := net.server_arena.floor_spawner.spawn_enemy(
 			at + _ENEMY_OFFSET, 0, "enemy:at-%d" % int(at.x)
 		)
-		enemy.set_physics_process(false)
+		# Disabled whole, so no child pushes it off the client's copy and out of reach.
+		enemy.process_mode = Node.PROCESS_MODE_DISABLED
 	await net.pump_until(
 		func() -> bool:
 			return net.client_arena.actor_for_id("enemy:at-%d" % int(_REMOTE_AT.x)) != null
