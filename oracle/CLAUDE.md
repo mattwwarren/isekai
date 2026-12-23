@@ -60,7 +60,10 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   production caller sets, so `check_balance` never charges mana and a
   `mana_pct` gate or a `resource.mana.max` effect is inert in a skill-less
   fight. A red rolls against the pool the verb was short in, body first, and
-  reads that pool's deficit; one exhaustion answers both. The pre-split
+  reads that pool's deficit; one exhaustion answers both. Every round ends with
+  a slow body refill (`fight._refill_body`, D-BODYFILL): 6 per second
+  (`stats.BODY_REGEN_PER_SECOND`) over `stats.ROUND_MS` (700, one turn), 4.2 a
+  round, mirroring the game's in-fight rate; mana never refills. The pre-split
   verdict of every recorded fixture is frozen in
   `tests/fixtures/balance/pre_pools_verdicts.json`, and the rows that moved are
   `NAMED_MOVES` in `tests/unit/balance/test_recorded_verdicts.py`. A landed strike's HP

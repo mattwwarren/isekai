@@ -1041,6 +1041,20 @@ target, and `costs.stamina` becomes `costs.mana`. D-SOCIAL's social verbs cost
 mana.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
+### D-BODYFILL — The body pool refills slowly in a fight
+In a fight, every actor's body pool refills toward full as the fight's turns
+pass, players and hostiles alike, through the red. Fight time is counted from
+the fighting players' own action intervals, so time another player spends
+walking outside the fight does not count. The rate is lower than the
+out-of-combat recharge; 6 per second is the starting value, tuning and not
+contract. No body is refilled for time it spent dead or out of the queue. Mana
+is unchanged (D-MANA). The balance model mirrors the rule (D-SPLIT). This
+supersedes, for the body pool only, RFC 0015's D-POOLS sentence "Neither pool
+regenerates in combat".
+Recorded directly, 2026-12-22. Evidence: #1258, a live playtest of build
+37d0c87 where player and boss both ran out of body on floor ten and nothing in
+the fight could refill it.
+
 ### D-MEDITATE — Meditation clears to the depth calm allows
 Neutral ground is the hub and any floor whose clear flag is set. Meditation,
 out of combat on neutral ground, still restores mana and HP in full. It no

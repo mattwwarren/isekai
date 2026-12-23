@@ -2258,8 +2258,8 @@ yet.
 
 - D-POOLS (proposal, RFC 0015): every actor has a body pool and a mana pool.
   Each of the Thirteen costs body in combat; mana pays only for infusion, a
-  fired skill's `costs.mana`, restoration and shape. Neither pool regenerates
-  in combat. A red roll is rolled against the pool the verb was short in. This
+  fired skill's `costs.mana`, restoration and shape. Mana does not regenerate
+  in combat; body refills slowly (D-BODYFILL). A red roll is rolled against the pool the verb was short in. This
   supersedes D-MANA's single pool.
 - D-GROWPOOL (proposal, RFC 0015): the dexterity bonus that feeds `mana_max`
   moves to `body_max`, and mana spent in combat and survived feeds `mana_max`.
