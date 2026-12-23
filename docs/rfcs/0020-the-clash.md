@@ -1,6 +1,6 @@
 # RFC 0020 — The clash
 
-**Status:** filed — [milestone v0.17.0](https://github.com/mattwwarren/isekai/milestone/18) filed, issues #1210–#1228
+**Status:** shipped — [v0.17.0](https://github.com/mattwwarren/isekai/milestone/18), issues #1210–#1228 (+#936 pulled in); C1 #1228; open remainder: E1 #1224 (operator playtest and tuning verdicts), X1 #1223 (Windows start, Android start and the oracle floor not run), #1272 (the balance sim lets a shocked body react), #1271 (D-CLASHSIM's record-mode clause), #1253 (the mining model does not see the clash fields), epics #1210–#1214 (milestone still open)
 
 ## Summary
 
@@ -149,6 +149,13 @@ both hang off the seam B1 leaves in `game/combat/clash.gd`; neither edits
 These are proposals until an `ARCHITECTURE.md` pull request merges (C1). Each is
 reversible at ticket-hardening if the code contradicts it. Every number named
 below is a starting value and tuning, not contract.
+
+C1 (#1228) carries D-CLASH through D-CLASHSIM into `ARCHITECTURE.md` as shipped;
+D-ONEHIT is carried by the reworded D-FODDER. Not carried: D-CLASHSIM's
+record-mode clause, because the gate defaults to `enforce` (#1271). Also not
+carried, being outside C1's scope: D-BUILDGATE (a dated fallback for one build),
+D-PAGE (one static page's content), D-CLASHFLAGS (what this RFC's own changes
+leave alone) and D-CLASHLATER (a list of deferrals).
 
 - **D-CLASH — A strike on a driven body is met by a drawn reaction.** When a strike passes its gate and reaches a body the authority drives, the authority draws that body's reaction (none, block, dodge or counter) before the strike resolves, from a stream seeded by the run seed and the event sequence (D-WALL: a run stays a pure function of its seed). A player body is never drawn for; it answers by decision, and D-TURN, D-WINDOW and D-INPUT are unchanged for it. Social verbs are not clashed in this RFC.
 - **D-ODDS — A reaction's chance is a base rate times twice the gap curve.** Twice the gap is exactly 1.0 at equal attributes, as D-OPPOSE's factor is, so a base rate is the chance between equals; the product is held to a ceiling below 1.0. The pairs are dodge `dex` against `dex`, block `con` against `str`, counter `str` against `dex`, target first, each read live so a timed attribute modifier moves the odds. Base rates are per archetype. In sprint 1 the pairs and rates are game constants; S2 moves the pairs into a contract table with golden vectors, as the opposition table is (D-OPPOSE), and it is a new table, not rows added to that one.
