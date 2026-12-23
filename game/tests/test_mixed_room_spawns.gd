@@ -31,6 +31,12 @@ func test_seven_bodies_from_six_entries_never_share_a_spot() -> void:
 	_arena.build_floor(doc)
 
 	_assert_stood(doc, pristine, _ids(counts))
+	# The seventh body's candidates are all taken: it gets the nearest clear spot,
+	# a tile above the centre.
+	var center: Vector2 = _arena.floor_state.room_centers[CROWD_ROOM_ID]
+	var seventh: EnemySquare = FloorFixtures.enemies_in_room(_arena, CROWD_ROOM_ID).back()
+	assert_str(seventh.actor_id).is_equal("enemy:room:1:5:0")
+	assert_vector(seventh.global_position).is_equal(center + Vector2(0.0, -Arena.TILE_PX))
 
 
 func test_two_encounters_in_the_stairs_chamber_never_share_a_spot() -> void:
