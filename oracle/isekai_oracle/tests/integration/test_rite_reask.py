@@ -20,11 +20,13 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import jsonschema
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
@@ -58,7 +60,7 @@ from isekai_oracle.tests.helpers.invention import (
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_number, logged_text
 from isekai_oracle.tests.integration.link_service.conftest import _bravest_break
-from isekai_oracle.tests.integration.support.bodies import body_rows
+from isekai_oracle.tests.integration.support.bodies import LOCK_NOT_AVAILABLE, body_rows
 from isekai_oracle.tests.integration.support.captures import pin_world_flavor
 from isekai_oracle.tests.integration.support.credit import committed_claim
 from isekai_oracle.tests.integration.support.floors import (
@@ -470,10 +472,12 @@ class TestReleaseAndBounds:
         assert await ingested_event_service.release_claim(session, _key(actor))
         await session.commit()
 
-        await invention_service.run_job(job_id, StubClient(REFUSED_BALANCE))
+        with capture_logs(SERVICE_LOGGER, logging.INFO) as records:
+            await invention_service.run_job(job_id, StubClient(REFUSED_BALANCE))
 
         assert (await _reload(session, job_id)).status is JobStatus.REJECTED
         assert await _released(session, job_id) == []
+        assert logged_named(records, "invention_bravest_claim_released") == []
 
 
 class _MeddlingClient(StubClient):
@@ -658,13 +662,144 @@ class TestRetiredWhileWaiting:
         client = _serve(monkeypatch, StubClient(REFUSED_BALANCE, ACCEPTED))
         monkeypatch.setattr(invention_service, "_hold_first_refusal", hold_then_retire)
 
-        job_id = await _kill(session, actor)
+        with capture_logs(SERVICE_LOGGER) as records:
+            job_id = await _kill(session, actor)
 
         assert job_id is not None
+        assert logged_named(records, "invention_job_crashed") == []
         assert client.calls == 1
         job = await _reload(session, job_id)
         assert (job.status, job.response_json) == (JobStatus.DECLINED, None)
         await _assert_held(session, session_maker, actor, job_id)
+
+    async def test_a_rite_retired_before_its_first_ask_makes_no_call(
+        self, session: AsyncSession, session_maker: Maker, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stamp = invention_service._stamp_prompt
+
+        async def stamp_then_retire(
+            work_session: AsyncSession,
+            job: invention_service._ClaimedJob,
+            ancestry: invention_service._Ancestry,
+            refusal: str | None,
+        ) -> tuple[str, str]:
+            stamped = await stamp(work_session, job, ancestry, refusal)
+            await _retire(actor)
+            return stamped
+
+        client = _serve(monkeypatch, StubClient(ACCEPTED))
+        monkeypatch.setattr(invention_service, "_stamp_prompt", stamp_then_retire)
+
+        with capture_logs(SERVICE_LOGGER) as records:
+            job_id = await _kill(session, actor)
+
+        assert job_id is not None
+        assert client.calls == 0
+        assert logged_named(records, "invention_job_crashed") == []
+        job = await _reload(session, job_id)
+        assert (job.status, job.response_json) == (JobStatus.DECLINED, None)
+        await _assert_held(session, session_maker, actor, job_id)
+
+    async def test_a_rite_retired_during_its_first_ask_stores_no_refusal(
+        self, session: AsyncSession, session_maker: Maker, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        client = _serve(monkeypatch, _MeddlingClient(REFUSED_BALANCE, lambda: _retire(actor)))
+
+        with capture_logs(SERVICE_LOGGER, logging.INFO) as records:
+            job_id = await _kill(session, actor)
+
+        assert job_id is not None
+        assert client.calls == 1
+        assert (await _reload(session, job_id)).status is JobStatus.DECLINED
+        assert logged_named(records, "invention_rite_reasked") == []
+        await _assert_held(session, session_maker, actor, job_id)
+
+
+@pytest.mark.usefixtures("parked_invention_jobs")
+class TestClaimPredicates:
+    """The compare-and-swaps behind a release, driven directly: each guard alone must refuse a row it does not own."""
+
+    async def _claimed(self, session: AsyncSession, actor: str, status: JobStatus = JobStatus.RUNNING) -> UUID:
+        """A rite's job another part of the test owns under the token ``mine``."""
+        job_id = await _enqueue_kill(session, actor)
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        job.status = status
+        job.response_json = {invention_service.CLAIM_MARKER_KEY: "mine", invention_service.RITE_CLAIM_KEY: _key(actor)}
+        await session.commit()
+        return job_id
+
+    @pytest.mark.parametrize(
+        ("status", "token", "found"),
+        [
+            pytest.param(JobStatus.RUNNING, "mine", True, id="owned"),
+            pytest.param(JobStatus.RUNNING, "theirs", False, id="another-token"),
+            pytest.param(JobStatus.DECLINED, "mine", False, id="not-running"),
+        ],
+    )
+    async def test_only_an_owned_running_row_yields_its_claim(
+        self, session: AsyncSession, actor: str, status: JobStatus, token: str, *, found: bool
+    ) -> None:
+        job_id = await self._claimed(session, actor, status)
+
+        earned = await invention_service._lock_earned_rite(
+            session, invention_service._JudgedJob(job_id=job_id, attempts=1, claim_token=token)
+        )
+
+        assert (earned is not None and earned.claim_key == _key(actor)) is found
+
+    async def test_the_row_is_locked_until_the_caller_commits(
+        self, session: AsyncSession, session_maker: Maker, actor: str
+    ) -> None:
+        job_id = await self._claimed(session, actor)
+        judged = invention_service._JudgedJob(job_id=job_id, attempts=1, claim_token="mine")
+        assert await invention_service._lock_earned_rite(session, judged) is not None
+
+        async with session_maker() as probe:
+            with pytest.raises(DBAPIError) as refused:
+                await probe.execute(
+                    select(col(InventionJob.id)).where(col(InventionJob.id) == job_id).with_for_update(nowait=True)
+                )
+
+        assert getattr(refused.value.orig, "sqlstate", None) == LOCK_NOT_AVAILABLE
+
+    async def test_a_write_that_lost_the_row_releases_nothing_even_with_a_claim_in_hand(
+        self, session: AsyncSession, session_maker: Maker, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        job_id = await self._claimed(session, actor)
+        in_hand = invention_service._EarnedRite(actor=actor, motif_id=DODGE_THEN_STRIKE, claim_key=_key(actor))
+        monkeypatch.setattr(invention_service, "_lock_earned_rite", AsyncMock(return_value=in_hand))
+        judged = invention_service._JudgedJob(job_id=job_id, attempts=1, claim_token="theirs")
+
+        landed = await invention_service._terminate(session, judged, JobStatus.REJECTED, error="refused")
+
+        assert not landed
+        await _assert_held(session, session_maker, actor, job_id)
+
+    async def test_a_write_with_no_token_does_not_match_a_row_nobody_claimed(
+        self, session: AsyncSession, actor: str
+    ) -> None:
+        job_id = await self._claimed(session, actor)
+        job = await _reload(session, job_id)
+        job.response_json = {invention_service.RITE_CLAIM_KEY: _key(actor)}
+        await session.commit()
+
+        landed = await invention_service._terminate(
+            session, invention_service._JudgedJob(job_id=job_id, attempts=1), JobStatus.REJECTED, error="refused"
+        )
+
+        assert not landed
+
+    @pytest.mark.parametrize(("token", "kept"), [("mine", True), ("theirs", False)])
+    async def test_a_late_answer_lands_only_under_its_own_token(
+        self, session: AsyncSession, actor: str, token: str, *, kept: bool
+    ) -> None:
+        job_id = await self._claimed(session, actor, JobStatus.DECLINED)
+        judged = invention_service._JudgedJob(
+            job_id=job_id, attempts=1, claim_token=token, response_json={"raw": ACCEPTED}
+        )
+
+        assert await invention_service._record_declined_straggler(session, judged) is kept
 
 
 class TestUnchanged:
