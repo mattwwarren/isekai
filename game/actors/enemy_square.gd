@@ -336,6 +336,7 @@ func _resolve_attack() -> void:
 	_enter(State.RESOLVE)
 	if attack_target != null:
 		verb_controller.resolve("strike", {"target": attack_target, "shape": shape})
+		BacklashRemap.spend_off_clock_turn(self)
 	next_shape = Attack.SHAPE_SWING if shape == Attack.SHAPE_SWEEP else Attack.SHAPE_SWEEP
 	current_tier = 0
 	_enter(State.COOLDOWN)
@@ -454,6 +455,7 @@ func _maybe_intimidate_on_first_aggro() -> void:
 	var outcome := str(event.get("outcome", ""))
 	if outcome == "success" or outcome == "partial":
 		_has_intimidated = true
+		BacklashRemap.spend_off_clock_turn(self)
 
 
 func _nearest_opponent_at(reach: float) -> Actor:
