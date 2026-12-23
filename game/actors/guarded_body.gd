@@ -4,8 +4,9 @@ extends CharacterBody2D
 ## The half of a body that answers "can this attack land right now": the
 ## two stagger deadlines, the shock deadline, the block flag, and two turn-scoped
 ## flags beside them. `stagger` and the shock are on the run clock and `stumble` on
-## the body's own turns; D-WALL allows both, and `is_staggered` reads the two stagger
-## deadlines. A shock stops a body reacting, never deciding (`Clash`). A dodge and a
+## the body's own turns, moved to the run clock if the body stops taking them; D-WALL
+## allows both, and `is_staggered` reads the two stagger deadlines. A shock stops a
+## body reacting, never deciding (`Clash`). A dodge and a
 ## fresh block press have no window at all (D-WINDOW): each answers every attack that
 ## lands before the body's own next decision, which `VerbController._resolve` closes.
 ##
@@ -93,8 +94,19 @@ func stumble() -> void:
 	stumbled_until_turn = _turns_elapsed() + 2
 
 
-## In clock ticks, despite the `_ms` name. Reads `stagger` alone: a stumble is not
-## measured in ticks, so this stays 0 through one.
+## A stumble still owed by a body the turn clock no longer commits (D-LADDER): the
+## one lost action becomes `interval_ticks` of the run clock. A longer stagger
+## stands. A no-op once nothing is owed, so asking again renews nothing.
+func move_stumble_to_run_clock(interval_ticks: int) -> void:
+	if _turns_elapsed() >= stumbled_until_turn:
+		return
+	stumbled_until_turn = 0
+	stagger_until_tick = maxi(stagger_until_tick, Arena.now_tick_of(self) + interval_ticks)
+
+
+## In clock ticks, despite the `_ms` name. Reads the stagger deadline alone: a stumble
+## counted in turns is not measured in ticks, so this stays 0 through one until
+## `move_stumble_to_run_clock` converts it.
 func stagger_remaining_ms() -> int:
 	return maxi(0, stagger_until_tick - Arena.now_tick_of(self))
 

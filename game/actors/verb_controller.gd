@@ -402,6 +402,13 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 			elif _actor.turns_taken == turns_before:
 				# A beat that already spent this body's turn must not spend it twice.
 				arena.on_turn_consumed(_actor)
+	# D-LADDER: asked after the beat, so a tell already prepared has spent its turn on the clock.
+	if (
+		verb in SOCIAL_VERBS
+		and target is EnemySquare
+		and target.disposition_kind() != Actor.DISPOSITION_HOSTILE
+	):
+		target.move_stumble_to_run_clock(TimelineClock.interval(target))
 	return event
 
 
