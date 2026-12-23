@@ -490,6 +490,20 @@ class TestConditionalArenas:
         assert arenas.arena_for_round(make_round_context(hp_pct=30.0)).enemy_attributes is None
         assert arenas.arena_for_round(make_round_context(hp_pct=90.0)).enemy_attributes is None
 
+    def test_every_round_arena_fights_the_bases_archetype(self) -> None:
+        """RFC 0020 A2: the enemy's archetype rides on ``base`` and the per-round rebuild must not drop it."""
+        gated = make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW)
+        arenas = stats.conditional_arenas([gated], 0)
+        assert arenas is not None
+        assert arenas.base.enemy_archetype == ""
+        arenas.base = dataclasses.replace(arenas.base, enemy_archetype="husk")
+
+        held = arenas.arena_for_round(make_round_context(hp_pct=30.0))
+        not_held = arenas.arena_for_round(make_round_context(hp_pct=90.0))
+
+        assert held.enemy_archetype == not_held.enemy_archetype == "husk"
+        assert held.stats[stats.STRIKE_POWER] == 60.0
+
     def test_conditional_arenas_carry_skill_mana_cost_to_every_round(self) -> None:
         """RFC 0015 A1: the pour rides on ``base`` and the per-round rebuild must not drop it."""
         gated = make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW)

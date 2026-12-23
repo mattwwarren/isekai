@@ -121,7 +121,8 @@ n=1000)``). D-MANA/D-RED/D-EXHAUST (#183) removed that regen and added the
 red and exhaustion, which re-measures ``dodge_strike``'s win rate sharply
 lower without retuning this constant. RFC 0015 A1's body pool of 150 re-measures
 it much higher again, still without retuning this constant (RFC 0015's E1 owns
-that) -- see the current pin in ``tests/unit/balance/test_calibration.py``.
+that), and RFC 0020 A2's clash re-measures it lower -- see the current pin in
+``tests/unit/balance/test_calibration.py``.
 """
 ENEMY_POWER_PER_TIER = 4.0
 ENEMY_POOL = 100.0
@@ -182,6 +183,11 @@ class Arena:
     ``skill_mana_cost`` (RFC 0015 A1) is the mana a fired skill's
     ``costs.mana`` charges per resolved verb (proposal D-POOLS, RFC 0015, not
     yet in ARCHITECTURE.md); 0.0 is every arena any production caller builds.
+
+    ``enemy_archetype`` (RFC 0020 A2, proposal D-ODDS, not yet in
+    ARCHITECTURE.md) names the ``clash.BASE_RATES`` row the enemy reacts at.
+    ``""`` names none, so the enemy reacts at ``clash.DEFAULT_BASE_RATES``; it
+    is every arena any production caller builds.
     """
 
     stats: Mapping[str, float]
@@ -192,6 +198,7 @@ class Arena:
     enemy_resist: Mapping[DamageType, float] = field(default_factory=lambda: NO_RESIST)
     enemy_attributes: Mapping[str, float] | None = None
     skill_mana_cost: float = 0.0
+    enemy_archetype: str = ""
 
 
 def enemy_power(tier: int) -> float:
@@ -285,7 +292,8 @@ class ConditionalArenas:
     does not hold too. Every round's arena fights ``base``'s
     ``enemy_attributes`` too (RFC 0013 A2), carried by ``replace`` like the
     other two: the per-round rebuild through ``arena_for`` would otherwise
-    drop the block. ``skill_mana_cost`` (RFC 0015 A1) is carried the same way.
+    drop the block. ``skill_mana_cost`` (RFC 0015 A1) and ``enemy_archetype``
+    (RFC 0020 A2) are carried the same way.
     """
 
     base: Arena
@@ -307,6 +315,7 @@ class ConditionalArenas:
                 enemy_resist=self.base.enemy_resist,
                 enemy_attributes=self.base.enemy_attributes,
                 skill_mana_cost=self.base.skill_mana_cost,
+                enemy_archetype=self.base.enemy_archetype,
             )
             self._memo[truths] = arena
         return arena

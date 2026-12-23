@@ -5,6 +5,9 @@ table of the test's choosing, so a suite can show the table is read from the
 contract rather than restated. ``clash.clash_table`` is cached;
 ``tests/unit/conftest.py``'s autouse ``fresh_clash_table`` clears it around
 every unit test.
+
+``no_reactions`` zeroes the sim's base rates (A2), for a test about something a
+drawn reaction would only blur.
 """
 
 from __future__ import annotations
@@ -12,6 +15,9 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+import pytest
+
+from isekai_oracle.balance import clash
 from isekai_oracle.contract import validate
 
 
@@ -27,3 +33,10 @@ def doctored_clash_schema(table: Mapping[str, Mapping[str, str]]) -> Callable[[s
         return {**schema, "$defs": defs}
 
     return fake
+
+
+def no_reactions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No simulated enemy ever reacts, whatever its archetype, and the clash draws no sample."""
+    never = dict.fromkeys(clash.REACTIONS, 0.0)
+    monkeypatch.setattr(clash, "BASE_RATES", dict.fromkeys(clash.BASE_RATES, never))
+    monkeypatch.setattr(clash, "DEFAULT_BASE_RATES", never)

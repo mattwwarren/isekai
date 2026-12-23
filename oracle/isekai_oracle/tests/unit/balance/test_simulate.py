@@ -10,6 +10,7 @@ import pytest
 from isekai_oracle.balance import fight, policies, stats
 from isekai_oracle.contract.common import DamageType
 from isekai_oracle.contract.skill import Skill
+from isekai_oracle.tests.helpers.clash import no_reactions
 from isekai_oracle.tests.helpers.effects import (
     CON_ATTRIBUTE,
     RESIST_CHILL_HALF,
@@ -92,7 +93,10 @@ def test_no_enemy_attribute_block_is_byte_identical_to_today() -> None:
 
 
 @pytest.mark.parametrize("attribute", [20.0, 50.0, 90.0])
-def test_equal_str_and_con_is_the_no_block_result(attribute: float) -> None:
+def test_equal_str_and_con_is_the_no_block_result(monkeypatch: pytest.MonkeyPatch, attribute: float) -> None:
+    """Opposition only: ``con`` moves the enemy's block odds too (RFC 0020 A2), so nothing reacts here."""
+    no_reactions(monkeypatch)
+
     equal = fight.simulate_arena(opposed_arena(attribute, attribute), "reckless", seed=7, n=TRIALS)
     unblocked = fight.simulate_arena(opposed_arena(attribute, None), "reckless", seed=7, n=TRIALS)
 
@@ -253,7 +257,7 @@ class TestConditionsInTheSim:
                 "dodge_strike",
                 1,
                 7,
-                fight.SimResult(wins=102, losses=18, yields=0, trials=TRIALS, mean_rounds=18.616666666666667),
+                fight.SimResult(wins=82, losses=38, yields=0, trials=TRIALS, mean_rounds=20.783333333333335),
             ),
             (
                 "talker",
@@ -268,17 +272,29 @@ class TestConditionsInTheSim:
 
         Re-measured for #1171 (D-EXHAUST): a landed enemy attack no longer adds exhaustion.
         Re-measured for #1258 (D-BODYFILL): every round refills the body (was 70/50 and 6 losses, 114 yields).
+        The ``dodge_strike`` row re-measured for RFC 0020 A2 (was 102/18 in 18.62): the enemy may
+        answer a strike. ``talker`` never strikes, so its row did not move.
 
         ``test_calibration.EXPECTED_WIN_RATES`` runs unmodified beside it.
         """
         assert fight.simulate(None, policy, tier=tier, seed=seed, n=TRIALS) == expected
 
+    def test_with_no_reaction_odds_the_baseline_is_the_pre_clash_loop(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """RFC 0020 A2 moved nothing else: with no odds this is the ``dodge_strike`` row pinned before it."""
+        no_reactions(monkeypatch)
+
+        assert fight.simulate(None, "dodge_strike", tier=1, seed=7, n=TRIALS) == fight.SimResult(
+            wins=102, losses=18, yields=0, trials=TRIALS, mean_rounds=18.616666666666667
+        )
+
     def test_a_skill_with_no_when_is_unchanged(self) -> None:
-        """Re-measured for RFC 0015 A1 (was 97/23), #1171 (was 116/4) and #1258 (was 117/3)."""
+        """Re-measured for RFC 0015 A1 (was 97/23), #1171 (was 116/4), #1258 (was 117/3) and
+        RFC 0020 A2 (the same 119/1, but in 11.13 rounds).
+        """
         skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.4)])
 
         assert fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS) == fight.SimResult(
-            wins=119, losses=1, yields=0, trials=TRIALS, mean_rounds=11.133333333333333
+            wins=119, losses=1, yields=0, trials=TRIALS, mean_rounds=12.75
         )
 
     def test_a_skill_with_no_when_takes_the_static_arena(self) -> None:
@@ -362,7 +378,7 @@ class TestBodyMaxInTheSim:
     """RFC 0015 A1: ``resource.body.max`` is a live sim stat, and ``resource.mana.max`` alone is inert (D-POOLS)."""
 
     def test_win_rate_rises_with_the_body_pool(self) -> None:
-        """Measured: 0.017 at 90, 0.35 at 150 (the base), 0.54 at 190 (seed 11, tier 2, n 120)."""
+        """Measured: 0.03 at 90, 0.28 at 150 (the base), 0.42 at 190 (seed 11, tier 2, n 120)."""
         low, base, high = (
             fight.simulate(_body_max(value), "dodge_strike", tier=2, seed=11, n=TRIALS).win_rate
             for value in (90.0, 150.0, 190.0)
@@ -386,7 +402,7 @@ class TestBodyMaxInTheSim:
         )
 
     def test_a_mana_raise_pays_for_a_skill_pour(self) -> None:
-        """Measured: a 30-mana pour wins 0.13 on 100 mana and 0.35 on 140 (seed 11, tier 2, n 120)."""
+        """Measured: a 30-mana pour wins 0.03 on 100 mana and 0.20 on 140 (seed 11, tier 2, n 120)."""
         poured = dataclasses.replace(stats.arena_for(None, 2), skill_mana_cost=30.0)
         raised = dataclasses.replace(
             stats.arena_for([make_simple(target="resource.mana.max", op="add", value=40.0)], 2), skill_mana_cost=30.0

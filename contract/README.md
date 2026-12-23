@@ -2625,9 +2625,9 @@ contract; the base rates, the factor and the ceiling are tuning, and the table
 holds none of them.
 
 Its accessors are `isekai_oracle.contract.clash.clash_table()` and
-`ContractLoader.clash_table()`. The game's `Clash` reads its pairs from it (B5,
-#1227). The oracle's accessor has no production caller yet: the sim's twin is A2
-(#1226).
+`ContractLoader.clash_table()`. The first is read by the sim's twin,
+`isekai_oracle.balance.clash` (A2, #1226), and the second by the game's `Clash`
+(B5, #1227).
 
 **The vectors.** `fixtures/clash_vectors/01_vectors.json` is a flat directory
 with no schema, and its keys are declared here:
@@ -2655,12 +2655,14 @@ two runtimes' generators differ; the game's seeded draws stay in
 
 No matrix judges the directory and `scripts/sync-game-contract.sh` does not copy
 it into `game/contract/`; a reader takes it from the dev tree. Its readers are
-the two pin suites above, through `clash_vectors()` in
-`tests/helpers/contract_fixtures.py` and `ContractFixtures.clash_vectors`: the
-game's holds `Clash.chance`, `Clash.pick` and its three constants to the file,
-the oracle's checks the rows against the table and `balance.gap`, having no
-chance function yet. A retune of the factor or the ceiling edits this file in the
-same change.
+the two pin suites above and
+`oracle/isekai_oracle/tests/unit/balance/test_clash.py`, through
+`clash_vectors()` in `tests/helpers/contract_fixtures.py` and
+`ContractFixtures.clash_vectors`: the game's holds `Clash.chance`, `Clash.pick`
+and its three constants to the file, `test_clash.py` holds the sim's chances,
+pick and constants to it, and the oracle's pin suite checks that the rows tell a
+wrong pair from the right one. A retune of the factor or the ceiling edits this
+file in the same change.
 
 ## Hazards and terrain reads (RFC 0012 B10)
 

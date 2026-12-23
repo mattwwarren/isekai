@@ -89,8 +89,9 @@ byte-immutable. Only 16 and 17, which carry no rider, are still pinned from it
 The one sim-to-fraction pin is ``EXPECTED_HOLD_FRACTIONS``, asserted against
 the live ``check.hold_fraction``. Its values depend on ``stats.ENEMY_BASE_POWER``,
 ``stats.ENEMY_POWER_PER_TIER``, ``fight.DODGE_WINDOW_REFERENCE_MS``,
-``fight.MAX_ROUNDS``, ``check.CHECK_SEED`` and ``fight.DEFAULT_TRIALS`` (and on
-the policies themselves): regenerate ``EXPECTED_HOLD_FRACTIONS`` in the same
+``fight.MAX_ROUNDS``, ``clash.DEFAULT_BASE_RATES``,
+``clash.BLOCK_DAMAGE_MULTIPLIER``, ``clash.OPENING_ROUNDS``, ``check.CHECK_SEED``
+and ``fight.DEFAULT_TRIALS`` (and on the policies themselves): regenerate ``EXPECTED_HOLD_FRACTIONS`` in the same
 change as a sim retune, and nothing else here.
 """
 
@@ -337,15 +338,16 @@ _NEVER = ("0x0.0p+0", "0x0.0p+0", "0x0.0p+0", "0x0.0p+0")
 # Regenerated for RFC 0015 A1 (#975): the body pool of 150 lengthens and reshapes the baseline fights.
 # Regenerated again for #1171 (D-EXHAUST): a landed enemy attack no longer adds exhaustion.
 # Regenerated again for #1258 (D-BODYFILL): every round refills the body, which reshapes the baseline fights.
+# Regenerated again for RFC 0020 A2 (#1226): the enemy may answer a strike, so fights run longer.
 _DODGE_STRIKE_STRIKE_HELD = (
-    "0x1.397829cbc14e6p-2",
-    "0x1.34b3c284358dcp-2",
-    "0x1.28b378df82878p-2",
-    "0x1.18a16c13906f6p-2",
+    "0x1.3be01ff8fb4bfp-2",
+    "0x1.351d593344487p-2",
+    "0x1.2668dafa3afe8p-2",
+    "0x1.17b2ec296f2fdp-2",
 )
 EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {
     "skill/02_with_lineage": {
-        1: ("0x1.72fe1d686f997p-5", "0x1.2ee4fc5b31364p-3", "0x1.44fe52f093dbcp-2", "0x1.b5d86a7231d27p-3"),
+        1: ("0x1.259a165efde14p-4", "0x1.7875f5594d8c5p-3", "0x1.5b78c6e8d188ap-2", "0x1.ca54133c228a4p-3"),
     },
     "invention/4bf6d9c3d903fc28": {2: _NEVER},
     "invention/eed7c30ebd3e3b25": {1: _DODGE_STRIKE_STRIKE_HELD},
@@ -356,11 +358,11 @@ EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {
     "sweep/B-2/rerun-1024": {
         0: _NEVER,
         1: _NEVER,
-        3: ("0x1.df5c436f01c70p-3", "0x1.391d22e35dc66p-2", "0x1.1228cf06c7ec3p-1", "0x1.de188201dbb63p-2"),
+        3: ("0x1.2f1b1f8272f98p-2", "0x1.6a7faf835e5bfp-2", "0x1.1d42ccc844597p-1", "0x1.ebe73fed3f68ep-2"),
     },
     "sweep/B-3/capture": {
         2: _NEVER,
-        3: ("0x1.13c45283be4a4p-12", "0x0.0p+0", "0x0.0p+0", "0x0.0p+0"),
+        3: ("0x1.127f0fd0d2295p-10", "0x1.a480afc1c9760p-15", "0x0.0p+0", "0x0.0p+0"),
     },
     "sweep/C-1/capture": {0: _NEVER, 1: _NEVER},
     "sweep/C-2/capture": {1: _NEVER, 2: _NEVER},

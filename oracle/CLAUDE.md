@@ -73,10 +73,28 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   (`fight.strike_opposition_multiplier`, RFC 0013 A2, proposal D-OPPOSE, not
   yet in ARCHITECTURE.md), before the typed multiplier. It is exactly 1.0 for
   an arena with no `enemy_attributes` (the default, `None`), and no production
-  caller builds one yet, so `check_balance`, the gate and every pinned verdict
-  are unchanged (proposal D-RECORDGATE). Its golden vectors are
+  caller builds one yet, so opposition moves no verdict (proposal
+  D-RECORDGATE). Its golden vectors are
   `contract/fixtures/strike_opposition/`; a factor retune edits them in the
   same change.
+- The clash in the sim (`balance/clash.py`, imported directly, not re-exported) —
+  RFC 0020 A2, proposals D-CLASH, D-ODDS, D-REACT and D-OPENING, not yet in
+  ARCHITECTURE.md. The twin of `game/combat/clash.gd`: a strike that lands may be
+  dodged or countered (no damage) or blocked (0.7 of it). The draw order is the
+  game's: the hit roll, then an opening is spent (no draw), then the enemy must not
+  have reacted since its own last attack (no draw), then one sample walks dodge,
+  block, counter. A dodge that resolved and avoided the blow opens the next two
+  player decisions; one that failed its red roll opens nothing. The enemy names no
+  archetype (`stats.Arena.enemy_archetype` is `""` in every production arena), so it
+  reacts at `DEFAULT_BASE_RATES`, 0.05 each. Its body pool is not modeled, so it can
+  always afford to react, and a counter costs the striker nothing, because one
+  non-boss body's pressure never passes `turned`. A shock's delay, which stops a game
+  body reacting (`Clash._may_react`, #1227), is not modeled either. This moved verdicts: the skill-less
+  `dodge_strike` win rate fell at every tier (`test_calibration.py`) and
+  `NAMED_MOVES` changed. The pairs come from the contract and the odds are held to
+  `contract/fixtures/clash_vectors/`; the base rates, the block column and the
+  opening's length are held to the game's files by `tests/unit/balance/test_clash.py`,
+  so a retune of any edits both sides.
 - The armed stack (RFC 0016 A1, proposal D-STACK and D-ARMCAP, not yet in ARCHITECTURE.md):
   `balance.check.check_stack` fights a candidate with the held skills a body could arm beside it
   (effects concatenated, held first, one `fight.simulate` against a cached shared baseline) and
@@ -161,7 +179,7 @@ change.
 ## Module map
 
 - `api/` — FastAPI routers (admin, documents, floors, health, link, memberships, organizations, ping, users)
-- `balance/` — stat-level Monte Carlo: modeled, stats, policies, fight, check — D-SIM; `gap.py`, the one gap curve — RFC 0012 D-GAP; `check.check_stack`, the armed stack's verdict — RFC 0016 A1, with `invention/stack.py` (which held skills, the width-1 sim gate, the row write); `offer_service._price_stacks`, awaited by `_collect`
+- `balance/` — stat-level Monte Carlo: modeled, stats, policies, fight, check — D-SIM; `gap.py`, the one gap curve — RFC 0012 D-GAP; `clash.py`, the clash's odds and draw, `game/combat/clash.gd`'s twin — RFC 0020 A2; `check.check_stack`, the armed stack's verdict — RFC 0016 A1, with `invention/stack.py` (which held skills, the width-1 sim gate, the row write); `offer_service._price_stacks`, awaited by `_collect`
 - `contract/` — mirrors the root `contract/` JSON Schema (common, effect, event, floor, motif, skill, validate)
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry

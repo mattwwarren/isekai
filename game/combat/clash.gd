@@ -16,8 +16,9 @@ extends RefCounted
 ## between equals.
 ##
 ## The attributes each chance is read off are the contract's
-## (`ContractLoader.clash_table`, S2); the numbers here are tuning. A2 writes the
-## oracle's twin (D-SPLIT).
+## (`ContractLoader.clash_table`, S2); the numbers here are tuning. The oracle's
+## twin is `oracle/isekai_oracle/balance/clash.py` (D-SPLIT), which reads the same
+## table. A retune of the odds edits both sides.
 ##
 ## What a strike met is recorded as it resolves and stamped on its Event (B5,
 ## D-CLASHFIELDS): the caller passes `react` and `answer_counter` one record, which
