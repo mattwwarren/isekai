@@ -1,0 +1,8 @@
+{
+  "_reason": "met_by is known only after the verb resolves, and an effect's when is evaluated before that, so it is legal under a motif's where only (RFC 0020 S2, D-CLASHFIELDS)",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.05,
+  "when": { "field": "met_by", "op": "eq", "value": "counter" },
+  "duration": "instant"
+}

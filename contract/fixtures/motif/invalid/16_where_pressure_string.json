@@ -1,0 +1,11 @@
+{
+  "_reason": "a pressure condition compares against the string \"two\"; pressure is a number field (RFC 0020 S2, D-CLASHFIELDS)",
+  "id": "motif:strike-pressure-string",
+  "kind": "context",
+  "threshold": 3,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "strike",
+    "where": { "field": "pressure", "op": "ge", "value": "two" }
+  }
+}

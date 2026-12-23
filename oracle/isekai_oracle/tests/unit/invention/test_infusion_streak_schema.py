@@ -1,10 +1,12 @@
-"""The derived skill schema and mining excerpt under infusion, fallback and streak (RFC 0015 S3).
+"""The derived skill schema and mining excerpt under infusion, fallback, streak and the clash (RFC 0015 S3, RFC 0020 S2).
 
 Sits beside ``test_schema.py`` and ``test_body_pool_schema.py``: these
 assertions pin what S3 must not move. ``EventCtx`` now references
 ``DamageType`` through ``infused_type``, so the skill schema's narrowed
 ``DamageType`` must survive the context merge (R6), and the two new ``where``
-fields compile without reaching the mining model (R7).
+fields compile without reaching the mining model (R7). RFC 0020 S2 adds
+``met_by``, ``pressure`` and ``opening`` under the same two hold-backs: no
+``MetBy`` definition reaches the skill schema, and the excerpt does not list them.
 """
 
 from __future__ import annotations
@@ -75,8 +77,30 @@ def test_damage_type_stays_narrowed_with_shape_effects_on() -> None:
     assert "DamageType" in skill_output_schema()["$defs"]
 
 
-def test_unexposed_where_fields_are_the_two_new_where_fields() -> None:
-    assert frozenset({"infused_type", "streak"}) == UNEXPOSED_WHERE_FIELDS
+def _assert_the_skill_schema_names_no_clash_field() -> None:
+    schema = skill_output_schema()
+    assert "MetBy" not in schema["$defs"]
+    dumped = json.dumps(schema, sort_keys=True)
+    for name in ("met_by", "pressure", "opening"):
+        assert f'"{name}"' not in dumped
+
+
+def test_the_skill_schema_names_no_clash_field_with_typed_and_shape_effects_off() -> None:
+    _assert_the_skill_schema_names_no_clash_field()
+
+
+@pytest.mark.usefixtures("typed_effects_on")
+def test_the_skill_schema_names_no_clash_field_with_typed_effects_on() -> None:
+    _assert_the_skill_schema_names_no_clash_field()
+
+
+@pytest.mark.usefixtures("shape_effects_on")
+def test_the_skill_schema_names_no_clash_field_with_shape_effects_on() -> None:
+    _assert_the_skill_schema_names_no_clash_field()
+
+
+def test_unexposed_where_fields_are_the_five_held_back_where_fields() -> None:
+    assert frozenset({"infused_type", "streak", "met_by", "pressure", "opening"}) == UNEXPOSED_WHERE_FIELDS
     assert UNEXPOSED_WHERE_FIELDS <= WHERE_CONDITION_FIELDS
 
 
@@ -91,6 +115,9 @@ def test_the_mining_excerpt_is_byte_stable_at_the_thirteen_s1_fields() -> None:
         {"field": "infused_type", "op": "in", "value": ["chill", "shock"]},
         {"field": "streak", "op": "ge", "value": 2},
         {"field": "streak", "op": "in", "value": [0, 1]},
+        {"field": "met_by", "op": "in", "value": ["dodge", "counter"]},
+        {"field": "pressure", "op": "ge", "value": 1.2},
+        {"field": "opening", "op": "eq", "value": True},
     ],
 )
 def test_the_mining_compile_path_accepts_each_new_where_field(where: dict[str, object]) -> None:
