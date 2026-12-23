@@ -846,31 +846,8 @@ func _build_floor_with_player_at(pos: Vector2, spawns: Array) -> PlayerActor:
 ## entry rule applied to the whole floor. Read straight after a build or a
 ## refresh, before any physics frame can have pushed a body.
 func _assert_no_two_bodies_within_a_tile() -> void:
-	var bodies: Array[Actor] = []
-	for child in _arena.actors.get_children():
-		if child is Actor:
-			bodies.append(child as Actor)
-	for left_index in bodies.size():
-		for right_index in range(left_index + 1, bodies.size()):
-			var left := bodies[left_index]
-			var right := bodies[right_index]
-			var apart := left.global_position.distance_to(right.global_position)
-			(
-				assert_float(apart)
-				. override_failure_message(
-					(
-						"%s and %s stand %s px apart at %s and %s"
-						% [
-							left.actor_id,
-							right.actor_id,
-							apart,
-							left.global_position,
-							right.global_position
-						]
-					)
-				)
-				. is_greater_equal(Arena.TILE_PX)
-			)
+	var crowded := FloorFixtures.bodies_within_a_tile(_arena)
+	assert_array(crowded).override_failure_message("\n".join(crowded)).is_empty()
 
 
 func _entry_neutral_spawn() -> Dictionary:
