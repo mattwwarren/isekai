@@ -34,7 +34,8 @@ extends RefCounted
 ## `downings`. Refills, stand-ups and level-ups go through none of those doors. A cost
 ## outside a fight is in no count. `dodges`, `blocks` and `openings_spent` are the
 ## player's own decisions, off its Events; a parry is a reaction and is not one.
-## Costs are summed unrounded and rounded in the report.
+## Costs are summed unrounded and rounded in the report. A chosen block is a stance
+## drained by the second, not a charge, so on the turn clock it can spend no body at all.
 ##
 ## `plain_strikes` lists the damage of each landed strike nothing but attributes and power
 ## shaped, in order and before the target's HP clamps it: no block, damage type, fired
