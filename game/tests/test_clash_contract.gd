@@ -28,6 +28,14 @@ func test_the_table_is_the_schemas() -> void:
 		assert_array(ContractFloorChecks.ATTRIBUTE_KEYS).contains([table[reaction]["striker"]])
 
 
+## A loader that never entered the tree has not run `_ready`, so the accessor has
+## to load the schema itself: another autoload may ask before this one is ready.
+func test_a_loader_outside_the_tree_loads_the_table_on_first_read() -> void:
+	var loader: Node = auto_free(ContractLoader.get_script().new())
+	assert_dict(loader.clash_table()).is_equal(ContractLoader.clash_table())
+	assert_dict(loader.clash_table()).is_not_empty()
+
+
 func test_the_games_pairs_are_the_tables() -> void:
 	var table := ContractLoader.clash_table()
 	assert_array(Clash.PAIRS.keys()).contains_exactly_in_any_order(table.keys())
