@@ -100,10 +100,19 @@ def test_equal_str_and_con_is_the_no_block_result(attribute: float) -> None:
 
 
 def test_a_strong_body_wins_more_and_faster_than_a_weak_one_against_the_same_enemy() -> None:
-    """The same draws, the same body but its ``str`` against the enemy's ``con``: the gap moves the win rate."""
-    unblocked = fight.simulate_arena(opposed_arena(50.0, None), "reckless", seed=OPPOSITION_SEED, n=OPPOSITION_TRIALS)
-    strong = fight.simulate_arena(opposed_arena(50.0, 0.0), "reckless", seed=OPPOSITION_SEED, n=OPPOSITION_TRIALS)
-    weak = fight.simulate_arena(opposed_arena(50.0, 100.0), "reckless", seed=OPPOSITION_SEED, n=OPPOSITION_TRIALS)
+    """The same draws, the same body but its ``str`` against the enemy's ``con``: the gap moves the win rate.
+
+    At tier 2 since #1258 (D-BODYFILL): with the body refilling, tier 0 saturates at 1.0.
+    """
+    unblocked = fight.simulate_arena(
+        opposed_arena(50.0, None, tier=2), "reckless", seed=OPPOSITION_SEED, n=OPPOSITION_TRIALS
+    )
+    strong = fight.simulate_arena(
+        opposed_arena(50.0, 0.0, tier=2), "reckless", seed=OPPOSITION_SEED, n=OPPOSITION_TRIALS
+    )
+    weak = fight.simulate_arena(
+        opposed_arena(50.0, 100.0, tier=2), "reckless", seed=OPPOSITION_SEED, n=OPPOSITION_TRIALS
+    )
 
     assert weak.win_rate < unblocked.win_rate < strong.win_rate
     assert weak.mean_rounds > unblocked.mean_rounds > strong.mean_rounds
@@ -244,13 +253,13 @@ class TestConditionsInTheSim:
                 "dodge_strike",
                 1,
                 7,
-                fight.SimResult(wins=70, losses=50, yields=0, trials=TRIALS, mean_rounds=21.65),
+                fight.SimResult(wins=102, losses=18, yields=0, trials=TRIALS, mean_rounds=18.616666666666667),
             ),
             (
                 "talker",
                 2,
                 3,
-                fight.SimResult(wins=0, losses=6, yields=114, trials=TRIALS, mean_rounds=14.016666666666667),
+                fight.SimResult(wins=0, losses=0, yields=120, trials=TRIALS, mean_rounds=13.1),
             ),
         ],
     )
@@ -258,17 +267,18 @@ class TestConditionsInTheSim:
         """Pinned on the pre-A5 loop and re-measured for RFC 0015 A1 (the body pool of 150).
 
         Re-measured for #1171 (D-EXHAUST): a landed enemy attack no longer adds exhaustion.
+        Re-measured for #1258 (D-BODYFILL): every round refills the body (was 70/50 and 6 losses, 114 yields).
 
         ``test_calibration.EXPECTED_WIN_RATES`` runs unmodified beside it.
         """
         assert fight.simulate(None, policy, tier=tier, seed=seed, n=TRIALS) == expected
 
     def test_a_skill_with_no_when_is_unchanged(self) -> None:
-        """Re-measured for RFC 0015 A1 (was 97/23 on the one-pool loop) and for #1171 (was 116/4)."""
+        """Re-measured for RFC 0015 A1 (was 97/23), #1171 (was 116/4) and #1258 (was 117/3)."""
         skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.4)])
 
         assert fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS) == fight.SimResult(
-            wins=117, losses=3, yields=0, trials=TRIALS, mean_rounds=12.166666666666666
+            wins=119, losses=1, yields=0, trials=TRIALS, mean_rounds=11.133333333333333
         )
 
     def test_a_skill_with_no_when_takes_the_static_arena(self) -> None:
@@ -295,12 +305,15 @@ class TestConditionsInTheSim:
         )
 
     def test_a_modeled_when_sits_between_the_baseline_and_the_permanent_twin(self) -> None:
-        """On ``hp_pct`` since RFC 0015 A1: a skill-less fight no longer drains mana, so ``mana_pct`` never gates."""
-        baseline = fight.simulate(None, "dodge_strike", tier=2, seed=11, n=TRIALS)
+        """On ``hp_pct`` since RFC 0015 A1: a skill-less fight no longer drains mana, so ``mana_pct`` never gates.
+
+        At tier 3 since #1258 (D-BODYFILL): with the body refilling, tier 2 saturates.
+        """
+        baseline = fight.simulate(None, "dodge_strike", tier=3, seed=11, n=TRIALS)
         gated = fight.simulate(
-            make_skill([make_simple(**SIXTY, when=HALF_HP)]), "dodge_strike", tier=2, seed=11, n=TRIALS
+            make_skill([make_simple(**SIXTY, when=HALF_HP)]), "dodge_strike", tier=3, seed=11, n=TRIALS
         )
-        permanent = fight.simulate(make_skill([make_simple(**SIXTY)]), "dodge_strike", tier=2, seed=11, n=TRIALS)
+        permanent = fight.simulate(make_skill([make_simple(**SIXTY)]), "dodge_strike", tier=3, seed=11, n=TRIALS)
 
         assert gated != baseline
         assert gated != permanent

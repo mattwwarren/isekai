@@ -464,7 +464,9 @@ func _consume_turn(player: PlayerActor) -> PlayerActor:
 	phase = Phase.ENEMY
 	phase_changed.emit(phase, turn_index)
 	# The decision resolves first; the hostiles it answers land after it (D-CLOCK).
+	var elapsed := _fight_elapsed_ticks(player)  # before the commit counts this turn
 	_commit_action(player)
+	_refill_in_fight(elapsed)
 	_resolve_pending_attacks(player)
 	_rotate_queue_after_turn(player)
 	if _turn_queue.is_empty():
@@ -472,6 +474,32 @@ func _consume_turn(player: PlayerActor) -> PlayerActor:
 		return null
 	turn_index += 1
 	return _turn_queue[0]
+
+
+## The fight time one decision covers (D-BODYFILL): the slowest queued player's
+## interval, shared over the queue, so one rotation adds up to one interval. Never
+## read from `current_tick`, which a player walking outside the fight also moves.
+## A body that has never acted has no interval behind it, so its decision covers none.
+func _fight_elapsed_ticks(player: PlayerActor) -> int:
+	if player.turns_taken == 0:
+		return 0
+	var longest := 0
+	for entry: Variant in _turn_queue:
+		if is_instance_valid(entry):
+			longest = maxi(longest, TimelineClock.interval(entry as PlayerActor))
+	return floori(float(longest) / _turn_queue.size())
+
+
+## Refills the body pool of everyone in the fight, players and hostiles alike. A
+## player in reach but not queued is not in the fight yet.
+func _refill_in_fight(elapsed_ticks: int) -> void:
+	for child in _arena.actors.get_children():
+		var body := child as Actor
+		if not is_combat_for(body):
+			continue
+		if body is PlayerActor and not _turn_queue.has(body as PlayerActor):
+			continue
+		body.body_component.recharge_in_combat(elapsed_ticks)
 
 
 ## D-PACE is presentation state, but it is still authority-owned: every local

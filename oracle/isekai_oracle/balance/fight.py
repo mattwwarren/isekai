@@ -7,8 +7,10 @@ proposal D-POOLS, not yet in ARCHITECTURE.md): every verb's cost charges the
 body, and mana is charged only by a fired skill's pour
 (``stats.Arena.skill_mana_cost``, 0.0 in every production arena). A red is
 rolled against the pool the verb was short in, body first, and reads that
-pool's deficit; one exhaustion answers both. Neither pool regenerates
-(proposal D-POOLS).
+pool's deficit; one exhaustion answers both. The body refills by
+``stats.BODY_REGEN_PER_SECOND`` at the end of every round, a wait or a backlash
+round included, through the red and up to its maximum (D-BODYFILL); mana does
+not regenerate (D-MANA).
 Nothing here models position -- reach, facing and spacing are Godot's problem
 (D-SPLIT), and folding them in would make this a second, worse copy of the
 game.
@@ -339,7 +341,7 @@ def resolve_round(
 ) -> RoundState:
     if state.backlash_rounds > 0:
         after = replace(state, backlash_rounds=state.backlash_rounds - 1)
-        return _apply_attack(after, arena, roll, verb=None, telegraphed=telegraphed)
+        return _refill_body(_apply_attack(after, arena, roll, verb=None, telegraphed=telegraphed), arena)
 
     woozy = False
     if verb is None:
@@ -353,7 +355,7 @@ def resolve_round(
         else:
             after, woozy = _attempt_red(state, arena, roll, verb=verb, pool=short)
     attack_arena = _woozy_arena(arena) if woozy else arena
-    return _apply_attack(after, attack_arena, roll, verb=verb, telegraphed=telegraphed)
+    return _refill_body(_apply_attack(after, attack_arena, roll, verb=verb, telegraphed=telegraphed), arena)
 
 
 def round_context(state: RoundState, arena: stats.Arena) -> modeled.RoundContext:
@@ -544,6 +546,12 @@ def _spend(state: RoundState, arena: stats.Arena, verb: Verb) -> RoundState:
         body=state.body - arena.stats.get(stats.verb_cost_key(verb), 0.0),
         mana=state.mana - arena.skill_mana_cost,
     )
+
+
+def _refill_body(state: RoundState, arena: stats.Arena) -> RoundState:
+    """One round's slow refill of the body, capped at its maximum (D-BODYFILL)."""
+    refill = stats.BODY_REGEN_PER_SECOND * stats.ROUND_MS / 1000
+    return replace(state, body=min(arena.stats[stats.BODY_MAX], state.body + refill))
 
 
 def _short_pool(state: RoundState, cost: float, pour: float) -> RedPool | None:

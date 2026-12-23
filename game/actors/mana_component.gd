@@ -77,7 +77,7 @@ func recharge_out_of_combat(elapsed_ticks: int) -> void:
 	if elapsed_ticks <= 0:
 		return
 	_sync_arithmetic()
-	_arithmetic.recharge_out_of_combat(elapsed_ticks)
+	_arithmetic.recharge(elapsed_ticks)
 	current = _arithmetic.current
 
 

@@ -231,8 +231,8 @@ RESOURCE_STATS_BY_RESOURCE: dict[str, tuple[str, ...]] = {
     "will": ("max", "regen"),
 }
 """Which stats each resource actually has. Mana does not regen (D-MANA) -- it is
-restored by meditating, not by waiting. Body, like mana, has no regen either
-(RFC 0015 S1, proposal D-POOLS), so the resource segment of the target
+restored by meditating, not by waiting. Body has no regen target: its refill in a
+fight is a flat rate no skill modifies (D-BODYFILL), so the resource segment of the target
 path enum is no longer a clean cross product of resources and stats. Both this
 module's ``TARGET_PATHS`` and ``skills.clamps.CLAMPS`` read the same mapping, so
 the clamp table cannot drift out of step with the enum it must cover."""

@@ -336,15 +336,16 @@ GOLDEN_HISTORY_BY_TIER: dict[int, dict[str, History]] = {
 _NEVER = ("0x0.0p+0", "0x0.0p+0", "0x0.0p+0", "0x0.0p+0")
 # Regenerated for RFC 0015 A1 (#975): the body pool of 150 lengthens and reshapes the baseline fights.
 # Regenerated again for #1171 (D-EXHAUST): a landed enemy attack no longer adds exhaustion.
+# Regenerated again for #1258 (D-BODYFILL): every round refills the body, which reshapes the baseline fights.
 _DODGE_STRIKE_STRIKE_HELD = (
-    "0x1.3d29d487fdf06p-2",
-    "0x1.33bed570e4833p-2",
-    "0x1.25c000edf985ap-2",
-    "0x1.1628f34ba0356p-2",
+    "0x1.397829cbc14e6p-2",
+    "0x1.34b3c284358dcp-2",
+    "0x1.28b378df82878p-2",
+    "0x1.18a16c13906f6p-2",
 )
 EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {
     "skill/02_with_lineage": {
-        1: ("0x1.2efba40888720p-3", "0x1.b6f06d16c0328p-3", "0x1.655e65962c118p-2", "0x1.df4d351ad6091p-3"),
+        1: ("0x1.72fe1d686f997p-5", "0x1.2ee4fc5b31364p-3", "0x1.44fe52f093dbcp-2", "0x1.b5d86a7231d27p-3"),
     },
     "invention/4bf6d9c3d903fc28": {2: _NEVER},
     "invention/eed7c30ebd3e3b25": {1: _DODGE_STRIKE_STRIKE_HELD},
@@ -355,17 +356,17 @@ EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {
     "sweep/B-2/rerun-1024": {
         0: _NEVER,
         1: _NEVER,
-        3: ("0x1.828a522d28ad1p-2", "0x1.81d4820ba0676p-2", "0x1.1db40901613e6p-1", "0x1.ea07760dfe73ep-2"),
+        3: ("0x1.df5c436f01c70p-3", "0x1.391d22e35dc66p-2", "0x1.1228cf06c7ec3p-1", "0x1.de188201dbb63p-2"),
     },
     "sweep/B-3/capture": {
         2: _NEVER,
-        3: ("0x1.a17f87f606343p-6", "0x1.63356b88ac0dep-10", "0x0.0p+0", "0x0.0p+0"),
+        3: ("0x1.13c45283be4a4p-12", "0x0.0p+0", "0x0.0p+0", "0x0.0p+0"),
     },
     "sweep/C-1/capture": {0: _NEVER, 1: _NEVER},
     "sweep/C-2/capture": {1: _NEVER, 2: _NEVER},
     "sweep/C-3/capture": {
         1: _NEVER,
-        2: ("0x1.2ee32a5fc7d5ep-2", "0x1.2d075af456d41p-2", "0x1.261ac1ad43d58p-2", "0x1.f17bd005da4dcp-3"),
+        2: ("0x1.ec1fa97e47603p-3", "0x1.ec1fa97e47603p-3", "0x1.ec1fa97e47603p-3", "0x1.b979366184230p-3"),
     },
 }
 

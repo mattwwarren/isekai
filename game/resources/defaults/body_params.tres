@@ -5,3 +5,4 @@
 [resource]
 script = ExtResource("1_body_params")
 out_of_combat_regen_per_second = 18.0
+in_combat_regen_per_second = 6.0
