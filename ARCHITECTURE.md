@@ -850,7 +850,10 @@ ordinary bodies count their points (D-PRESSURE) instead of their number: between
 equals 3 points in reach stumble the striker, 4 chip it and 6 draw a backlash,
 so one rare can reach stumble alone and one heavy cannot. A drawn counter uses
 the ladder in place of the fixed parry stagger; a player's chosen parry keeps
-that stagger on the attacker.
+that stagger on the attacker. A big blow is the one exception: the chosen
+parry and its opening stand, but the one-action stumble the striker takes after
+the blow resolves replaces the parry stagger, so the two never stack. An
+ordinary parry is unchanged.
 See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
 Carried as shipped, 2026-12-23 (#1228): PR #1245 and PR #1254;
 [the E1 bot report](docs/playtests/2026-12-22-1224-clash-pace.md), which saw
@@ -859,6 +862,10 @@ Recorded directly, 2026-12-23: the count by points is
 [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
 D-POINTPRESS (not carried here; #1292), and had not shipped when recorded (B1,
 #1285). The thresholds do not move. Evidence: plan review for #1285 (#1299).
+Recorded directly, 2026-12-23: the big-blow exception is
+[RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
+D-BIGBLOW (not carried here; #1292), and had not shipped when recorded (B2,
+#1287). Evidence: #1306.
 
 ### D-OPENING — A chosen answer that works leaves an opening
 A player whose chosen dodge avoided a blow, or whose chosen block parried one,
