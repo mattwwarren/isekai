@@ -22,12 +22,12 @@ import pytest
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from isekai_oracle.contract.common import ATTRIBUTES, ActorKind, DamageType
+from isekai_oracle.contract.common import ATTRIBUTES, ActorKind, DamageType, RoomKind
 from isekai_oracle.contract.floor import Ambient, Floor
 from isekai_oracle.contract.rotation import Answer, StoredRotation
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.run_record import Fact, PersonaKilled
-from isekai_oracle.floors import curves, personas, roster, turn
+from isekai_oracle.floors import curves, encounters, personas, roster, rotation_moves, turn
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
 from isekai_oracle.floors.rotation_moves import NO_MOVES, FloorMoves, StoredMoves, floor_moves
@@ -884,3 +884,73 @@ class TestKinSpendFromTheDecadeBudget:
         assert _kin(document) == [MARA]
         [applied] = logged_named(records, "rotation_moves_applied")
         assert logged_number(applied, "kin_dropped") == 1
+
+
+@pytest.mark.usefixtures("floor_points_on")
+class TestFloorPoints:
+    """RFC 0021 A1: under the point pool a ``roster_mix`` waits for A2 (#1286), and says so."""
+
+    async def test_a_roster_mix_leaves_the_encounters_alone_and_is_logged_as_deferred(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "points-shift")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+            await _generate(session, world)
+
+        assert document.point_total == encounters.floor_pool(FLOOR)
+        hostiles = [spawn for spawn in document.spawns if spawn.actor_kind is ActorKind.HOSTILE]
+        chambers = [room.id for room in document.rooms if room.kind is RoomKind.CHAMBER]
+        unshifted = encounters.generate_encounters(FLOOR, document.seed, chambers)
+        assert [spawn.model_copy(update={"name": None}) for spawn in hostiles] == unshifted
+        [deferred] = logged_named(records, "roster_shift_deferred")
+        assert deferred.levelno == logging.WARNING
+        assert logged_extra_fields(deferred) == {"world", "floor", "rotation", "shift"}
+        assert logged_text(deferred, "world") == world
+        assert [logged_number(deferred, field) for field in ("floor", "rotation")] == [FLOOR, 1]
+        assert logged_number(deferred, "shift") == pytest.approx(0.2)
+        [applied] = logged_named(records, "rotation_moves_applied")
+        assert logged_extra_fields(applied) == APPLIED_FIELDS
+
+    async def test_a_move_without_a_shift_defers_nothing(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "points-standing")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, STANDING))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert document.personas[-1].lineage == MARA
+        assert logged_named(records, "roster_shift_deferred") == []
+
+    async def test_the_rebuild_after_an_application_error_still_spends_the_pool(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        world = await _turned(session, "points-application-error")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER))
+        monkeypatch.setattr(rotation_moves, "floor_moves", _raise)
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert document.point_total == encounters.floor_pool(FLOOR)
+        _assert_unapplied(records, "application_error", 1)
+        assert logged_named(records, "roster_shift_deferred") == []
+
+
+async def test_with_the_pool_off_a_roster_mix_applies_and_defers_nothing(
+    session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+) -> None:
+    world = await _turned(session, "points-off-shift")
+    await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER))
+
+    with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+        await _generate(session, world)
+
+    assert logged_events(records) == {"rotation_moves_applied"}

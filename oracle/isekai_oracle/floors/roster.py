@@ -8,6 +8,10 @@ a checkpoint (D-DEATH). A boss floor places no pack at all, and a miniboss
 event's room is vacated (D-CADENCE as amended by #1043), but every chamber's
 draw is still made, so no other chamber's archetype or block moves
 (``vacate_rooms`` is the miniboss room's post-step).
+
+This is the roster with ``ISEKAI_FLOOR_POINTS`` off. On, ``floors.encounters``
+places the hostiles instead, and only ``generate_boss``, ``draw_archetype`` and
+``archetype_weights`` are used from here (RFC 0021 A1).
 """
 
 from __future__ import annotations
@@ -101,7 +105,7 @@ def generate_roster(
     for room in graph.rooms:
         if room.kind is not RoomKind.CHAMBER:
             continue
-        archetype = _draw(rng, weights)
+        archetype = draw_archetype(rng, weights)
         # The draw above is made either way: dropping a pack must not shift the stream.
         if boss_floor:
             continue
@@ -109,11 +113,25 @@ def generate_roster(
             stat_block.hostile_fields(seed, floor, room.id, archetype, answer=answer) if stat_blocks else {}
         )
         spawns.append(_hostile_spawn(floor, room.id, archetype, blocks, stat_blocks=stat_blocks))
-    if not boss_floor:
-        return spawns, None
+    return spawns, generate_boss(floor, seed, graph, stat_blocks=stat_blocks, answer=answer)
+
+
+def generate_boss(
+    floor: int, seed: int, graph: Layout, *, stat_blocks: bool = False, answer: Answer | None = None
+) -> Boss | None:
+    """``floor``'s boss, or ``None`` off the cadence (D-CADENCE); its gates are ``generate_roster``'s.
+
+    Drawn from streams of its own, so it is the same boss whether
+    ``generate_roster`` or ``floors.encounters`` placed the hostiles.
+    """
+    if not curves.is_boss_floor(floor):
+        return None
+    answer = answer if stat_blocks else None
     name, archetype = _boss_identity(seed, floor, graph.boss_room)
-    blocks = stat_block.boss_fields(seed, floor, graph.boss_room, archetype, answer=answer) if stat_blocks else {}
-    boss = Boss(
+    blocks: stat_block.StatBlockFields = (
+        stat_block.boss_fields(seed, floor, graph.boss_room, archetype, answer=answer) if stat_blocks else {}
+    )
+    return Boss(
         name=name,
         room=graph.boss_room,
         archetype=archetype,
@@ -122,11 +140,10 @@ def generate_roster(
         will_max=curves.boss_will_max(floor),
         **blocks,
     )
-    return spawns, boss
 
 
-def _draw(rng: random.Random, weights: tuple[int, ...] | None) -> str:
-    """One chamber's archetype: one draw from the shared stream, uniform with no answer, weighted with one."""
+def draw_archetype(rng: random.Random, weights: tuple[int, ...] | None) -> str:
+    """One archetype: exactly one draw from ``rng``, uniform with no answer, weighted with one."""
     if weights is None:
         return rng.choice(HOSTILE_ARCHETYPES)
     return rng.choices(HOSTILE_ARCHETYPES, weights=weights)[0]

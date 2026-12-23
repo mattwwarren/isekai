@@ -6,20 +6,32 @@ without a real database.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 from collections.abc import Callable, Sequence
 from uuid import UUID
 
 import pytest
 from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import POOL_ON_DEFEAT_FIELD, Floor, FloorEvent, Persona
 from isekai_oracle.core.config import Settings, settings
-from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, stat_block, writers
+from isekai_oracle.floors import (
+    curves,
+    document_migration,
+    encounters,
+    events,
+    fill,
+    layout,
+    service,
+    stat_block,
+    writers,
+)
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_remembered_floor_document
 from isekai_oracle.floors.document_migration import MigrationOptions
@@ -32,13 +44,14 @@ from isekai_oracle.floors.service import (
     register_generation_job_scheduler,
     seed_for_world,
 )
+from isekai_oracle.floors.store import read_record
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.generation_job import GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.services import generation_job_service, taunt_service
 from isekai_oracle.tests.helpers import capture_logs, logged_events
 from isekai_oracle.tests.helpers.invention import StubClient, generation_jobs_of_kind
-from isekai_oracle.tests.helpers.logs import logged_named, logged_number, logged_text
+from isekai_oracle.tests.helpers.logs import logged_extra_fields, logged_named, logged_number, logged_text
 from isekai_oracle.tests.helpers.stat_blocks import (
     ATTRIBUTES_KEY,
     RESIST_KEY,
@@ -1345,3 +1358,121 @@ class TestStatBlocks:
         assert isinstance(after, dict)
         assert blockless(after)
         assert blockless(await _stored_document(session, WORLD, 3))
+
+
+class TestFloorPoints:
+    """RFC 0021 A1: ``ISEKAI_FLOOR_POINTS`` governs a fresh build only, and an unplaced point is said out loud."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("floor_points_on")
+    async def test_a_generated_floor_stores_its_total(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-points-stored"
+
+        await generate_floor(session, world, 3, seed_for_world(world))
+
+        stored = await _stored_document(session, world, 3)
+        assert stored["point_total"] == encounters.floor_pool(3)
+        hostiles = [spawn for spawn in stored["spawns"] if spawn["actor_kind"] == ActorKind.HOSTILE]
+        assert hostiles
+        assert all({"encounter", "rank", "spends", "speed"} <= set(spawn) for spawn in hostiles)
+        check = validate.check_document("floor", stored)
+        assert check.schema_valid, check.detail
+        assert check.pydantic_valid, check.detail
+
+    @pytest.mark.asyncio
+    async def test_the_setting_is_read_once_on_a_miss_and_never_on_a_hit(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world = f"{WORLD}-points-one-read"
+        reads: list[bool] = []
+
+        def _spy() -> bool:
+            reads.append(True)
+            return True
+
+        monkeypatch.setattr(encounters, "floor_points_enabled", _spy)
+
+        first = await generate_floor(session, world, 3, seed_for_world(world))
+        assert len(reads) == 1
+        again = await generate_floor(session, world, 3, seed_for_world(world))
+
+        assert len(reads) == 1
+        assert first.point_total is not None
+        assert again == first
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("stored_with", [False, True])
+    async def test_flipping_the_setting_leaves_a_stored_floor_as_it_is(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch, stored_with: bool
+    ) -> None:
+        world = f"{WORLD}-points-flip-{stored_with}"
+        monkeypatch.setattr(settings, "floor_points", stored_with)
+        await generate_floor(session, world, 3, seed_for_world(world))
+        stored = json.dumps(await _stored_document(session, world, 3), sort_keys=True)
+        assert ("point_total" in stored) is stored_with
+        monkeypatch.setattr(settings, "floor_points", not stored_with)
+
+        again = await generate_floor(session, world, 3, seed_for_world(world))
+        read = await read_floor(session, world, 3)
+
+        assert read is not None
+        assert json.dumps(again.model_dump(mode="json"), sort_keys=True) == stored
+        assert json.dumps(read.model_dump(mode="json"), sort_keys=True) == stored
+        assert json.dumps(await _stored_document(session, world, 3), sort_keys=True) == stored
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("floor_points_on")
+    async def test_a_floor_too_deep_for_its_rooms_logs_what_it_could_not_place(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-points-overflow"
+
+        with capture_logs(service.LOGGER) as records:
+            await generate_floor(session, world, 201, seed_for_world(world))
+            await generate_floor(session, world, 201, seed_for_world(world))
+
+        [unplaced] = logged_named(records, "floor_points_unplaced")
+        assert unplaced.levelno == logging.WARNING
+        assert logged_extra_fields(unplaced) == {"world", "floor", "rotation", "pool", "placed", "unplaced"}
+        assert logged_text(unplaced, "world") == world
+        assert [logged_number(unplaced, field) for field in ("floor", "rotation")] == [201, 0]
+        assert [logged_number(unplaced, field) for field in ("pool", "placed", "unplaced")] == [422, 168, 254]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("floor_points_on")
+    async def test_a_build_that_loses_its_insert_logs_nothing(
+        self, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world = f"{WORLD}-points-race"
+        both_missed = asyncio.Barrier(2)
+
+        async def _read_together(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:
+            """Hold each miss until the other has missed too, so both calls build a floor."""
+            record = await read_record(session, world, floor, rotation)
+            if record is None:
+                await both_missed.wait()
+            return record
+
+        monkeypatch.setattr(service, "read_record", _read_together)
+
+        with capture_logs(service.LOGGER) as records:
+            async with session_maker() as first, session_maker() as second:
+                one, other = await asyncio.gather(
+                    generate_floor(first, world, 201, seed_for_world(world)),
+                    generate_floor(second, world, 201, seed_for_world(world)),
+                )
+
+        assert one == other
+        assert len(logged_named(records, "floor_points_unplaced")) == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("floor_points_on")
+    @pytest.mark.parametrize("floor", [3, 10])
+    async def test_a_floor_that_places_its_pool_or_has_none_logs_nothing(
+        self, session: AsyncSession, floor: int
+    ) -> None:
+        world = f"{WORLD}-points-quiet-{floor}"
+
+        with capture_logs(service.LOGGER) as records:
+            await generate_floor(session, world, floor, seed_for_world(world))
+
+        assert logged_named(records, "floor_points_unplaced") == []
+        assert logged_named(records, "roster_shift_deferred") == []

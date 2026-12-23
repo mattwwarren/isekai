@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TypedDict, overload
 
-from isekai_oracle.contract.common import FloorEventKind
-from isekai_oracle.contract.floor import Ambient, Boss, Floor, PoolOnDefeat, Rumor
+from isekai_oracle.contract.common import FloorEventKind, RoomKind
+from isekai_oracle.contract.floor import Ambient, Boss, Floor, PoolOnDefeat, Rumor, Spawn
+from isekai_oracle.contract.rotation import Answer
 from isekai_oracle.domain.run_record import PreviousRun
-from isekai_oracle.floors import curves, events, layout, personas, roster, rumors
+from isekai_oracle.floors import curves, encounters, events, layout, personas, roster, rumors
 from isekai_oracle.floors.persona_source import PersonaSource
 from isekai_oracle.floors.rotation_moves import NO_MOVES, FloorMoves
 
@@ -29,6 +31,19 @@ class _WorldFields(TypedDict, total=False):
 
     ambient: Ambient
     resilience: int
+
+
+class _PointField(TypedDict, total=False):
+    """``point_total``, omitted where no pool was spent: the contract rejects an explicit null."""
+
+    point_total: int
+
+
+class _RosterGates(TypedDict):
+    """What the hostiles and the boss are both generated under."""
+
+    stat_blocks: bool
+    answer: Answer | None
 
 
 def _world_fields(moves: FloorMoves) -> _WorldFields:
@@ -53,6 +68,7 @@ def build_floor_document(
     rotation: int,
     *,
     stat_blocks: bool = False,
+    floor_points: bool = False,
 ) -> Floor: ...
 
 
@@ -65,6 +81,7 @@ def build_floor_document(
     *,
     rotation: int,
     stat_blocks: bool = False,
+    floor_points: bool = False,
 ) -> Floor: ...
 
 
@@ -77,6 +94,7 @@ def build_floor_document(
     persona_source: PersonaSource,
     rotation: int,
     stat_blocks: bool = False,
+    floor_points: bool = False,
 ) -> Floor: ...
 
 
@@ -98,15 +116,46 @@ def build_floor_document(
     ones built before the wheel. Builds with no previous run; the rumors of the
     record are ``build_remembered_floor_document``'s. Builds with the producer
     gate off (RFC 0012 A2): a build with blocks passes a ``MintContext`` with
-    ``stat_blocks`` to ``build_remembered_floor_document``.
+    ``stat_blocks`` to ``build_remembered_floor_document``. ``floor_points``
+    is the other gate (RFC 0021 A1), off by default too.
     """
     stat_blocks = kwargs.pop("stat_blocks", False)
-    if not isinstance(stat_blocks, bool) or kwargs:
+    floor_points = kwargs.pop("floor_points", False)
+    if not isinstance(stat_blocks, bool) or not isinstance(floor_points, bool) or kwargs:
         raise TypeError
 
-    return build_remembered_floor_document(
-        personas.MintContext(floor, seed, rotation, stat_blocks), world, persona_source, None
-    )
+    context = personas.MintContext(floor, seed, rotation, stat_blocks, floor_points=floor_points)
+    return build_remembered_floor_document(context, world, persona_source, None)
+
+
+def _hostiles(
+    context: personas.MintContext, graph: layout.Layout, miniboss_rooms: frozenset[str], moves: FloorMoves
+) -> tuple[list[Spawn], Boss | None]:
+    """The floor's hostiles and boss: encounters from its point pool under ``floor_points``, else a pack a chamber.
+
+    Under the pool a miniboss room is closed before anything is spent, and
+    ``moves.shift`` is not applied: a ranked body's count is never scaled, and
+    scaling the pool instead is A2's (#1286). ``floors.service`` logs it.
+    """
+    floor, seed = context.floor, context.seed
+    gates = _RosterGates(stat_blocks=context.stat_blocks, answer=moves.answer)
+    if context.floor_points:
+        rooms = [room.id for room in graph.rooms if room.kind is RoomKind.CHAMBER and room.id not in miniboss_rooms]
+        return encounters.generate_encounters(floor, seed, rooms, **gates), roster.generate_boss(
+            floor, seed, graph, **gates
+        )
+    hostiles, boss = roster.generate_roster(floor, seed, graph, **gates)
+    hostiles = roster.vacate_rooms(hostiles, miniboss_rooms)
+    if moves.shift:
+        hostiles = roster.apply_roster_shift(hostiles, moves.shift)
+    return hostiles, boss
+
+
+def _point_field(context: personas.MintContext, hostiles: Sequence[Spawn]) -> _PointField:
+    """The total a floor states when it spent a pool; a boss floor has none to spend, so it states none."""
+    if not context.floor_points or curves.is_boss_floor(context.floor):
+        return {}
+    return {"point_total": encounters.point_total(hostiles)}
 
 
 def build_remembered_floor_document(
@@ -148,6 +197,12 @@ def build_remembered_floor_document(
     blocks (``roster.generate_roster``), before any shift scales the counts.
     Off, it is ignored whole and the floor is the one built without it.
 
+    ``context.floor_points`` spends the floor's point pool on ranked encounters
+    in place of the packs (RFC 0021 A1, ``encounters``), names its uniques last,
+    after everyone else on the floor, and states ``point_total``. Rooms, edges,
+    events, personas, rumors and the boss are the ones built with it off. A
+    known limit until A2 (#1286): ``moves.shift`` is then not applied.
+
     The events are generated before the roster: they draw from their own
     stream and need only the layout and the stairs room, and a miniboss
     event's room is vacated (``roster.vacate_rooms``), so it holds no hostile
@@ -171,10 +226,7 @@ def build_remembered_floor_document(
     stairs_room = graph.boss_room
     floor_events = events.generate_events(floor, seed, graph, stairs_room)
     miniboss_rooms = frozenset(event.room for event in floor_events if event.kind is FloorEventKind.MINIBOSS)
-    hostiles, boss = roster.generate_roster(floor, seed, graph, stat_blocks=context.stat_blocks, answer=moves.answer)
-    hostiles = roster.vacate_rooms(hostiles, miniboss_rooms)
-    if moves.shift:
-        hostiles = roster.apply_roster_shift(hostiles, moves.shift)
+    hostiles, boss = _hostiles(context, graph, miniboss_rooms, moves)
     below_floor = curves.boss_floor_below(floor)
     boss_below = None
     if boss is None and below_floor is not None:
@@ -193,6 +245,12 @@ def build_remembered_floor_document(
     bravest_names = [event.name for event in floor_events if event.name is not None]
     if bravest_names:
         pool = rumors.name_the_bravest_rumor(pool, floor, bravest_names[0])
+    taken = {persona.name for persona in people}
+    taken.update(persona.lineage for persona in people if persona.lineage is not None)
+    taken.update(bravest_names, (rumor.subject for rumor in pool))
+    if boss_below is not None:
+        taken.add(boss_below.name)
+    hostiles = encounters.name_uniques(hostiles, seed, floor, taken)
     # A floor with no boss omits the key rather than naming it null: the schema
     # has no null branch for ``boss``, and neither does the model.
     boss_field: _BossField = {} if boss is None else {"boss": boss}
@@ -218,4 +276,5 @@ def build_remembered_floor_document(
         respawn_after_ticks=curves.RESPAWN_AFTER_TICKS_DEFAULT,
         events=floor_events,
         **_world_fields(moves),
+        **_point_field(context, hostiles),
     )

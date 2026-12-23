@@ -128,6 +128,11 @@ class MintContext:
     descriptor the turn stored, read back for this floor by
     ``floors.turn.stored_lost``. Defaulted to none, so every context built
     without it builds exactly what it built before.
+
+    ``floor_points`` is the other producer gate (``ISEKAI_FLOOR_POINTS``, RFC
+    0021 A1), read once per build like ``stat_blocks`` and off by default for
+    the same reason. It places the hostiles only, so the backfill job, which
+    builds none, leaves it alone.
     """
 
     floor: int
@@ -135,6 +140,7 @@ class MintContext:
     rotation: int
     stat_blocks: bool = False
     lost: StoredLost | None = None
+    floor_points: bool = False
 
 
 def persona_id(rotation: int, floor: int, index: int) -> str:

@@ -58,7 +58,7 @@ from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
 from isekai_oracle.contract.rotation import RotationMove
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import PreviousRun
-from isekai_oracle.floors import curves, fill, rotation_moves, stat_block, turn
+from isekai_oracle.floors import curves, encounters, fill, rotation_moves, stat_block, turn
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_remembered_floor_document
 from isekai_oracle.floors.keyed_rng import keyed_random
@@ -185,7 +185,9 @@ async def generate_floor(
 
     ``ISEKAI_SPAWN_ATTRIBUTES`` (RFC 0012 A2) is read once per build, on a miss
     only, so one floor never mixes derived and absent blocks; a stored row is
-    returned as stored whichever way the gate is set.
+    returned as stored whichever way the gate is set. ``ISEKAI_FLOOR_POINTS``
+    (RFC 0021 A1) is read the same way, once on a miss, and both builds
+    ``_build_with_moves`` may make share that one answer.
     """
     chosen = options or _DEFAULT_OPTIONS
     served = chosen.rotation if chosen.rotation is not None else await turn.current_rotation(session, world)
@@ -207,8 +209,11 @@ async def generate_floor(
     previous = await turn.previous_run(session, world, served) if served >= 1 else None
     stored_moves = await turn.stored_moves(session, world, served) if served >= 1 else None
     lost = await turn.stored_lost(session, world, served, floor)
+    floor_points = encounters.floor_points_enabled()
     document, moves_note = _build_with_moves(
-        personas_module.MintContext(floor, rotation_seed, served, stat_block.derivation_enabled(), lost),
+        personas_module.MintContext(
+            floor, rotation_seed, served, stat_block.derivation_enabled(), lost, floor_points=floor_points
+        ),
         world,
         persona_source,
         previous,
@@ -224,8 +229,8 @@ async def generate_floor(
     )
     won = inserted.scalar_one_or_none() is not None
     key = _FloorKey(world, floor, served)
-    if won and moves_note is not None:
-        moves_note.log(key)
+    if won:
+        _log_build_notes(key, document, moves_note, floor_points=floor_points)
     job_ids: list[UUID] = []
     # A multi-row insert needs at least one row; a floor with no persona has no line to ask for.
     if won and document.personas and _persona_jobs_on(chosen):
@@ -321,6 +326,32 @@ class _MovesNote:
             "answer_attribute": answer.attribute,
             "answer_damage_type": None if answer.damage_type is None else answer.damage_type.value,
         }
+
+
+def _log_build_notes(key: _FloorKey, document: Floor, moves_note: _MovesNote | None, *, floor_points: bool) -> None:
+    """Say what the winning build did that its document does not: called once, only for the insert that won.
+
+    What became of the stored moves, always. Under the point pool (RFC 0021
+    A1), two things more: ``roster_shift_deferred``, a ``roster_mix`` this
+    floor did not take because the pool does not scale until A2 (#1286), which
+    ``rotation_moves_applied`` alone would report as applied; and
+    ``floor_points_unplaced``, the points the floor's rooms had no space for.
+    """
+    if moves_note is not None:
+        moves_note.log(key)
+        if floor_points and moves_note.moves.shift:
+            LOGGER.warning("roster_shift_deferred", extra={**key.log_fields(), "shift": moves_note.moves.shift})
+    pool = encounters.floor_pool(key.floor)
+    if document.point_total is not None and document.point_total < pool:
+        LOGGER.warning(
+            "floor_points_unplaced",
+            extra={
+                **key.log_fields(),
+                "pool": pool,
+                "placed": document.point_total,
+                "unplaced": pool - document.point_total,
+            },
+        )
 
 
 def _build_with_moves(

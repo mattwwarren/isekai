@@ -570,6 +570,7 @@ class TestLifespanEvents:
             mock_settings.spawn_attributes = not gate
             mock_settings.typed_effects = not gate
             mock_settings.shape_effects = gate
+            mock_settings.floor_points = gate
 
             async with lifespan(mock_app):
                 pass
@@ -579,7 +580,7 @@ class TestLifespanEvents:
         assert line.levelno == logging.INFO
         assert message == (
             f"Producer gates: ISEKAI_TYPED_EFFECTS={not gate} ISEKAI_SHAPE_EFFECTS={gate} "
-            f"ISEKAI_SPAWN_ATTRIBUTES={not gate}"
+            f"ISEKAI_FLOOR_POINTS={gate} ISEKAI_SPAWN_ATTRIBUTES={not gate}"
         )
         assert message.endswith(f"ISEKAI_SPAWN_ATTRIBUTES={not gate}")
 

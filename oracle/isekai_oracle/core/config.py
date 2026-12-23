@@ -261,6 +261,17 @@ class Settings(BaseSettings):
             "never edited, and an older game build refuses a stored floor carrying one"
         ),
     )
+    floor_points: bool = Field(
+        default=False,
+        alias="ISEKAI_FLOOR_POINTS",
+        description=(
+            "Spend a point pool on ranked encounters when a floor is generated (RFC 0021 A1, proposal "
+            "D-FLOORPOINTS, not yet in ARCHITECTURE.md). Producer-only and off by default: off, generation is "
+            "byte-identical to before. Turn it on only once every installed game build applies the fields "
+            "(RFC 0021 B1, B2 and B4; contract/README.md, D-POINTWRITER). Stored floors are never edited, so a "
+            "floor stored with ranks keeps them after it is turned off"
+        ),
+    )
     typed_effects: bool = Field(
         default=False,
         alias="ISEKAI_TYPED_EFFECTS",

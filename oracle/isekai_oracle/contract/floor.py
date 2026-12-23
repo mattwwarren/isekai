@@ -250,7 +250,8 @@ class Spawn(ContractModel):
     speed: SpawnSpeed | None = None
     """How fast this body acts (RFC 0021 S1), ranked or not, and never checked against ``spends``."""
     name: PersonaName | None = None
-    """A unique's own name (RFC 0021 S1). Nothing generates or applies any of the five yet."""
+    """A unique's own name (RFC 0021 S1). ``floors.encounters`` writes all five under ``ISEKAI_FLOOR_POINTS``
+    (A1, default off); nothing applies them yet."""
 
     @field_validator("attributes", "resist", mode="before")
     @classmethod
@@ -511,7 +512,8 @@ class Floor(ContractModel):
     contract applies it, and the game reads it in B2."""
     point_total: Annotated[int, Field(strict=True, ge=0)] | None = None
     """The points the ranked spawns sum to (RFC 0021 S1); absent means the floor states none, and ``0``
-    is a present total. Strict for ``AmbientIntensity``'s reason. Nothing generates it yet."""
+    is a present total. Strict for ``AmbientIntensity``'s reason. The oracle writes it under
+    ``ISEKAI_FLOOR_POINTS`` (A1, default off), on every floor but a boss floor."""
 
     @field_validator("boss", mode="before")
     @classmethod

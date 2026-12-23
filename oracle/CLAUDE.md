@@ -159,8 +159,9 @@ are no tenants. The template's `core/tenants`, `api/organizations` and
   take an operator actor allowlist, never a tenant. An operator's actor
   allowlist or dry run in a migration is a data-safety control, not a tenant
   scope.
-- A setting that changes generated floors, `ISEKAI_SPAWN_ATTRIBUTES` above all,
-  is a per-process deployment switch, not a per-tenant rollout.
+- A setting that changes generated floors, `ISEKAI_SPAWN_ATTRIBUTES` and
+  `ISEKAI_FLOOR_POINTS` above all, is a per-process deployment switch, not a
+  per-tenant rollout.
 - Per-tenant gating, tenant allowlists and tenant-scoped shadow modes are not
   applicable. A finding that asks for one is settled by citing this section.
   Dry runs, audit rows and rollback paths that do not depend on a tenant still
@@ -184,7 +185,7 @@ change.
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
 - `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY; `rounding.py`, the half-away-from-zero rounding both runtimes agree on (the depth curves and the displayed proficiency percent, #784); `armed_cap.py`, the armed count's fixed curve on run level, imported directly — RFC 0016 D-ARMCAP, proposal, not yet in ARCHITECTURE.md; its golden vectors are `contract/fixtures/armed_cap/`; `skill_xp.py`, `held_cap.py` and `upgrade_share.py`, the skill XP an offer costs (and, in `skill_xp.py`, what a crossing earns, `skill_xp_earned`), the held cap and the upgrade share, each imported directly — RFC 0017 D-SKILLXP / D-HELDCAP, proposals, not yet in ARCHITECTURE.md, starting values, tuning; their golden vectors are `contract/fixtures/skill_xp/`, `held_cap/` and `upgrade_share/`; `skill_xp_track.py`, one body's skill XP state in its run folded from banked crossings — RFC 0017 A2; `placed.py`, the placed attribute layer's math (the refusal check, the body-wide unspent balance, the sum onto the neutral scale, the death decay; `POINTS_PER_LEVEL_UP` is an E1 placeholder) — RFC 0017 A3, proposal D-PLACED, not yet in ARCHITECTURE.md
-- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `lost.py`, the lost persona's descriptor (`StoredLost`), her name and epithet, minted from the run that turned the wheel — RFC 0019 A2; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors, minted only for the lost persona's floor and `lost.facts` of them (`count`), told only by her — RFC 0010 D-MEMORY, RFC 0019 A3; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
+- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `lost.py`, the lost persona's descriptor (`StoredLost`), her name and epithet, minted from the run that turned the wheel — RFC 0019 A2; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors, minted only for the lost persona's floor and `lost.facts` of them (`count`), told only by her — RFC 0010 D-MEMORY, RFC 0019 A3; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2; `encounters.py`, the point pool a floor spends on ranked encounters under `ISEKAI_FLOOR_POINTS`, in place of the roster's packs — RFC 0021 A1
 - `models/` — SQLModel tables; `crossing_bank.py`, one banked crossing per row — RFC 0017 A1; `run.py`'s `skill_xp`, each body's skill XP in its run — RFC 0017 A2; `placed_attribute.py`, one attribute of a body's placed layer per row — RFC 0017 A3
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
 - `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `ingested_event_service` (`claim_events`, the one claim on the `ingested_event` replay ledger every frame and event fold takes — RFC 0017 A3), `skill_xp_service` (accrues skill XP after the bank commit, reports it for the refresh, and opens and consumes a resolved offer's XP, owns the `skill_xp_*` log events — RFC 0017 A2, A4), `rite_bank_service` (the bravest's banked rite: the bank marker, the rite shown as a card at delivery, the guarded consume at resolution, owns `offer_rite_shown`, `offer_rite_consumed` and `offer_rite_not_granted` — RFC 0017 A5), `placed_service` (applies a `placement` and decays the placed layer at death, owns `placement_applied`, `placement_refused`, `placement_replayed` and the `placement` and `placed_decay` audit rows — RFC 0017 A3), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5, floor five's taunt prepared on entering floor 4 or 5 so that `taunt_service` can release it on the besting frame's own reply — D-TAUNT, #1256)
@@ -620,6 +621,43 @@ WHERE jsonb_path_exists(document, '$.spawns[*] ? (exists(@.attributes) || exists
    OR jsonb_path_exists(document, '$.personas[*] ? (exists(@.attributes) || exists(@.resist))')
    OR jsonb_path_exists(document, '$.boss ? (exists(@.attributes) || exists(@.resist))');
 ```
+
+The point pool (RFC 0021 A1, #1284; proposals D-FLOORPOINTS, D-ENCOUNTER, D-RANK,
+D-SPEND and D-POINTWRITER, not yet in ARCHITECTURE.md). With `ISEKAI_FLOOR_POINTS` on
+(default off; see Settings), `floors/encounters.py` places a non-boss floor's
+hostiles in place of `roster.generate_roster`: a pool of `20 + 2 * floor` points,
+at most one encounter a room of at most 4, 6 or 7 points by depth, every body a
+`count: 1` spawn. The numbers are starting tuning.
+
+- `document._hostiles` is the one branch. Off, it runs the roster, the vacate and
+  the shift exactly as before, so every golden digest stands. On, a miniboss room
+  is left out before anything is spent, the boss comes from
+  `roster.generate_boss` and is the same boss, and nothing else on the floor moves.
+- The setting is read once, on a miss, in `generate_floor` and carried by
+  `MintContext.floor_points`, so the rebuild after a failed move keeps it. The
+  backfill job builds no hostile and leaves it off.
+- Every draw is keyed: the bias and the room order on the floor, the mix on the
+  encounter, and the archetype, block, spends, unique roll and name on the entry
+  (`encounter:<floor>:<n>:<member>`). A body's block uses the `spawn-attributes`
+  stream, keyed on its entry instead of its room.
+- The first encounter placed is reserved: at least 4 points with a heavy or a
+  rare, pressing at least 2.0 (points times `gap(str, 50)`). When its draw falls
+  short, the first top-ranked body's `str` is raised by the least that reaches it;
+  nothing is redrawn. The game weighs bodies by points only from B1.
+- `resolve_build` buys the spends once, onto a neutral block when
+  `ISEKAI_SPAWN_ATTRIBUTES` is off, and holds a grunt's `con` within 8 of the
+  floor's base, so a grunt falls to one expected strike whatever its archetype,
+  jitter, `guard` or the world's answer.
+- A `roster_mix` does nothing to such a floor until A2 (#1286) scales the pool: a
+  ranked count is never scaled. `rotation_moves_applied` still reports the stored
+  shift, beside `roster_shift_deferred`.
+- Logs from `floors.service`, once, for the winning insert:
+  `floor_points_unplaced` (WARNING; `world`, `floor`, `rotation`, `pool`,
+  `placed`, `unplaced`), when the rooms cannot hold the pool, and
+  `roster_shift_deferred` (WARNING; `world`, `floor`, `rotation`, `shift`).
+- `contract/fixtures/point_pool/01_tables.json` holds the constants for the
+  offline generator (B3), tied to this side by
+  `tests/unit/floors/test_point_pool_parity.py`.
 
 The account from above (RFC 0010 A4, D-ACCOUNT) is one paragraph per world,
 rewritten after each turn. Under the same live-mode gate (`ORACLE_MODEL_MODE=live`,
@@ -1781,6 +1819,17 @@ Because a written block is never edited, see the rolling deploy note under
 Floors before deploying with it on. The game's offline mirror (B3, #696) is
 gated separately by its `--spawn-attributes` switch, which is still default off
 and byte-identical off. Startup logs the oracle's value once at INFO.
+
+`ISEKAI_FLOOR_POINTS` is `false` (default) or `true` (RFC 0021 A1). It gates the
+producer only: on, a newly generated floor spends a point pool on ranked
+encounters (see "The point pool" under Floors); off, generation is byte-identical
+to before. Turning it on is an operator decision taken after every installed game
+build carries RFC 0021 B1, B2 and B4 (`contract/README.md`, "Deploy order
+(D-POINTWRITER)"): an older build refuses the floor, and one with S1 alone plays a
+rare as a grunt. A stored floor is never edited, so one stored with ranks keeps
+them after the setting is turned off, and an oracle rolled back below S1 cannot
+read it. Startup logs it once at INFO on the `Producer gates:` line, before
+`ISEKAI_SPAWN_ATTRIBUTES`.
 
 `ISEKAI_TYPED_EFFECTS` is `false` (default) or `true` (RFC 0012 A3). It gates
 the producer only. Off, the derived skill schema, the invention prompt, the

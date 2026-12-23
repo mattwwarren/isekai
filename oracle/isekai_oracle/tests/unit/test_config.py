@@ -146,6 +146,20 @@ class TestModelConfiguration:
 
         assert Settings().spawn_attributes is expected
 
+    def test_floor_points_default_off(self) -> None:
+        """RFC 0021 A1: no floor spends a pool until every game applies the fields (D-POINTWRITER)."""
+        assert Settings.model_fields["floor_points"].default is False
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"), [("true", True), ("1", True), ("false", False), ("0", False), ("False", False)]
+    )
+    def test_floor_points_is_read_from_its_env_var(
+        self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
+    ) -> None:
+        monkeypatch.setenv("ISEKAI_FLOOR_POINTS", raw)
+
+        assert Settings().floor_points is expected
+
     def test_typed_effects_default_off(self, test_settings_factory: Callable[..., Settings]) -> None:
         """RFC 0012 A3: the model is offered no damage_type until the operator turns the producer on."""
         settings = test_settings_factory()
