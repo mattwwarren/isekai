@@ -149,6 +149,18 @@ func test_a_solo_soothe_after_the_tell_is_prepared_charges_nothing_more() -> voi
 	assert_bool(_striker.is_staggered()).is_false()
 
 
+## A player is normally neutral, and its stumble counts its own decisions.
+func test_a_soothed_player_keeps_its_turn_stumble() -> void:
+	_start_battle()
+	_other.stumble()
+
+	_player.verb_controller.request_verb("soothe", {"target": _other})
+
+	assert_int(_player.turns_taken).is_equal(1)
+	assert_int(_other.stumbled_until_turn).is_equal(2)
+	assert_int(_other.stagger_until_tick).is_equal(0)
+
+
 func _add_husk(actor_id: String, at: Vector2) -> EnemySquare:
 	var husk := TestSupport.add_enemy_to_arena(_arena, actor_id, at)
 	husk.set_physics_process(false)
