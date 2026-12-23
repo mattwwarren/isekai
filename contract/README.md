@@ -542,8 +542,8 @@ share of baseline rounds in which it holds. The mining prompt already lists the
 thirteen `where` fields. It still lists exactly those thirteen after RFC 0015
 S3 and RFC 0020 S2: `UNEXPOSED_WHERE_FIELDS` in
 `oracle/isekai_oracle/invention/schema.py` holds `infused_type`, `streak`,
-`met_by`, `pressure` and `opening` back, so the mining prompt hash does not move and a
-mined motif cannot read a field an older game refuses.
+`met_by`, `pressure` and `opening` back, so the mining prompt hash does not move
+and a mined motif cannot read a field an older game refuses.
 
 The model-facing schema offers `hp_pct` in branches of its own, its value (and
 each `in` item) a number from 1 to 100 with the schema's one `description`,
