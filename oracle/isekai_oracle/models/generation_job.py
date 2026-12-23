@@ -12,7 +12,7 @@ declaring only ``persona`` would give ``VARCHAR(7)`` and the next kind a
 widening migration (``c2d7f6a1e904`` is that migration for ``model_call.kind``).
 
 ``subject`` is what one job writes: the persona id for a persona job, the
-floor document's id for a floor-name job, and for an account job (RFC 0010
+floor document's id for a floor-name or a taunt-line job, and for an account job (RFC 0010
 A4) ``account:<world>:r<rotation>:<run or "command">``, the turn that asked for
 it, as a rotation job (A5) is ``rotation:<world>:r<rotation>:<run or
 "command">``; an account or rotation job's ``floor`` is ``None``, since it
@@ -66,6 +66,8 @@ class GenerationJobKind(enum.StrEnum):
     """The account from above (RFC 0010 A4): one per turn, enqueued by the turn's own hook."""
     ROTATION = "rotation"
     """The rotation grammar's moves (RFC 0010 A5): one per turn, enqueued beside the account by the same hook."""
+    TAUNT_LINE = "taunt_line"
+    """The boss below's taunt (D-TAUNT), written before the bravest is bested: one per floor-five document (#1256)."""
 
 
 def lowercase_enum_values(enum_cls: type[enum.Enum]) -> list[str]:
@@ -91,7 +93,7 @@ class GenerationJobBase(SQLModel):
     floor: int | None = Field(default=None, nullable=True)
     """The floor the text is for; ``None`` for a kind that belongs to a rotation, not a floor."""
     subject: str = Field(nullable=False)
-    """What this job writes: the persona id, the floor document's id, or for an account job the turn that asked."""
+    """What this job writes for: the persona id, the floor document's id, or for an account job the turn that asked."""
     status: JobStatus = Field(
         sa_column=sa.Column(
             sa.Enum(

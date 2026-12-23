@@ -70,6 +70,9 @@ HEAL_ON_KILL_DEFAULT = 1.0
 BOSS_FLOOR_INTERVAL = 10
 MINIBOSS_FLOOR_OFFSET = 5
 
+# The literal cadence floor, not every miniboss floor: no deeper bravest triggers a taunt (D-TAUNT).
+TAUNT_FLOOR = 5
+
 # The unlock (RFC 0019 A1, D-UNLOCK): a rotation holds wanderers only when the
 # run that turned it went past the first boss floor. Arriving on the floor below
 # proves the clear, because floor ten's stairs open only once it is clear and the

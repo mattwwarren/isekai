@@ -166,7 +166,7 @@ change.
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `lost.py`, the lost persona's descriptor (`StoredLost`), her name and epithet, minted from the run that turned the wheel — RFC 0019 A2; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors, minted only for the lost persona's floor and `lost.facts` of them (`count`), told only by her — RFC 0010 D-MEMORY, RFC 0019 A3; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
 - `models/` — SQLModel tables; `crossing_bank.py`, one banked crossing per row — RFC 0017 A1; `run.py`'s `skill_xp`, each body's skill XP in its run — RFC 0017 A2; `placed_attribute.py`, one attribute of a body's placed layer per row — RFC 0017 A3
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
-- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `ingested_event_service` (`claim_events`, the one claim on the `ingested_event` replay ledger every frame and event fold takes — RFC 0017 A3), `skill_xp_service` (accrues skill XP after the bank commit, reports it for the refresh, and opens and consumes a resolved offer's XP, owns the `skill_xp_*` log events — RFC 0017 A2, A4), `rite_bank_service` (the bravest's banked rite: the bank marker, the rite shown as a card at delivery, the guarded consume at resolution, owns `offer_rite_shown`, `offer_rite_consumed` and `offer_rite_not_granted` — RFC 0017 A5), `placed_service` (applies a `placement` and decays the placed layer at death, owns `placement_applied`, `placement_refused`, `placement_replayed` and the `placement` and `placed_decay` audit rows — RFC 0017 A3), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
+- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `ingested_event_service` (`claim_events`, the one claim on the `ingested_event` replay ledger every frame and event fold takes — RFC 0017 A3), `skill_xp_service` (accrues skill XP after the bank commit, reports it for the refresh, and opens and consumes a resolved offer's XP, owns the `skill_xp_*` log events — RFC 0017 A2, A4), `rite_bank_service` (the bravest's banked rite: the bank marker, the rite shown as a card at delivery, the guarded consume at resolution, owns `offer_rite_shown`, `offer_rite_consumed` and `offer_rite_not_granted` — RFC 0017 A5), `placed_service` (applies a `placement` and decays the placed layer at death, owns `placement_applied`, `placement_refused`, `placement_replayed` and the `placement` and `placed_decay` audit rows — RFC 0017 A3), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5, floor five's taunt prepared on entering floor 4 or 5 so that `taunt_service` can release it on the besting frame's own reply — D-TAUNT, #1256)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -633,6 +633,39 @@ paragraph.
   account call can sit ahead of player-facing persona, conversation and
   non-offer invention calls for up to that bound, but not ahead of a live
   offer candidate, which takes the reserved slot.
+
+Floor five's taunt is prepared before it is earned (#1256, D-TAUNT). Under the
+same live-mode gate, entering floor four or five (`floors.service.on_floor_entered`)
+enqueues one `taunt_line` generation job for the current rotation's floor-five
+document, only when that document holds a named bravest; the job's unique key
+makes the second entry a no-op. It asks `taunt_service.taunt_subject`'s prompt,
+the on-demand taunt's own, under `persona_job_bound_s`, and keeps the line on its
+own row. The besting looks for that granted row (this rotation, this document,
+this bravest) and, finding it, inserts the `taunt_job` row already `granted` and
+marks it due before the frame is answered, so the reply to the `death` or `event`
+carries it. Anything else, a failed lookup included, falls back to the on-demand
+job, whose line waits for the owner's next `event` or `hello`. `TAUNT_LINE` is a
+member of both `GenerationJobKind` and `ModelCallKind`, so the rolling-deployment
+boundary under Floors applies: every oracle instance on this build before live
+mode writes such a row, and `kind_boundary_cli` before a rollback.
+
+- Logs from `services.taunt_service`: `taunt_released_prepared` (INFO; `job_id`,
+  `world`, `floor`, `actor`, `bravest_actor`, `generation_job_id`), `taunt_held`
+  (INFO, an on-demand line that landed; the job's fields, `attempts`, `reason`
+  `waiting_for_next_frame`), `taunt_prepared_lookup_failed` (WARNING; `world`,
+  `floor`, `error_type`).
+- From `floors.service`: `taunt_line_job_enqueue_failed` (WARNING; `world`,
+  `floor`, `rotation`, `error_type`) and `taunt_line_job_schedule_failed`.
+- From `services.generation_job_service`: `taunt_line_job_fallback` beside the
+  shared `generation_job_completed`, `generation_job_rejected` and
+  `generation_job_failed`.
+- From `isekai_oracle.api.link`: `link_taunt_sent` (INFO; `world`, `actor`,
+  `floor`, `via` `refresh` or `hello`), where `floor` is the actor's last seen
+  floor from `credit_service.get_last_seen_floor`, not the taunt's own, and
+  `link_taunt_dropped` (INFO; `world`, `actor`, `reason` `rearmed`). None of
+  these carries the line.
+- The game prints each card's fate as `taunt_card: state=... actor=... floor=...
+  reason=...` (`game/run/run_taunt.gd`).
 
 The two shared slots are handed out by priority (#656,
 `invention/model_slots.py`). A player's level-up offer candidates are admitted

@@ -3,6 +3,7 @@
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
+from uuid import UUID
 
 import pytest
 from sqlalchemy import func, select
@@ -12,8 +13,11 @@ from sqlmodel import col
 from isekai_oracle.contract.common import FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.core.config import settings
+from isekai_oracle.floors import roster
 from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
+from isekai_oracle.models.invention_job import JobStatus
 
 
 def _legacy_floor_document(world: str, floor: int, seed: int) -> dict[str, Any]:
@@ -176,3 +180,34 @@ async def floor_with_bravest(
     session.add(record)
     await session.commit()
     return staged
+
+
+PREPARED_TAUNT_HASH = "prepared-taunt-hash"
+
+
+async def seed_taunt_line(
+    session: AsyncSession, document: Floor, text: str, /, status: JobStatus = JobStatus.GRANTED, **overrides: object
+) -> UUID:
+    """The ``taunt_line`` job of floor five's ``document`` (#1256), as its handler leaves it at ``status``.
+
+    ``overrides`` replace any column, so a test can seed a line another
+    rotation or another document owns. Only a granted row carries the line.
+    """
+    boss_name, boss_archetype = roster.boss_identity(document.seed, BRAVEST_FLOOR * 2)
+    granted = status is JobStatus.GRANTED
+    fields: dict[str, Any] = {
+        "kind": GenerationJobKind.TAUNT_LINE,
+        "world": document.world,
+        "rotation": document.rotation or 0,
+        "floor": BRAVEST_FLOOR,
+        "subject": document.id,
+        "status": status,
+        "prompt_hash": PREPARED_TAUNT_HASH,
+        "text": text if granted else None,
+        "response_json": {"text": text, "boss_name": boss_name, "boss_archetype": boss_archetype} if granted else None,
+    }
+    job = GenerationJob(**(fields | overrides))
+    session.add(job)
+    await session.commit()
+    await session.refresh(job)
+    return job.id

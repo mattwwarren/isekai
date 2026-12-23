@@ -87,7 +87,14 @@ from isekai_oracle.tests.helpers.invention import (
     valid_response,
     verdict,
 )
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_list, logged_number, logged_text
+from isekai_oracle.tests.helpers.logs import (
+    capture_logs,
+    logged_events,
+    logged_list,
+    logged_named,
+    logged_number,
+    logged_text,
+)
 from isekai_oracle.tests.integration.support.bodies import BESTED, body_rows, seed_body
 from isekai_oracle.tests.integration.support.credit import _fire, _seed_vitals, _vital
 from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row
@@ -96,6 +103,7 @@ from isekai_oracle.tests.integration.support.floors import (
     BRAVEST_EVENT_ID,
     floor_row,
     floor_with_bravest,
+    seed_taunt_line,
 )
 from isekai_oracle.tests.integration.support.invention import _taught_jobs, patch_accepting_balance, persona_response
 from isekai_oracle.tests.integration.support.link_frames import (
@@ -3337,6 +3345,124 @@ class TestTauntFrames:
         assert pushed["type"] == "refresh"
         assert set(pushed["payload"]) == {"floor", "taunts"}
 
+    @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_a_prepared_taunt_rides_the_death_reply_itself(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """#1256: a killer that walks straight to the stairs sends nothing more, so the kill's own reply carries it."""
+        await seed_taunt_line(session, await floor_with_bravest(session, settings.world_id), PREPARED_TAUNT)
+
+        with capture_logs(link_api.LOGGER, logging.INFO) as records:
+            async with open_link() as socket:
+                assert await socket.accepted()
+                await socket.send(hello_frame(1, actors=[actor]))
+                assert (await socket.receive_json())["type"] == "hello"
+                await socket.send(_bravest_death_frame(2, actor))
+                frames = [await socket.receive_json() for _ in range(3)]
+                await socket.send(hello_frame(3, actors=[actor]))
+                resent = await socket.receive_json()
+
+        assert [frame["type"] for frame in frames] == ["ack", "refresh", "refresh"]
+        assert "slots" in frames[1]["payload"]
+        assert set(frames[2]["payload"]) == {"floor", "taunts"}
+        [taunt] = frames[2]["payload"]["taunts"]
+        assert (taunt["actor"], taunt["floor"], taunt["text"]) == (actor, TAUNT_FLOOR, PREPARED_TAUNT)
+        assert resent["payload"]["taunts"] == [taunt]
+        sent = logged_named(records, "link_taunt_sent")
+        assert [(logged_text(r, "actor"), logged_text(r, "via")) for r in sent] == [
+            (actor, "refresh"),
+            (actor, "hello"),
+        ]
+        assert not any(hasattr(record, "text") for record in sent)
+
+    @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_a_prepared_taunt_rides_the_talk_downs_reply(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        await seed_taunt_line(session, await floor_with_bravest(session, settings.world_id), PREPARED_TAUNT)
+
+        with capture_logs(link_api.LOGGER, logging.INFO) as records:
+            async with open_link() as socket:
+                assert await socket.accepted()
+                await socket.send(bravest_besting_frame(1, actor, SocialBreakState.YIELD))
+                frames = [await socket.receive_json() for _ in range(3)]
+
+        assert frames[0]["type"] == "ack"
+        [taunts] = [payload["taunts"] for payload in refresh_payloads(frames) if "taunts" in payload]
+        assert [taunt["text"] for taunt in taunts] == [PREPARED_TAUNT]
+        # The besting is a credited event on floor five, so that is the deepest floor the oracle has seen.
+        [sent] = logged_named(records, "link_taunt_sent")
+        assert logged_number(sent, "floor") == TAUNT_FLOOR
+
+    async def test_a_send_logs_the_actors_last_seen_floor_not_the_taunts(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """What a late card needs from the log: how far the body had walked when its line left."""
+        await seed_taunt_line(session, await floor_with_bravest(session, settings.world_id), PREPARED_TAUNT)
+        killed = DeathPayload(actor=BRAVEST_ACTOR, floor=TAUNT_FLOOR, killer=actor, t_ms=1)
+        await taunt_service.schedule_taunt_for_death(session, settings.world_id, killed)
+        deeper = make_event(actor=actor, verb=Verb.INTIMIDATE, ctx=make_ctx(floor=7)).model_dump(
+            mode="json", by_alias=True
+        )
+
+        with capture_logs(link_api.LOGGER, logging.INFO) as records:
+            async with open_link() as socket:
+                assert await socket.accepted()
+                await socket.send({"type": "event", "seq": 1, "payload": deeper})
+                assert (await socket.receive_json())["type"] == "ack"
+                assert "taunts" in (await socket.receive_json())["payload"]
+                await socket.send(hello_frame(2, actors=[actor]))
+                assert "taunts" in (await socket.receive_json())["payload"]
+
+        sent = logged_named(records, "link_taunt_sent")
+        assert [(logged_text(r, "via"), logged_number(r, "floor")) for r in sent] == [("refresh", 7), ("hello", 7)]
+
+    async def test_a_taunt_rearmed_before_its_push_is_dropped_and_logged(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        await seed_taunt_line(session, await floor_with_bravest(session, settings.world_id), PREPARED_TAUNT)
+        killed = DeathPayload(actor=BRAVEST_ACTOR, floor=TAUNT_FLOOR, killer=actor, t_ms=1)
+        await taunt_service.schedule_taunt_for_death(session, settings.world_id, killed)
+        await taunt_service.rearm_taunt(session, actor)
+
+        with capture_logs(link_api.LOGGER, logging.INFO) as records:
+            async with open_link() as socket:
+                assert await socket.accepted()
+                await socket.send(_event_frame(1, actor))
+                assert (await socket.receive_json())["type"] == "ack"
+                await socket.send(hello_frame(2))
+                assert (await socket.receive_json())["type"] == "hello"
+
+        [dropped] = logged_named(records, "link_taunt_dropped")
+        assert (logged_text(dropped, "actor"), logged_text(dropped, "reason")) == (actor, "rearmed")
+        assert "link_taunt_sent" not in logged_events(records)
+
+    async def test_a_death_that_owes_the_killer_nothing_leaves_another_bodys_taunt_due(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """The death push is gated on the killer's own line: no other death drains the due-set."""
+        await seed_taunt_line(session, await floor_with_bravest(session, settings.world_id), PREPARED_TAUNT)
+        owed, killer = actor_factory(), actor_factory()
+        killed = DeathPayload(actor=BRAVEST_ACTOR, floor=TAUNT_FLOOR, killer=owed, t_ms=1)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1, actors=[owed, killer]))
+            assert (await socket.receive_json())["type"] == "hello"
+            # A whole exchange that drains nothing, so the hello's own drain is over before the taunt is due.
+            await socket.send(_returned_frame(2, killer))
+            assert (await socket.receive_json())["type"] == "ack"
+            await taunt_service.schedule_taunt_for_death(session, settings.world_id, killed)
+            husk = {"actor": "enemy:husk:6", "floor": 6, "killer": killer, "t_ms": 1}
+            await socket.send({"type": "death", "seq": 3, "payload": husk})
+            assert (await socket.receive_json())["type"] == "ack"
+            await socket.send(hello_frame(4))
+            assert (await socket.receive_json())["type"] == "hello"
+
+        assert link_service.actor_taunt_due() == [owed]
+
+
+PREPARED_TAUNT = "I heard the one above me go quiet. Come down and hear why."
 
 RUN_A = "run:a"
 RUN_B = "run:b"

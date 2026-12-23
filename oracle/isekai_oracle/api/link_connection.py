@@ -325,9 +325,17 @@ class LinkConnection:
         for actor in skills_due:
             if actor not in growth:
                 await self.send_actor_skills(session, actor)
+        await self.send_due_taunts(session)
+        return growth
+
+    async def send_due_taunts(self, session: AsyncSession) -> None:
+        """Push every taunt owed to a body this socket hosts, and nothing else that is due (D-TAUNT).
+
+        Apart from ``send_refreshes`` for the death reply (#1256), which
+        carries a taunt that was ready at the kill but drains no other refresh.
+        """
         for actor in link_service.take_actor_taunt_due(self.actors):
             await self.send_actor_taunt(session, actor)
-        return growth
 
     async def send_actor_skills(self, session: AsyncSession, actor: str) -> None:
         """``actor``'s skills' proficiency on a refresh of its own, or nothing (#784).
@@ -366,9 +374,26 @@ class LinkConnection:
         """
         taunts = await taunt_service.stored_taunts(session, [actor])
         if not taunts:
+            LOGGER.info(
+                "link_taunt_dropped",
+                extra={**get_logging_context(), "world": self._world, "actor": actor, "reason": "rearmed"},
+            )
             return
         floor = await credit_service.get_last_seen_floor(session, actor)
         await self.send("refresh", {"floor": floor, "taunts": [taunt.model_dump(mode="json") for taunt in taunts]})
+        self._log_taunt_sent(actor, floor, "refresh")
+
+    async def log_hello_taunts(self, session: AsyncSession, actors: Sequence[str]) -> None:
+        """Log the taunts the reply hello just resent, one line per body, as a live push logs its own."""
+        for actor in actors:
+            self._log_taunt_sent(actor, await credit_service.get_last_seen_floor(session, actor), "hello")
+
+    def _log_taunt_sent(self, actor: str, floor: int, via: str) -> None:
+        """``floor`` is how deep the body had been when its line left, not the taunt's own floor, which is always 5."""
+        LOGGER.info(
+            "link_taunt_sent",
+            extra={**get_logging_context(), "world": self._world, "actor": actor, "floor": floor, "via": via},
+        )
 
     async def send_hello_vitals(self, session: AsyncSession, actors: list[str]) -> None:
         """Resend persisted growth for exactly the bodies this client says it hosts.

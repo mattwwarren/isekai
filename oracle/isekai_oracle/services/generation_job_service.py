@@ -18,7 +18,11 @@ asks for the moves the stair grew, judges the reply whole
 (``floors.rotation_moves``) and stores the accepted moves through
 ``turn.apply_moves`` for that rotation's floors to read. Its reply is not the
 one-key text line the other kinds share, so it has its own client factory
-(``default_rotation_model_client``) and its own malformed check.
+(``default_rotation_model_client``) and its own malformed check. The fifth is
+floor five's taunt (D-TAUNT, #1256), enqueued when a player enters floor four
+or five: ``_taunt_line_job`` asks exactly what ``taunt_service`` would ask at
+the besting, through that service's own client, and leaves the line on this
+job's row, where the besting finds it. It writes no floor.
 
 The lifecycle is ``backfill_service``'s, on the shared ``job_runner``
 primitives: claim a ``queued`` row into ``running``, ask the model through
@@ -28,13 +32,15 @@ exactly one terminal compare-and-swap. The floor write lands before the
 terminal write, so a crash between them leaves a ``running`` job that a
 redrive re-enters, finds the persona already ``source: model`` (or the floor
 named, or the world's account already written for the job's rotation), and
-finishes without asking again.
+finishes without asking again. A taunt line has no second write, so its redrive
+asks again.
 
 Whatever goes wrong, the stored document keeps what it had -- the recorded
 text, no name, the world's previous paragraph, or no moves: a failed or
 rejected job logs ``persona_job_fallback``, ``floor_name_job_fallback``,
-``account_job_fallback`` or ``rotation_job_fallback`` and ends, and nothing
-retries it.
+``account_job_fallback``, ``rotation_job_fallback`` or
+``taunt_line_job_fallback`` and ends, and nothing retries it. A taunt with no
+prepared line is asked for at the besting instead.
 """
 
 from __future__ import annotations
@@ -52,13 +58,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.floor import Floor, Persona
-from isekai_oracle.contract.link_session import Account
+from isekai_oracle.contract.link_session import Account, Taunt
 from isekai_oracle.core.config import PERSONA_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import PreviousRun
 from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import rotation_moves, turn
 from isekai_oracle.floors import writers as floor_writers
+from isekai_oracle.floors.service import named_bravest
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import PERSONA_MODEL_OPTIONS, ModelClient, rotation_model_options
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
@@ -77,7 +84,7 @@ from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.motifs import run_summary
-from isekai_oracle.services import backfill_service, job_runner, kind_boundary, link_service
+from isekai_oracle.services import backfill_service, job_runner, kind_boundary, link_service, taunt_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -94,6 +101,7 @@ ACCOUNT_ALREADY_APPLIED = "the account for this rotation was already written"
 ROTATION_SUPERSEDED = "the wheel has turned past this rotation's moves"
 ROTATION_NO_RECORD = "the turn has no record to grow from"
 ROTATION_ALREADY_APPLIED = "the moves for this rotation were already written"
+NO_BRAVEST = "the floor is gone or names no bravest"
 
 
 def default_model_client() -> ModelClient:
@@ -365,6 +373,43 @@ async def _rotation_job(session: AsyncSession, key: _JobKey, model_client: Model
     return await _apply_moves(session, key, _MovesReply(raw, attempts, previous))
 
 
+async def _taunt_line_job(session: AsyncSession, key: _JobKey, model_client: ModelClient | None) -> _Outcome:
+    """Ask for floor five's taunt before anybody has earned it, and keep the line on this job's row (#1256).
+
+    The producer enqueues only for a floor with a bravest, but checked again
+    here: a floor that names none is rejected without a call.
+    """
+    document = await _read_document(session, key)
+    bravest = None if document is None else named_bravest(document)
+    subject = None if document is None or bravest is None else taunt_service.taunt_subject(document, bravest.id)
+    if document is None or subject is None:
+        return _fallback(key, _Terminal(key.job_id, JobStatus.REJECTED, error=NO_BRAVEST), NO_BRAVEST)
+
+    recorder = await _recorder(session, key, subject.prompt, model_client)
+    raw, attempts, error = await _ask(recorder, subject.prompt)
+    if raw is None:
+        reason = error or "the model gave no reply"
+        return _fallback(key, _Terminal(key.job_id, JobStatus.FAILED, attempts=attempts, error=reason), reason)
+    try:
+        # Judged by the contract the released taunt must meet. No body has earned it yet, so the
+        # subject stands in for the actor.
+        taunt = Taunt(actor=key.subject, floor=document.floor, boss_name=subject.boss_name, text=parse_text_reply(raw))
+    except (ValueError, ValidationError) as exc:
+        reason = backfill_service._reason(exc)
+        terminal = _Terminal(
+            key.job_id, JobStatus.REJECTED, attempts=attempts, error=reason, response_json={"raw": raw}
+        )
+        return _fallback(key, terminal, reason)
+    response = {
+        "raw": raw,
+        "text": taunt.text,
+        "boss_name": subject.boss_name,
+        "boss_archetype": subject.boss_archetype,
+    }
+    terminal = _Terminal(key.job_id, JobStatus.GRANTED, attempts=attempts, response_json=response, text=taunt.text)
+    return _Outcome(terminal, _context(key, attempts))
+
+
 async def _read_document(session: AsyncSession, key: _JobKey) -> Floor | None:
     if key.floor is None:
         return None
@@ -407,10 +452,14 @@ def _default_client(kind: GenerationJobKind) -> ModelClient:
     """The client a kind is asked through when the caller gave none, looked up by name when the call is made.
 
     Looked up at call time, so a test that replaces ``default_model_client``
-    or ``default_rotation_model_client`` reaches only the kinds that use it.
+    or ``default_rotation_model_client`` reaches only the kinds that use it. A
+    taunt line is asked through ``taunt_service``'s own client, response format
+    included, as the on-demand taunt is.
     """
     if kind is GenerationJobKind.ROTATION:
         return default_rotation_model_client()
+    if kind is GenerationJobKind.TAUNT_LINE:
+        return taunt_service.default_model_client()
     return default_model_client()
 
 
@@ -440,19 +489,20 @@ _CALL_KINDS: dict[GenerationJobKind, ModelCallKind] = {
     GenerationJobKind.FLOOR_NAME: ModelCallKind.FLOOR_NAME,
     GenerationJobKind.ACCOUNT: ModelCallKind.ACCOUNT,
     GenerationJobKind.ROTATION: ModelCallKind.ROTATION,
+    GenerationJobKind.TAUNT_LINE: ModelCallKind.TAUNT_LINE,
 }
 """The ``model_call.kind`` each job kind's call is recorded under."""
 
 
 def _event_ids(key: _JobKey) -> list[str]:
-    """A call's provenance window: the persona and its floor, a floor name's floor, or a turn job's rotation.
+    """A call's provenance window: the persona and its floor, a floor document's floor, or a turn job's rotation.
 
-    A floor-name job's subject is the floor document's id, so repeating it
+    A floor-name or taunt-line job's subject is the floor document's id, so repeating it
     beside ``floor:<n>`` would add nothing. An account or a rotation job
     belongs to a turn, not a floor (its ``floor`` is ``None``); the job's
     subject names the turn's run.
     """
-    if key.kind is GenerationJobKind.FLOOR_NAME:
+    if key.kind in (GenerationJobKind.FLOOR_NAME, GenerationJobKind.TAUNT_LINE):
         return [f"floor:{key.floor}"]
     if key.kind in (GenerationJobKind.ACCOUNT, GenerationJobKind.ROTATION):
         return [f"rotation:{key.rotation}"]
@@ -660,8 +710,9 @@ def _fallback(key: _JobKey, terminal: _Terminal, reason: str) -> _Outcome:
 
     ``persona_job_fallback`` for a persona's line, ``floor_name_job_fallback``
     for a floor's name, ``account_job_fallback`` for the account from above,
-    ``rotation_job_fallback`` for the rotation grammar's moves: the event is
-    named by the job's kind.
+    ``rotation_job_fallback`` for the rotation grammar's moves,
+    ``taunt_line_job_fallback`` for a prepared taunt: the event is named by the
+    job's kind.
     """
     context = _context(key, terminal.attempts) | {"reason": reason}
     LOGGER.warning(f"{key.kind.value}_job_fallback", extra=context | {"status": terminal.status.value})
@@ -687,6 +738,7 @@ _HANDLERS: dict[GenerationJobKind, Handler] = {
     GenerationJobKind.FLOOR_NAME: _floor_name_job,
     GenerationJobKind.ACCOUNT: _account_job,
     GenerationJobKind.ROTATION: _rotation_job,
+    GenerationJobKind.TAUNT_LINE: _taunt_line_job,
 }
 """One handler per kind. S3, A3, A4 and A5 each add a member and an entry; a kind whose reply is not a one-key
 text line also brings its own client factory and malformed check."""

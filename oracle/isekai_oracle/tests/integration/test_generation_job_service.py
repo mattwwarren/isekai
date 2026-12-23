@@ -27,7 +27,7 @@ from sqlmodel import col
 from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, PERSONA_TEXT_MAX_LEN, Floor, Persona
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.floors import personas, turn
+from isekai_oracle.floors import personas, roster, turn
 from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
 from isekai_oracle.floors.writers import (
     FloorNameOutcome,
@@ -51,7 +51,7 @@ from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallKind, ModelCallOutcome
 from isekai_oracle.motifs.run_summary import floor_section
-from isekai_oracle.services import backfill_service, generation_job_service, link_service
+from isekai_oracle.services import backfill_service, generation_job_service, link_service, taunt_service
 from isekai_oracle.tests.helpers.invention import (
     GatedClient,
     StubClient,
@@ -75,9 +75,15 @@ from isekai_oracle.tests.helpers.logs import (
     logged_text,
 )
 from isekai_oracle.tests.helpers.persona_allotment import legacy_persona_count
-from isekai_oracle.tests.integration.support.floors import _stored_document
+from isekai_oracle.tests.integration.support.floors import (
+    BRAVEST_ACTOR,
+    BRAVEST_FLOOR,
+    _stored_document,
+    floor_with_bravest,
+    seed_taunt_line,
+)
 from isekai_oracle.tests.integration.support.invention import persona_response
-from isekai_oracle.tests.integration.support.runs import FLOOR, touched_record
+from isekai_oracle.tests.integration.support.runs import FLOOR, death, touched_record
 
 WORLD = "generation-job-world"
 
@@ -1082,3 +1088,145 @@ class TestABlockedFloorRidesTheJobs:
         job = await reload_generation_job(session, job_id)
         assert job.status == JobStatus.GRANTED, job.error
         assert await _stored_document(session, world, FLOOR, rotation=1) == before | {"name": NAME}
+
+
+TAUNT_LINE = "The one above me fell quietly. I will not be quiet."
+
+
+async def _taunt_line_job(session: AsyncSession, status: JobStatus = JobStatus.QUEUED) -> tuple[Floor, UUID]:
+    document = await floor_with_bravest(session, _world())
+    return document, await seed_taunt_line(session, document, TAUNT_LINE, status, prompt_hash=None)
+
+
+class TestTheTauntLine:
+    """#1256: the boss below's line, written from floor five's document before anybody bests its bravest."""
+
+    @pytest.mark.asyncio
+    async def test_a_granted_line_is_stored_with_its_speaker_and_its_call(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        document, job_id = await _taunt_line_job(session)
+        before = await _stored_document(session, document.world, BRAVEST_FLOOR)
+        client = serve_persona(taunt_service, persona_response(TAUNT_LINE))
+
+        with capture_logs(generation_job_service.LOGGER, logging.INFO) as records:
+            await generation_job_service.run_generation_job(job_id)
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        assert job.text == TAUNT_LINE
+        boss_name, boss_archetype = roster.boss_identity(document.seed, 10)
+        assert job.response_json == {
+            "raw": persona_response(TAUNT_LINE),
+            "text": TAUNT_LINE,
+            "boss_name": boss_name,
+            "boss_archetype": boss_archetype,
+        }
+        assert client.calls == 1
+        [call] = await model_calls_for(session, job_id)
+        assert call.kind is ModelCallKind.TAUNT_LINE
+        assert call.generation_job_id == job_id
+        assert call.event_ids == [f"floor:{BRAVEST_FLOOR}"]
+        assert "generation_job_completed" in logged_events(records)
+        assert await _stored_document(session, document.world, BRAVEST_FLOOR) == before
+        assert link_service.actor_taunt_due() == []
+
+    @pytest.mark.asyncio
+    async def test_it_asks_exactly_what_the_on_demand_taunt_asks(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient], actor_factory: Callable[[], str]
+    ) -> None:
+        document, job_id = await _taunt_line_job(session)
+        serve_persona(taunt_service, persona_response(TAUNT_LINE))
+        killed = death(BRAVEST_ACTOR, BRAVEST_FLOOR).model_copy(update={"killer": actor_factory()})
+        on_demand = await taunt_service.schedule_taunt_for_death(session, document.world, killed)
+        await taunt_service.drain_jobs()
+
+        await generation_job_service.run_generation_job(job_id)
+
+        assert on_demand is not None
+        [asked] = [call.prompt_hash for call in await model_calls_for(session, on_demand)]
+        [prepared] = [call.prompt_hash for call in await model_calls_for(session, job_id)]
+        assert prepared == asked
+        assert (await reload_generation_job(session, job_id)).prompt_hash == asked
+
+    @pytest.mark.asyncio
+    async def test_a_floor_with_no_named_bravest_is_rejected_without_a_call(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        document, job_id = await _taunt_line_job(session)
+        bravestless = document.model_copy(update={"events": []}).model_dump(mode="json")
+        await session.execute(
+            update(FloorRecord).where(col(FloorRecord.world) == document.world).values(document=bravestless)
+        )
+        await session.commit()
+        client = serve_persona(taunt_service, persona_response(TAUNT_LINE))
+
+        with capture_logs(generation_job_service.LOGGER) as records:
+            await generation_job_service.run_generation_job(job_id)
+
+        assert (await reload_generation_job(session, job_id)).status == JobStatus.REJECTED
+        assert client.calls == 0
+        assert_job_fallback(
+            records, JobStatus.REJECTED, generation_job_service.NO_BRAVEST, kind=GenerationJobKind.TAUNT_LINE
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_gone_floor_is_rejected_without_a_call(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        document, job_id = await _taunt_line_job(session)
+        await session.execute(delete(FloorRecord).where(col(FloorRecord.world) == document.world))
+        await session.commit()
+        client = serve_persona(taunt_service, persona_response(TAUNT_LINE))
+
+        await generation_job_service.run_generation_job(job_id)
+
+        job = await reload_generation_job(session, job_id)
+        assert (job.status, job.error) == (JobStatus.REJECTED, generation_job_service.NO_BRAVEST)
+        assert client.calls == 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "reply",
+        ['{"nope": true}', persona_response("x" * (PERSONA_TEXT_MAX_LEN + 1))],
+        ids=["no-text", "too-long"],
+    )
+    async def test_an_unusable_reply_is_rejected(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient], reply: str
+    ) -> None:
+        _, job_id = await _taunt_line_job(session)
+        serve_persona(taunt_service, reply)
+
+        await generation_job_service.run_generation_job(job_id)
+
+        job = await reload_generation_job(session, job_id)
+        assert (job.status, job.text, job.response_json) == (JobStatus.REJECTED, None, {"raw": reply})
+        assert job.error
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("no_backoff")
+    async def test_an_unreachable_model_fails_the_job(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        _, job_id = await _taunt_line_job(session)
+        serve_persona(taunt_service, httpx.ConnectError("connection refused"))
+
+        with capture_logs(generation_job_service.LOGGER) as records:
+            await generation_job_service.run_generation_job(job_id)
+
+        job = await reload_generation_job(session, job_id)
+        assert (job.status, job.attempts) == (JobStatus.FAILED, invention_service.MAX_ATTEMPTS)
+        assert "connection refused" in str(job.error)
+        assert_job_fallback(records, JobStatus.FAILED, kind=GenerationJobKind.TAUNT_LINE)
+
+    @pytest.mark.asyncio
+    async def test_a_line_left_running_is_redriven(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        _, job_id = await _taunt_line_job(session, JobStatus.RUNNING)
+        serve_persona(taunt_service, persona_response(TAUNT_LINE))
+
+        assert await generation_job_service.redrive_unfinished(session) == 1
+        await generation_job_service.drain_jobs()
+
+        assert (await reload_generation_job(session, job_id)).status == JobStatus.GRANTED
