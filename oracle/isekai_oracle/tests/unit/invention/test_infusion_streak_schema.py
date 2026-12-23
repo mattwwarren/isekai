@@ -1,4 +1,4 @@
-"""The derived skill schema and mining excerpt under infusion, fallback, streak and the clash (RFC 0015 S3, RFC 0020 S2).
+"""The derived skill schema and mining excerpt under infusion, streak and the clash (RFC 0015 S3, RFC 0020 S2).
 
 Sits beside ``test_schema.py`` and ``test_body_pool_schema.py``: these
 assertions pin what S3 must not move. ``EventCtx`` now references

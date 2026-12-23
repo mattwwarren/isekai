@@ -216,14 +216,20 @@ class TestDescriptionsArePinned:
 
         assert "Effect `when`" in description
         assert "world fields" in description
-        assert "`red`, `social_break`, `infused_type`, `streak`, `met_by`, `pressure` and `opening` are not legal here" in description
+        assert (
+            "`red`, `social_break`, `infused_type`, `streak`, `met_by`, `pressure` and `opening` are not legal here"
+            in description
+        )
 
     def test_where_condition_is_the_motif_where_grammar(self) -> None:
         description = validate.load_schema("common")["$defs"]["where_condition"]["description"]
 
         assert "Motif pattern `where`" in description
         assert "World fields are not legal here" in description
-        assert "`red`, `social_break`, `infused_type`, `streak`, `met_by`, `pressure` and `opening` are legal here" in description
+        assert (
+            "`red`, `social_break`, `infused_type`, `streak`, `met_by`, `pressure` and `opening` are legal here"
+            in description
+        )
 
     def test_red_roll_mirrors_the_event_ctx_red(self) -> None:
         description = validate.load_schema("common")["$defs"]["red_roll"]["description"]
