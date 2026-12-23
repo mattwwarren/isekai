@@ -569,33 +569,17 @@ func _walk_to_room(target_room: String, no_route_reason: String) -> bool:
 ## A body already on the checkpoint when the floor clears gets no touch from it
 ## (`Checkpoint` has no overlap poll), so walk to a room beside it and come back.
 func _step_off_checkpoint(checkpoint_room: String) -> void:
-	var neighbour := _checkpoint_neighbour(checkpoint_room)
+	var neighbour := FullRunPolicy.checkpoint_neighbour(
+		_arena.floor_state.floor_doc,
+		_arena.floor_state.room_centers,
+		checkpoint_room,
+		_entry_room_id(),
+		_arena.floor_state.corridor_paths
+	)
 	if neighbour.is_empty():
 		_finish(false, "%s:%d" % [STUCK_NO_CHECKPOINT, _arena.floor_index])
 		return
 	_advance_to_room_or_stall(neighbour, STUCK_NAVIGATING)
-
-
-## The room one hop from the checkpoint toward the entry, else any room that
-## shares a drawn corridor with it.
-func _checkpoint_neighbour(checkpoint_room: String) -> String:
-	var floor_doc := _arena.floor_state.floor_doc
-	var corridor_paths := _arena.floor_state.corridor_paths
-	var route := FullRunPolicy.room_route(
-		floor_doc,
-		_arena.floor_state.room_centers,
-		checkpoint_room,
-		_entry_room_id(),
-		corridor_paths
-	)
-	if route.size() >= 2:
-		return route[1]
-	for edge: Array in FullRunPolicy.routed_edges(floor_doc, corridor_paths):
-		if String(edge[0]) == checkpoint_room:
-			return String(edge[1])
-		if String(edge[1]) == checkpoint_room:
-			return String(edge[0])
-	return ""
 
 
 func _checkpoint_trigger() -> Checkpoint:
@@ -835,7 +819,9 @@ func _drive_to(destination: Vector2, align_px: float = STEP_ALIGN_PX) -> void:
 	if _arena == null:
 		return
 	var in_combat := _arena.turn_controller.is_combat_for(actor)
-	var direction := _detour_heading if _detour_active else _step_direction(delta, align_px)
+	var direction := (
+		_detour_heading if _detour_active else FullRunPolicy.step_direction(delta, align_px)
+	)
 	var landed := _step(direction)
 	if landed:
 		if _detour_active:
@@ -882,28 +868,6 @@ func _end_detour() -> void:
 	_detour_side = Vector2.ZERO
 	_detour_sidesteps = 0
 	_detour_progress = 0
-
-
-func _step_direction(delta: Vector2, align_px: float = STEP_ALIGN_PX) -> Vector2:
-	var direction := Vector2.ZERO
-	if absf(delta.x) > align_px and absf(delta.y) > align_px:
-		# Align the smaller offset first. A body that was stopped at a doorway
-		# can be slightly off the corridor's centerline; taking the long axis
-		# first would drive into the wall and wait forever.
-		if absf(delta.x) < absf(delta.y):
-			direction.x = signf(delta.x)
-		else:
-			direction.y = signf(delta.y)
-	elif absf(delta.x) > absf(delta.y) + AXIS_TIE_PX:
-		direction.x = signf(delta.x)
-	elif absf(delta.y) > absf(delta.x) + AXIS_TIE_PX:
-		direction.y = signf(delta.y)
-	else:
-		# A diagonal is only used for a genuine tie. The graph's tree edges are
-		# axis-aligned, so this is mostly a deterministic fallback for a custom
-		# document or a body that was pushed off a corridor by combat.
-		direction = delta.normalized()
-	return direction
 
 
 func _release_movement() -> void:

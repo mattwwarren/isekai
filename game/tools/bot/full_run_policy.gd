@@ -2,9 +2,9 @@ class_name FullRunPolicy
 extends RefCounted
 
 ## The full-run bot's pure policy: which rooms a floor walk visits, the room
-## route between two of them, which floor events the bot can meet, and which
-## offered choice the bot takes. Stateless
-## and static, and unit-tested directly by `test_full_run_bot.gd`. Moved out of
+## route between two of them, the step toward a point, which floor events the bot
+## can meet, and which offered choice the bot takes. Stateless and static, and
+## unit-tested directly by `test_full_run_bot.gd`. Moved out of
 ## `FullRunBot` (#813), which sat near gdlint's `max-file-lines` ceiling; the bot
 ## that drives a body along these answers stays there.
 
@@ -49,6 +49,49 @@ static func routed_edges(floor_doc: Dictionary, corridor_paths: Dictionary) -> A
 		if corridor_paths.has(FloorBuilder.corridor_group_name(String(edge[0]), String(edge[1]))):
 			routed.append(edge)
 	return routed
+
+
+## The room one hop from the checkpoint toward the entry, else any room that
+## shares a drawn corridor with it.
+static func checkpoint_neighbour(
+	floor_doc: Dictionary,
+	room_centers: Dictionary,
+	checkpoint_room: String,
+	entry_room: String,
+	corridor_paths: Dictionary
+) -> String:
+	var route := room_route(floor_doc, room_centers, checkpoint_room, entry_room, corridor_paths)
+	if route.size() >= 2:
+		return route[1]
+	for edge: Array in routed_edges(floor_doc, corridor_paths):
+		if String(edge[0]) == checkpoint_room:
+			return String(edge[1])
+		if String(edge[1]) == checkpoint_room:
+			return String(edge[0])
+	return ""
+
+
+## The board step that closes `delta`: one axis at a time, or a diagonal on a tie.
+static func step_direction(delta: Vector2, align_px: float) -> Vector2:
+	var direction := Vector2.ZERO
+	if absf(delta.x) > align_px and absf(delta.y) > align_px:
+		# Align the smaller offset first. A body that was stopped at a doorway
+		# can be slightly off the corridor's centerline; taking the long axis
+		# first would drive into the wall and wait forever.
+		if absf(delta.x) < absf(delta.y):
+			direction.x = signf(delta.x)
+		else:
+			direction.y = signf(delta.y)
+	elif absf(delta.x) > absf(delta.y) + FullRunBot.AXIS_TIE_PX:
+		direction.x = signf(delta.x)
+	elif absf(delta.y) > absf(delta.x) + FullRunBot.AXIS_TIE_PX:
+		direction.y = signf(delta.y)
+	else:
+		# A diagonal is only used for a genuine tie. The graph's tree edges are
+		# axis-aligned, so this is mostly a deterministic fallback for a custom
+		# document or a body that was pushed off a corridor by combat.
+		direction = delta.normalized()
+	return direction
 
 
 ## The policy visits the entry, every other room in document order, then the
