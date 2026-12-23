@@ -131,6 +131,14 @@ def payload_of(document: JsonValue) -> dict[str, JsonValue]:
     return payload
 
 
+def object_entries(document: JsonValue, key: str) -> list[dict[str, JsonValue]]:
+    """The objects in ``document[key]``, a floor's spawns or personas, narrowed from ``JsonValue``."""
+    assert isinstance(document, dict)
+    entries = document[key]
+    assert isinstance(entries, list)
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
 def refusal(model: type[BaseModel], doc_type: str, name: str) -> list[tuple[str, tuple[int | str, ...]]]:
     """Every pydantic error ``model`` raises on one whole invalid ``doc_type`` fixture, as ``(type, loc)``."""
     with pytest.raises(ValidationError) as caught:

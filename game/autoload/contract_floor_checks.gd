@@ -53,6 +53,22 @@ const DEFEAT_SHARE_MIN := 0.0
 const DEFEAT_SHARE_MAX := 1.0
 ## The oracle raises an error type of the same name.
 const DEFEAT_SHARE_OUTSIDE_RANGE := "defeat_share_outside_range (0..1)"
+## What only a hostile spawn may carry (RFC 0021 S1), each optional and never
+## null: `rank` and `encounter` together, `spends` and `name` only with a rank.
+## Read and checked here; nothing applies them yet.
+const POINT_KEYS := ["encounter", "rank", "spends", "speed", "name"]
+const HOSTILE_ACTOR_KIND := "hostile"
+const NAMED_RANK := "unique"
+## Each rank's points, which are also how many spends it may list, and how often
+## one body may buy a spend; a spend with no cap is bounded by the points alone.
+## Also written in `floor.json` and the oracle's `contract/floor.py`.
+const RANK_POINTS := {"grunt": 1, "heavy": 2, "rare": 3, "unique": 3}
+const SPENDS := ["might", "speed", "guard", "big_blow"]
+const SPEND_CAPS := {"speed": 2, "big_blow": 1}
+## A floor's stated points: the ranked spawns' points times their `count`. The
+## oracle raises an error type of the same name.
+const POINT_TOTAL_FIELD := "point_total"
+const POINT_TOTAL_MISMATCH := "point_total_mismatch"
 
 
 static func _validate_floor(
@@ -81,7 +97,8 @@ static func _validate_floor(
 	]
 	# `boss` is optional: only a boss floor carries one (D-CADENCE). `rotation`
 	# and `name` are optional and never null (RFC 0010), and so are `ambient`,
-	# `resilience` (RFC 0012 proposal) and `pool_on_defeat` (RFC 0015 S2).
+	# `resilience` (RFC 0012 proposal), `pool_on_defeat` (RFC 0015 S2) and
+	# `point_total` (RFC 0021 S1).
 	# `respawn_after_ticks` is optional and never null (RFC 0019 S1). A present value
 	# is read, validated and ignored: B1 (#1097) removed the refill (RFC 0019 D-CLEANSE).
 	var optional := [
@@ -93,6 +110,7 @@ static func _validate_floor(
 		RESILIENCE_FIELD,
 		POOL_ON_DEFEAT_FIELD,
 		ContractLoader.FLOOR_RESPAWN_AFTER_TICKS,
+		POINT_TOTAL_FIELD,
 	]
 	if not ContractChecks.shape(doc, required, optional, where, errors):
 		return
@@ -110,9 +128,11 @@ static func _validate_floor(
 	ContractChecks.non_empty_string(doc, "stairs_room", where, errors)
 	# Optional and never null (RFC 0019 S1): integer() returns early when absent.
 	ContractChecks.integer(doc, ContractLoader.FLOOR_RESPAWN_AFTER_TICKS, 0.0, where, errors)
+	ContractChecks.integer(doc, POINT_TOTAL_FIELD, 0.0, where, errors)
 	_validate_rooms(doc, where, errors, room_kinds)
 	_validate_edges(doc, where, errors)
 	_validate_spawns(doc, where, errors, actor_kinds, damage_types)
+	_validate_point_total(doc, where, errors)
 	_validate_personas(doc, where, errors, damage_types)
 	_validate_rumors(doc, where, errors, rumor_abouts)
 	_validate_floor_events(doc, where, errors, floor_event_kinds)
@@ -192,12 +212,11 @@ static func _validate_spawns(
 		"hp_max",
 		"strike_power",
 	]
+	var optional := STAT_BLOCK_KEYS + [BLOW_TYPE_KEY] + POINT_KEYS
 	for index in spawns.size():
 		var spawn_where := "%s.spawns[%d]" % [where, index]
 		var spawn: Variant = spawns[index]
-		if not ContractChecks.shape(
-			spawn, required, STAT_BLOCK_KEYS + [BLOW_TYPE_KEY], spawn_where, errors
-		):
+		if not ContractChecks.shape(spawn, required, optional, spawn_where, errors):
 			continue
 		ContractChecks.non_empty_string(spawn, "room", spawn_where, errors)
 		ContractChecks.enum_value(spawn, "actor_kind", actor_kinds, spawn_where, errors)
@@ -211,6 +230,95 @@ static func _validate_spawns(
 			ContractChecks.non_empty_string(spawn, "persona_id", spawn_where, errors)
 		_validate_stat_block(spawn, spawn_where, errors, damage_types)
 		ContractChecks.enum_value(spawn, BLOW_TYPE_KEY, damage_types, spawn_where, errors)
+		_validate_point_fields(spawn, spawn_where, errors)
+
+
+## The five keys of RFC 0021 S1 on one spawn: each value on its own, then the
+## rules between them, written out by hand as `_validate_floor_events`' are.
+## `str()` first where a value is compared to a string: a malformed one may be of
+## any type, and GDScript's `==` between unlike types is a script error.
+static func _validate_point_fields(spawn: Dictionary, where: String, errors: Array) -> void:
+	ContractChecks.non_empty_string(spawn, "encounter", where, errors)
+	ContractChecks.enum_value(spawn, "rank", RANK_POINTS.keys(), where, errors)
+	ContractChecks.non_empty_string(spawn, "name", where, errors)
+	ContractChecks.bounded_string(spawn, "name", ContractLoader.PERSONA_NAME_MAX_LEN, where, errors)
+	_validate_speed(spawn, where, errors)
+	_validate_spends(spawn, where, errors)
+	if str(spawn.get("actor_kind")) != HOSTILE_ACTOR_KIND:
+		for key: String in POINT_KEYS:
+			if spawn.has(key):
+				errors.append("%s: %s rides only a hostile spawn" % [where, key])
+	if spawn.has("rank") != spawn.has("encounter"):
+		errors.append("%s: rank and encounter appear together or not at all" % where)
+	if spawn.has("spends") and not spawn.has("rank"):
+		errors.append("%s: spends needs a rank" % where)
+	if spawn.has("name") and str(spawn.get("rank")) != NAMED_RANK:
+		errors.append("%s: name rides only a unique spawn" % where)
+
+
+## Finite is checked here because the schema cannot say it; NaN and infinity are
+## numbers to `is_number`.
+static func _validate_speed(spawn: Dictionary, where: String, errors: Array) -> void:
+	if not spawn.has("speed"):
+		return
+	var speed: Variant = spawn["speed"]
+	if not ContractChecks.is_number(speed) or not is_finite(speed) or speed <= 0.0:
+		errors.append("%s.speed: expected a finite number above 0" % where)
+
+
+## Each entry from `SPENDS`, no more of one than its cap, and no more in all than
+## the rank's points. An unreadable rank is `enum_value`'s to report, so the
+## budget is judged only against a known one.
+static func _validate_spends(spawn: Dictionary, where: String, errors: Array) -> void:
+	if not spawn.has("spends"):
+		return
+	var spends: Variant = spawn["spends"]
+	if typeof(spends) != TYPE_ARRAY:
+		errors.append("%s.spends: expected an array" % where)
+		return
+	for index: int in spends.size():
+		if not spends[index] in SPENDS:
+			errors.append(
+				"%s.spends[%d]: %s is not a legal value" % [where, index, str(spends[index])]
+			)
+	for spend: String in SPEND_CAPS:
+		var bought: int = spends.count(spend)
+		if bought > SPEND_CAPS[spend]:
+			errors.append(
+				(
+					"%s.spends: %s bought %d times, at most %d"
+					% [where, spend, bought, SPEND_CAPS[spend]]
+				)
+			)
+	var rank: Variant = spawn.get("rank")
+	if RANK_POINTS.has(rank) and spends.size() > RANK_POINTS[rank]:
+		errors.append(
+			"%s.spends: %d on a %s, worth %d" % [where, spends.size(), rank, RANK_POINTS[rank]]
+		)
+
+
+## `point_total` against the ranked spawns, which no schema can compute. An
+## unranked spawn counts nothing. A total, a rank or a count that cannot be read
+## is already reported by its own check, so no sum is judged against it.
+static func _validate_point_total(doc: Dictionary, where: String, errors: Array) -> void:
+	var stated: Variant = doc.get(POINT_TOTAL_FIELD)
+	var spawns: Variant = doc.get("spawns")
+	if not ContractChecks.is_integer(stated) or typeof(spawns) != TYPE_ARRAY:
+		return
+	var placed := 0.0
+	for spawn: Variant in spawns:
+		if typeof(spawn) != TYPE_DICTIONARY or not spawn.has("rank"):
+			continue
+		if not RANK_POINTS.has(spawn["rank"]) or not ContractChecks.is_integer(spawn.get("count")):
+			return
+		placed += RANK_POINTS[spawn["rank"]] * spawn["count"]
+	if placed != stated:
+		errors.append(
+			(
+				"%s.%s: %s (states %d, spawns sum to %d)"
+				% [where, POINT_TOTAL_FIELD, POINT_TOTAL_MISMATCH, stated, placed]
+			)
+		)
 
 
 static func _validate_personas(

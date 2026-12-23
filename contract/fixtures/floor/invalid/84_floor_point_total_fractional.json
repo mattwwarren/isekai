@@ -1,0 +1,24 @@
+{
+  "_reason": "point_total is 0.5; it is a whole number of points (RFC 0021 S1)",
+  "id": "floor:world-1:2",
+  "world": "world-1",
+  "floor": 2,
+  "seed": 4242,
+  "rooms": [
+    {
+      "id": "room:0",
+      "kind": "entry",
+      "depth": 0,
+      "w": 6,
+      "h": 6
+    }
+  ],
+  "edges": [],
+  "spawns": [],
+  "personas": [],
+  "rumors": [],
+  "checkpoint": "room:0",
+  "heal_on_kill": 1.0,
+  "stairs_room": "room:0",
+  "point_total": 0.5
+}

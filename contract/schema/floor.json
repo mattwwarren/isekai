@@ -83,6 +83,11 @@
     "resilience": {
       "description": "This floor's resilience, one whole number from 0 to 100 on the world scale (RFC 0012 proposal), not a per-type map; 0 is legal. Optional, and never null: absent means the floor carries none and behaves exactly as before. Nothing generates it yet, and what reads it is a later ticket's.",
       "$ref": "common.json#/$defs/world_scale"
+    },
+    "point_total": {
+      "description": "The points this floor placed on its ranked spawns (RFC 0021 S1): grunt 1, heavy 2, rare 3 and unique 3, each times its spawn's `count`, unranked spawns counting nothing. Optional, and never null: absent means the floor states no total, and `0` is legal and present. JSON Schema cannot compute the sum, so both validators check it as `point_total_mismatch`. Nothing generates it yet.",
+      "type": "integer",
+      "minimum": 0
     }
   },
   "required": [
@@ -165,6 +170,33 @@
         "blow_type": {
           "description": "The damage type this body's blows carry (RFC 0014 S2, D-BLOWTYPE proposal, not yet in ARCHITECTURE.md; D-TYPE): one of `common.json#/$defs/damage_type`, reserved `dark` and `light` included and inert. A spawn only: a persona and a boss do not carry it. Optional, and never null: absent means an untyped blow and behaves exactly as before.",
           "$ref": "common.json#/$defs/damage_type"
+        },
+        "encounter": {
+          "description": "The id of the encounter this entry belongs to (RFC 0021 S1): entries sharing an id are one group. Present exactly when `rank` is, on a hostile spawn only. Optional, and never null: absent means the entry belongs to none. Nothing generates or applies it yet.",
+          "type": "string",
+          "minLength": 1
+        },
+        "rank": {
+          "description": "What each body from this entry is worth in points (RFC 0021 S1): `grunt` 1, `heavy` 2, `rare` 3, `unique` 3. Present exactly when `encounter` is, on a hostile spawn only. Optional, and never null: absent means unranked, exactly as before. Nothing generates or applies it yet.",
+          "type": "string",
+          "enum": ["grunt", "heavy", "rare", "unique"]
+        },
+        "spends": {
+          "description": "What this body's points bought (RFC 0021 S1), at most one entry per point its `rank` is worth: `speed` at most twice, `big_blow` at most once, `might` and `guard` as often as the points allow. Needs a `rank`. It may be empty or leave points unspent. Optional, and never null. Nothing generates or applies it yet.",
+          "type": "array",
+          "maxItems": 3,
+          "items": { "type": "string", "enum": ["might", "speed", "guard", "big_blow"] }
+        },
+        "speed": {
+          "description": "How fast this body acts (RFC 0021 S1): a finite number above 0, checked against no `spends`. A hostile spawn only, ranked or not. Optional, and never null: absent means the speed every body has today. Nothing generates or applies it yet.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "name": {
+          "description": "A unique's own name (RFC 0021 S1), at most 40 characters, the bound a persona's name has. Only a spawn of rank `unique` carries one, and it need not. Optional, and never null. Nothing generates or applies it yet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
         }
       },
       "required": [
@@ -177,7 +209,39 @@
         "hp_max",
         "strike_power"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "dependentRequired": {
+        "rank": ["encounter"],
+        "encounter": ["rank"],
+        "spends": ["rank"],
+        "name": ["rank"]
+      },
+      "allOf": [
+        {
+          "if": { "not": { "properties": { "actor_kind": { "const": "hostile" } }, "required": ["actor_kind"] } },
+          "then": {
+            "properties": { "encounter": false, "rank": false, "spends": false, "speed": false, "name": false }
+          }
+        },
+        {
+          "if": { "required": ["name"] },
+          "then": { "properties": { "rank": { "const": "unique" } } }
+        },
+        {
+          "if": { "properties": { "rank": { "const": "grunt" } }, "required": ["rank"] },
+          "then": { "properties": { "spends": { "maxItems": 1 } } }
+        },
+        {
+          "if": { "properties": { "rank": { "const": "heavy" } }, "required": ["rank"] },
+          "then": { "properties": { "spends": { "maxItems": 2 } } }
+        },
+        {
+          "properties": { "spends": { "contains": { "const": "speed" }, "minContains": 0, "maxContains": 2 } }
+        },
+        {
+          "properties": { "spends": { "contains": { "const": "big_blow" }, "minContains": 0, "maxContains": 1 } }
+        }
+      ]
     },
     "persona": {
       "type": "object",

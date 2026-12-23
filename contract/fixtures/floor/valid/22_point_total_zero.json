@@ -1,0 +1,31 @@
+{
+  "_note": "RFC 0021 S1: a point_total of 0 is present, not absent, and an unranked spawn adds nothing to it.",
+  "id": "floor:world-1:2",
+  "world": "world-1",
+  "floor": 2,
+  "seed": 4242,
+  "rooms": [
+    { "id": "room:0", "kind": "entry", "depth": 0, "w": 6, "h": 6 },
+    { "id": "room:1", "kind": "chamber", "depth": 1, "w": 8, "h": 6 }
+  ],
+  "edges": [["room:0", "room:1"]],
+  "spawns": [
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 0,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 100,
+      "strike_power": 12
+    }
+  ],
+  "personas": [],
+  "rumors": [],
+  "checkpoint": "room:0",
+  "heal_on_kill": 1.0,
+  "stairs_room": "room:1",
+  "point_total": 0,
+  "events": []
+}

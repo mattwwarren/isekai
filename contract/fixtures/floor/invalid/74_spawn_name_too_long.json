@@ -1,0 +1,37 @@
+{
+  "_reason": "a unique's name is 41 characters, one past the 40 a persona's name may have (RFC 0021 S1)",
+  "id": "floor:world-1:2",
+  "world": "world-1",
+  "floor": 2,
+  "seed": 4242,
+  "rooms": [
+    {
+      "id": "room:0",
+      "kind": "entry",
+      "depth": 0,
+      "w": 6,
+      "h": 6
+    }
+  ],
+  "edges": [],
+  "spawns": [
+    {
+      "room": "room:0",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 0,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 100,
+      "strike_power": 12,
+      "encounter": "encounter:0",
+      "rank": "unique",
+      "name": "OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO"
+    }
+  ],
+  "personas": [],
+  "rumors": [],
+  "checkpoint": "room:0",
+  "heal_on_kill": 1.0,
+  "stairs_room": "room:0"
+}

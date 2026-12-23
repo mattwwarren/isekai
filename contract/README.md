@@ -826,6 +826,100 @@ RFC 0019 A3 (#1096, D-RUMORCARRY and D-WANDER as proposed, not yet in ARCHITECTU
 - Rollback: rolling the oracle below S1 is unsafe once a floor carrying `kind` is stored (a refusal, as above). Rolling to the A2 build is readable, since `PersonaKind` already has `adventurer`, but it re-enables the backfill of a stamped adventurer, replacing it with a kind-less static persona: a behavior regression, not a refusal. Stored floors are never edited, so a stamped `kind` stays.
 - Empty `rumors`. Rumors follow their carriers: a floor with no adventurer or kin generates none, so a floor's `rumors` may be `[]` (the schema requires the key, not an item), and every rotation-zero floor holds none. Record rumors (`about: player`) are minted only on the floor that carries the lost, and only she holds them. A stored floor keeps the rumors it was built with.
 
+## Ranks, encounters, spends, speed and name on a spawn (RFC 0021 S1)
+
+Proposals D-RANK, D-ENCOUNTER, D-SPEND, D-FLOORPOINTS and D-POINTWRITER, not yet
+in ARCHITECTURE.md. A hostile `spawn` may carry five optional keys, and a floor
+one. S1 accepts, checks and preserves them. Nothing writes or applies them yet:
+a floor carrying them plays exactly as one without, and `ISEKAI_FLOOR_POINTS`,
+the setting that will write them, does not exist until A1.
+
+- `encounter` is a non-empty string, the id of the group the entry belongs to.
+- `rank` is `grunt`, `heavy`, `rare` or `unique`, worth 1, 2, 3 and 3 points a
+  body. `rank` and `encounter` appear together or not at all.
+- `spends` lists what those points bought, each `might`, `speed`, `guard` or
+  `big_blow`. It needs a `rank` and has at most as many entries as the rank's
+  points; `speed` may appear at most twice and `big_blow` at most once, while
+  `might` and `guard` may repeat within the points. It may be empty or leave
+  points unspent.
+- `speed` is a finite number above 0. It needs no `rank`, and nothing checks it
+  against `spends`.
+- `name` is 1 to 40 characters, the bound a persona's name has. Only a `unique`
+  carries one, and it need not.
+- `point_total`, on the floor, is a whole number of at least 0: the sum over
+  ranked spawns of the rank's points times `count`. An unranked spawn counts
+  nothing. `0` is present, not absent.
+
+All six are optional and never null, and no reader infers a missing one. A spawn
+that is not `hostile` may carry none of the five. A floor without the six dumps
+byte-identically to one written before they existed.
+
+The schema states every rule but two. JSON Schema cannot compute the sum, and it
+cannot say that a number is finite, so only the two readers check those. A wrong
+sum is therefore schema-valid, no fixture carries one, and both suites reach it
+by changing a valid document.
+
+Refusals:
+
+- Oracle, on one field: a null is a `value_error` at that field (`... must be
+  omitted, not null`), an unknown rank or spend a `literal_error`, a speed of 0
+  or below `greater_than`, a speed that is not finite `finite_number`, an empty
+  or over-long string `string_too_short` or `string_too_long`, and a
+  `point_total` that is negative or not whole `greater_than_equal` or `int_type`.
+- Oracle, between fields: a `value_error` at `spawns.<i>` whose message names the
+  rule. A wrong sum is `point_total_mismatch` on the floor itself.
+- Game, on one field: `<where>.rank: <value> is not a legal value`,
+  `<where>.spends[<n>]: <value> is not a legal value`,
+  `<where>.speed: expected a finite number above 0`, and the generic string,
+  array and integer messages.
+- Game, between fields: `<where>: <key> rides only a hostile spawn`,
+  `<where>: rank and encounter appear together or not at all`,
+  `<where>: spends needs a rank`, `<where>: name rides only a unique spawn`,
+  `<where>.spends: <n> on a <rank>, worth <points>`,
+  `<where>.spends: <spend> bought <n> times, at most <cap>` and
+  `floor.point_total: point_total_mismatch (states <n>, spawns sum to <n>)`.
+
+The oracle's model is strict about `point_total`, as it is about `resilience`:
+it refuses `7.0`, which the schema and the game accept.
+
+The points and caps live in three places: `schema/floor.json`, the oracle's
+`contract/floor.py` (`RANK_POINTS`, `SPEND_CAPS`) and the game's
+`ContractFloorChecks`. `test_floor_point_pool.py` and
+`test_contract_floor_points.gd` each tie their side's copy to the schema's.
+
+### Deploy order (D-POINTWRITER)
+
+Every game applies the fields before anything writes them:
+
+1. S1, this build, on every oracle instance. An older oracle refuses a stored
+   floor carrying any of the six (`extra_forbidden`).
+2. Then B1, B2 and B4 on every installed game build. An older game refuses the
+   whole floor (`unexpected key`). A game with S1 alone is not enough: it accepts
+   the floor and ignores the fields, so a rare would play at a grunt's pressure
+   and pay.
+3. Only then `ISEKAI_FLOOR_POINTS` on (A1). It ships default off, and off,
+   generation is byte-identical to before.
+
+Offline and co-op have no oracle to wait for. A host sends its floor document to
+the peers that join it, so every peer needs B1, B2 and B4 before any host runs
+B3, the offline generator that writes the fields.
+
+What a stored floor keeps:
+
+- A floor stored before the setting is on carries no rank and plays as it does
+  today. No reader adds one, and there is no migration.
+- Turning the setting off changes future floors only. A floor stored with ranks
+  keeps them, because a stored floor is never edited.
+
+The point past which a rollback is unsafe is the first stored floor that carries
+a rank. After it, rolling an oracle back below S1 makes that floor unreadable
+there, and rolling a game back below B2 either refuses the floor (below S1) or
+plays it without its ranks. Turning the setting off first does not help, because
+the floor is already stored.
+
+No `hello` capability is added: a floor is fetched over HTTP, not sent on the
+link, so the order above is a procedure the operator follows, not a mechanism.
+
 ## Time in effects (RFC 0012 A6, D-TICKS)
 
 D-TICKS (ARCHITECTURE.md): an effect's time is

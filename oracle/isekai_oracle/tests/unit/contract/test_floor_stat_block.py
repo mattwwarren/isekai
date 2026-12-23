@@ -38,7 +38,7 @@ from isekai_oracle.contract.floor import (
     Persona,
     Spawn,
 )
-from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, refusal
+from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, object_entries, refusal
 
 STAT_BLOCK_FIELDS = {"attributes", "resist"}
 CARRIERS: list[tuple[str, type[Spawn] | type[Persona] | type[Boss]]] = [
@@ -79,13 +79,6 @@ def _carrier(definition: str) -> dict[str, JsonValue]:
         carrier = entries[0]
     assert isinstance(carrier, dict)
     return copy.deepcopy(carrier)
-
-
-def _entries(document: JsonValue, key: str) -> list[dict[str, JsonValue]]:
-    assert isinstance(document, dict)
-    entries = document[key]
-    assert isinstance(entries, list)
-    return [entry for entry in entries if isinstance(entry, dict)]
 
 
 @pytest.mark.parametrize(("definition", "model"), CARRIERS)
@@ -144,8 +137,8 @@ def test_a_floor_carrying_blocks_is_valid_on_both_sides_and_round_trips(name: st
 def test_every_block_in_the_with_fixture_survives_intact() -> None:
     dumped = validate.round_trip("floor", doc_fixture("floor", "valid", WITH_BLOCK))
 
-    hostile, oreni_spawn, vess_spawn = _entries(dumped, "spawns")
-    oreni, vess = _entries(dumped, "personas")
+    hostile, oreni_spawn, vess_spawn = object_entries(dumped, "spawns")
+    oreni, vess = object_entries(dumped, "personas")
     assert isinstance(dumped, dict)
     boss = dumped["boss"]
     assert isinstance(boss, dict)
@@ -165,7 +158,7 @@ def test_a_spawn_without_the_block_dumps_without_it() -> None:
     dumped = validate.round_trip("floor", document)
 
     assert dumped == document
-    assert all(not STAT_BLOCK_FIELDS & set(spawn) for spawn in _entries(dumped, "spawns"))
+    assert all(not STAT_BLOCK_FIELDS & set(spawn) for spawn in object_entries(dumped, "spawns"))
 
 
 def test_a_persona_and_a_boss_without_the_block_dump_without_it() -> None:
@@ -174,7 +167,7 @@ def test_a_persona_and_a_boss_without_the_block_dump_without_it() -> None:
     dumped = validate.round_trip("floor", document)
 
     assert dumped == document
-    assert all(not STAT_BLOCK_FIELDS & set(persona) for persona in _entries(dumped, "personas"))
+    assert all(not STAT_BLOCK_FIELDS & set(persona) for persona in object_entries(dumped, "personas"))
     assert isinstance(dumped, dict)
     boss = dumped["boss"]
     assert isinstance(boss, dict)
