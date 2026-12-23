@@ -551,14 +551,21 @@ because that decision index was not recorded when they were written. The field
 names landed in #431 (PR #444).
 See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions).
 
-### D-SPEED — Speed comes from the spawn, and is 1.0 for everything that ships
-A body's `speed` is set where the body is created, and every body ships at 1.0;
-no contract document carries a speed field yet. At uniform speed the clock is
-one action per body per rotation, the equivalence proven before anything was
-tuned. Deriving speed from the attribute gap is D-TEMPO's, in RFC 0005, which
-is a draft and not the contract; until it is carried here, a plan treats speed
-as spawn data.
+### D-SPEED — Speed comes from the spawn, and is 1.0 unless the spawn supplies it
+A body's `speed` is set where the body is created, and is 1.0 unless its spawn
+supplies one. A floor's hostile spawn may carry an optional `speed` (RFC 0021
+S1), already resolved: it is applied as written, and the spawn's `spends` never
+raise it again. A spawn without it, as on every legacy floor, runs at 1.0. At
+uniform speed the clock is one action per body per rotation, the equivalence
+proven before anything was tuned. Deriving speed from the attribute gap is
+D-TEMPO's, in RFC 0005, which is a draft and not the contract; until it is
+carried here, a plan treats speed as spawn data.
 See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions).
+Recorded directly, 2026-12-23:
+[RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s S1 put the
+field on the contract (#1281). The game did not apply it when this was recorded
+(B1, #1285), so every body still ran at 1.0. No clock rule changes. Evidence:
+plan review for #1285 (#1299).
 
 ### D-PACE — Time is paced relative to the fastest thing on the field
 The beat between two player decisions plays at a pace normalised to the fastest
@@ -794,14 +801,21 @@ Carried as shipped, 2026-12-23 (#1228): PR #1237 and PR #1266.
 Pressure is the sum of the gap of `str` against the striker's `con`, times a
 weight, over the countering body and every other living hostile that has the
 striker inside its own strike reach. The floor's boss weighs 5 and every other
-body, the bravest included, weighs 1 (starting values): each gap is below 1.0,
-so unweighted, no lone boss could match the 1.5 that three husks press between
-equals. The countering body counts whatever its disposition; a joining body
-must be hostile, but joins even if it could not itself react. Joining is by
-reach at the moment of the strike and never by horde group, so D-GROUP is
-unchanged. A joining body pays nothing and emits no Event.
+unranked body, the bravest included, weighs 1 (starting values): each gap is
+below 1.0, so unweighted, no lone boss could match the 1.5 that three husks
+press between equals. A ranked ordinary body weighs its rank's points instead: a
+grunt 1, a heavy 2, and a rare or a unique 3 (starting values), so at equal
+attributes one rare can reach stumble alone. The countering body counts whatever
+its disposition; a joining body must be hostile, but joins even if it could not
+itself react. Joining is by reach at the moment of the strike and never by horde
+group, so D-GROUP is unchanged. A joining body pays nothing and emits no Event.
 See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
 Carried as shipped, 2026-12-23 (#1228): PR #1245.
+Recorded directly, 2026-12-23: the ranked weights are
+[RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
+D-POINTPRESS (not carried here; #1292), and had not shipped when recorded (B1,
+#1285). Evidence: plan review for #1285 found them in conflict with this entry
+(#1299).
 
 ### D-LADDER — Pressure picks what a lost clash costs
 Four rungs in rising order: turned (no cost), stumble (one action lost), chip (a
@@ -811,15 +825,22 @@ is counted on the striker's own turns: every verb tried on its next turn is
 refused, and a board step spends that turn. A driven body no turn clock commits
 is staggered one action's worth of clock ticks instead. The rungs start at 1.2,
 2.0 and 2.6 pressure and the chip is 4 HP, all tuning E1 did not change: between
-equals one or two ordinary bodies turn a blow, three stumble the striker, four
-chip it and six draw a backlash, and a lone boss chips, needing a lead of just
-over 2 in `str` over the striker's `con` to draw a backlash. A drawn counter
-uses the ladder in place of the fixed parry stagger; a player's chosen parry
-keeps that stagger on the attacker.
+equals one or two unranked ordinary bodies turn a blow, three stumble the
+striker, four chip it and six draw a backlash, and a lone boss chips, needing a
+lead of just over 2 in `str` over the striker's `con` to draw a backlash. Ranked
+ordinary bodies count their points (D-PRESSURE) instead of their number: between
+equals 3 points in reach stumble the striker, 4 chip it and 6 draw a backlash,
+so one rare can reach stumble alone and one heavy cannot. A drawn counter uses
+the ladder in place of the fixed parry stagger; a player's chosen parry keeps
+that stagger on the attacker.
 See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
 Carried as shipped, 2026-12-23 (#1228): PR #1245 and PR #1254;
 [the E1 bot report](docs/playtests/2026-12-22-1224-clash-pace.md), which saw
 turned and stumble only.
+Recorded directly, 2026-12-23: the count by points is
+[RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
+D-POINTPRESS (not carried here; #1292), and had not shipped when recorded (B1,
+#1285). The thresholds do not move. Evidence: plan review for #1285 (#1299).
 
 ### D-OPENING — A chosen answer that works leaves an opening
 A player whose chosen dodge avoided a blow, or whose chosen block parried one,
@@ -1168,8 +1189,18 @@ See [RFC 0008](docs/rfcs/0008-the-record-and-the-false-bottom.md#resolved-decisi
 ### D-HEAL — Heal on kill is a floor field
 `heal_on_kill` lives on the floor document: 1.0 through floor four, 0.5 from
 floor five, and 0.25 on boss floors. `RunState.KILL_HEAL_FRACTION` is only the
-offline default.
+offline default. A boss, a bravest and any unranked body pay as before,
+including the division of defeat XP by three on floors zero to four. A ranked
+body's defeat instead pays its rank's points (grunt 1, heavy 2, rare and unique
+3) divided by three of the floor's full `heal_on_kill`, of its `pool_on_defeat`
+refund shares and of the defeat XP, so a rare pays a whole one. Each of the
+three is scaled through its own constant, so the heal can be lowered alone. A
+ranked body's XP is not also divided by the floor-zero-to-four three.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+Recorded directly, 2026-12-23: the ranked payout is
+[RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
+D-POINTPAY (not carried here; #1292), and had not shipped when recorded (B1,
+#1285). Evidence: plan review for #1285 (#1299).
 
 ### D-CALM — Calm is a fourth vital and sets how deep a meditation reaches
 Calm takes D-VITALS's existing shape: credited from the `meditate` event the
