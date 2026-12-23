@@ -612,7 +612,7 @@ func _on_event_submitted(event: Dictionary) -> void:
 		return
 	var me := actor.actor_id
 	_pace.note_event(me, event)
-	if String(event.get("actor", "")) != me and String(event.get("target", "")) != me:
+	if str(event.get("actor", "")) != me and str(event.get("target", "")) != me:
 		return
 	var vitals := {
 		"hp_pct": actor.hp_percent(),
