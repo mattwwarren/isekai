@@ -5,9 +5,9 @@ extends CharacterBody2D
 ## two stagger deadlines, the shock deadline, the block flag, and two turn-scoped
 ## flags beside them. `stagger` and the shock are on the run clock and `stumble` on
 ## the body's own turns; D-WALL allows both, and `is_staggered` reads the two stagger
-## deadlines. A shock stops a body reacting, never deciding (`Clash`). A dodge and a fresh block press have no
-## window at all (D-WINDOW): each answers every attack that lands before the
-## body's own next decision, which `VerbController._resolve` closes.
+## deadlines. A shock stops a body reacting, never deciding (`Clash`). A dodge and a
+## fresh block press have no window at all (D-WINDOW): each answers every attack that
+## lands before the body's own next decision, which `VerbController._resolve` closes.
 ##
 ## Split out from `Actor` because B2 gave that class a second, unrelated clock
 ## — the social one (observation windows, break states) — and one class holding
