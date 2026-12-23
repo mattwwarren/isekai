@@ -1158,6 +1158,34 @@ async def _model_call_slot(
         yield
 
 
+@dataclasses.dataclass(frozen=True)
+class _ClaimedJob:
+    """The claimed row's columns as this task read them, so nothing after the claim reads the ORM object."""
+
+    id: UUID
+    actor: str
+    motif_id: str
+    crossing: MotifCrossing
+    claim_token: str
+    parent_skill_id: str | None
+    second_parent_skill_id: str | None
+    teacher_persona_id: str | None
+    teacher_text: str | None
+    offer_id: str | None
+
+
+@dataclasses.dataclass(frozen=True)
+class _Answer:
+    """What one ask came to: the model's reply and how it was judged, or the error that left it unanswered."""
+
+    raw: str | None
+    attempts: int
+    error: Exception | None
+    prompt_hash: str
+    outcome: _Outcome | None = None
+    """``None`` exactly when ``raw`` is: an unanswered ask has nothing to judge."""
+
+
 async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient | None, claim: dict[str, str]) -> None:
     """Claim one job and drive it to a terminal status.
 
@@ -1167,10 +1195,10 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     here. Accepting ``running`` too (as if it might still be unclaimed) is
     exactly the gap that let two tasks both run the pipeline and both grant.
 
-    Everything from here on works off local variables, not the ORM object:
+    Everything from here on works off the ``_ClaimedJob`` snapshot, not the ORM object:
     the row's claim can be reset out from under this task by a redrive that
     lands while it is genuinely still working (a rolling restart is the
-    realistic trigger), so re-reading ``job`` after the claim commit would
+    realistic trigger), so re-reading ``row`` after the claim commit would
     silently pick up someone else's state. ``_terminate``/``_grant`` are the
     only writes left, and both are a compare-and-swap on ``status='running'``
     -- if this task's claim was stolen, that update affects zero rows and
@@ -1202,97 +1230,38 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     the bound cuts writes one ``timeout`` ``model_call`` row
     (``RecordingModelClient.record_cancelled``, #873).
     """
-    job: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
-    if job is None or job.status != JobStatus.QUEUED:
+    row: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
+    if row is None or row.status != JobStatus.QUEUED:
         return
-
-    actor = job.actor
-    motif_id = job.motif_id
-    crossing = crossing_from_json(job.crossing_json)
-    parent_skill_id = job.parent_skill_id
-    second_parent_skill_id = job.second_parent_skill_id
-    teacher_persona_id = job.teacher_persona_id
-    teacher_text = job.teacher_text
-    offer_id = job.offer_id
 
     # Before the claim, with no await since the guard above: no reader can see
     # this row ``running`` before its marker exists (#687).
-    claim_token = _mark_claim(job, claim)
+    job = _claim_job(row, claim)
     await session.commit()
 
-    ancestry = await _resolve_ancestry(session, parent_skill_id, second_parent_skill_id, crossing)
-    prompt, prompt_hash = await _stamp_prompt(session, job_id, crossing, ancestry, teacher_text)
-
-    client = model_client or default_model_client()
-    # One derivation for the provenance row and the slot's deferral log (#916).
-    kind = _job_kind(parent_skill_id, teacher_persona_id, offer_id)
-    recorder = RecordingModelClient(
-        client,
-        # ``model``/``base_url`` are passed unconditionally and nulled by
-        # ``CallProvenance`` for anything but a live client, so the "an endpoint
-        # only appears on a real capture" rule has one home rather than two.
-        CallProvenance(
-            kind=kind,
-            job_id=job_id,
-            client_kind=classify_client_kind(client),
-            motif_id=motif_id,
-            event_ids=crossing.event_ids,
-            prompt_hash=prompt_hash,
-            model=settings.oracle_model_name,
-            base_url=settings.oracle_model_base_url,
-        ),
-    )
-    async with _model_call_slot(job_id, actor, motif_id, offer_id, kind):
-        if await _retired_while_waiting(session, job_id, offer_id=offer_id, actor=actor, motif_id=motif_id):
-            return
-        offer_progress.progress.thinking(job_id)
-        raw, attempts, transport_error = await bounded_call(
-            recorder,
-            prompt,
-            complete_with_provenance,
-            bound=job_bound_s(),
-            bound_name=INVENTION_JOB_BOUND_ERROR_KEY,
-        )
-    context = _job_context(job_id, actor, motif_id, attempts)
-
-    if raw is None:
-        # Only the job bound is audited; transport failures are returned by the retry helper.
-        bound_audit = (
-            _transition_audit(
-                job_id,
-                actor=actor,
-                next_status=JobStatus.FAILED,
-                reason=str(transport_error),
-                exception_class=type(transport_error).__name__,
-            )
-            if isinstance(transport_error, JobBoundExceededError)
-            else None
-        )
-        judged = _JudgedJob(
-            job_id=job_id, attempts=attempts, prompt_hash=prompt_hash, claim_token=claim_token, audit=bound_audit
-        )
-        claimed = await _terminate(session, judged, JobStatus.FAILED, error=str(transport_error))
-        if claimed:
-            LOGGER.info("invention_job_failed", extra=context | {"error": str(transport_error)})
-        else:
-            LOGGER.warning("invention_job_claim_lost", extra=context)
+    ancestry = await _resolve_ancestry(session, job.parent_skill_id, job.second_parent_skill_id, job.crossing)
+    answer = await _ask_once(session, job, ancestry, model_client)
+    if answer is None:
+        return
+    context = _job_context(job.id, job.actor, job.motif_id, answer.attempts)
+    outcome = answer.outcome
+    if outcome is None:
+        await _end_unanswered(session, job, answer, context)
         return
 
-    offer_progress.progress.validating(job_id)
-    outcome = await asyncio.to_thread(_judge, raw, crossing, prompt_hash, ancestry, teacher_persona_id)
     skill_document = None if outcome.skill is None else outcome.skill.model_dump(mode="json", by_alias=True)
     judged = _JudgedJob(
-        job_id=job_id,
-        attempts=attempts,
+        job_id=job.id,
+        attempts=answer.attempts,
         # ``document`` is the model's raw answer; ``skill`` is the validated,
         # budget-scaled one. An offer's grant happens later, from the row alone,
         # and only the second of those is the thing that would be granted.
-        response_json={"raw": raw, "document": outcome.document, "skill": skill_document},
+        response_json={"raw": answer.raw, "document": outcome.document, "skill": skill_document},
         balance_code=outcome.balance_code,
         balance_delta=outcome.balance_delta,
         skill_id=None if outcome.skill is None else outcome.skill.id,
-        prompt_hash=prompt_hash,
-        claim_token=claim_token,
+        prompt_hash=answer.prompt_hash,
+        claim_token=job.claim_token,
         retires=ancestry.retires,
     )
 
@@ -1304,12 +1273,12 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             LOGGER.warning("invention_job_claim_lost", extra=context)
         return
 
-    if offer_id is not None:
-        if await _hold_as_candidate(session, judged, context, offer_id=offer_id, skill_id=outcome.skill.id):
+    if job.offer_id is not None:
+        if await _hold_as_candidate(session, judged, context, offer_id=job.offer_id, skill_id=outcome.skill.id):
             _log_balance_gate_recorded(context, outcome)
         return
 
-    granted = await _grant(session, judged, crossing, outcome.skill)
+    granted = await _grant(session, judged, job.crossing, outcome.skill)
     if granted:
         LOGGER.info(
             "skill_granted",
@@ -1317,6 +1286,98 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             | {"skill_id": outcome.skill.id, "skill_name": outcome.skill.name, "power_total": outcome.power_total},
         )
         _log_balance_gate_recorded(context, outcome)
+    else:
+        LOGGER.warning("invention_job_claim_lost", extra=context)
+
+
+def _claim_job(row: InventionJob, claim: dict[str, str]) -> _ClaimedJob:
+    """Mark ``row`` claimed and snapshot the columns the rest of ``_work`` needs."""
+    return _ClaimedJob(
+        id=row.id,
+        actor=row.actor,
+        motif_id=row.motif_id,
+        crossing=crossing_from_json(row.crossing_json),
+        claim_token=_mark_claim(row, claim),
+        parent_skill_id=row.parent_skill_id,
+        second_parent_skill_id=row.second_parent_skill_id,
+        teacher_persona_id=row.teacher_persona_id,
+        teacher_text=row.teacher_text,
+        offer_id=row.offer_id,
+    )
+
+
+async def _ask_once(
+    session: AsyncSession, job: _ClaimedJob, ancestry: _Ancestry, model_client: ModelClient | None
+) -> _Answer | None:
+    """One ask of the model, slot and bound included, and its judgement off the slot.
+
+    ``None`` when the candidate was retired while it waited for its slot, so no call was made.
+    """
+    prompt, prompt_hash = await _stamp_prompt(session, job, ancestry)
+
+    client = model_client or default_model_client()
+    # One derivation for the provenance row and the slot's deferral log (#916).
+    kind = _job_kind(job.parent_skill_id, job.teacher_persona_id, job.offer_id)
+    recorder = RecordingModelClient(
+        client,
+        # ``model``/``base_url`` are passed unconditionally and nulled by
+        # ``CallProvenance`` for anything but a live client, so the "an endpoint
+        # only appears on a real capture" rule has one home rather than two.
+        CallProvenance(
+            kind=kind,
+            job_id=job.id,
+            client_kind=classify_client_kind(client),
+            motif_id=job.motif_id,
+            event_ids=job.crossing.event_ids,
+            prompt_hash=prompt_hash,
+            model=settings.oracle_model_name,
+            base_url=settings.oracle_model_base_url,
+        ),
+    )
+    async with _model_call_slot(job.id, job.actor, job.motif_id, job.offer_id, kind):
+        if await _retired_while_waiting(
+            session, job.id, offer_id=job.offer_id, actor=job.actor, motif_id=job.motif_id
+        ):
+            return None
+        offer_progress.progress.thinking(job.id)
+        raw, attempts, error = await bounded_call(
+            recorder,
+            prompt,
+            complete_with_provenance,
+            bound=job_bound_s(),
+            bound_name=INVENTION_JOB_BOUND_ERROR_KEY,
+        )
+    if raw is None:
+        return _Answer(raw=None, attempts=attempts, error=error, prompt_hash=prompt_hash)
+
+    offer_progress.progress.validating(job.id)
+    outcome = await asyncio.to_thread(_judge, raw, job.crossing, prompt_hash, ancestry, job.teacher_persona_id)
+    return _Answer(raw=raw, attempts=attempts, error=None, prompt_hash=prompt_hash, outcome=outcome)
+
+
+async def _end_unanswered(session: AsyncSession, job: _ClaimedJob, answer: _Answer, context: dict[str, Any]) -> None:
+    """End a job whose ask got no usable reply ``failed``. Only the job bound is audited."""
+    error = answer.error
+    bound_audit = (
+        _transition_audit(
+            job.id,
+            actor=job.actor,
+            next_status=JobStatus.FAILED,
+            reason=str(error),
+            exception_class=type(error).__name__,
+        )
+        if isinstance(error, JobBoundExceededError)
+        else None
+    )
+    judged = _JudgedJob(
+        job_id=job.id,
+        attempts=answer.attempts,
+        prompt_hash=answer.prompt_hash,
+        claim_token=job.claim_token,
+        audit=bound_audit,
+    )
+    if await _terminate(session, judged, JobStatus.FAILED, error=str(error)):
+        LOGGER.info("invention_job_failed", extra=context | {"error": str(error)})
     else:
         LOGGER.warning("invention_job_claim_lost", extra=context)
 
@@ -1341,9 +1402,7 @@ def _mark_offer_claim(job_id: UUID, offer_id: str | None) -> None:
         offer_progress.progress.begin(job_id)
 
 
-async def _stamp_prompt(
-    session: AsyncSession, job_id: UUID, crossing: MotifCrossing, ancestry: _Ancestry, teacher_text: str | None
-) -> tuple[str, str]:
+async def _stamp_prompt(session: AsyncSession, job: _ClaimedJob, ancestry: _Ancestry) -> tuple[str, str]:
     """Build the job's prompt and commit its hash onto the row; returns the prompt and the hash.
 
     A step of ``_work`` lifted out whole, unchanged, to keep that function
@@ -1353,14 +1412,14 @@ async def _stamp_prompt(
     prompt = build_prompt(
         await _prompt_input_for(
             session,
-            crossing,
+            job.crossing,
             parent=ancestry.parent,
             second_parent=ancestry.second_parent,
-            teacher_text=teacher_text,
+            teacher_text=job.teacher_text,
         )
     )
     prompt_hash = compute_prompt_hash(prompt)
-    await session.execute(update(InventionJob).where(col(InventionJob.id) == job_id).values(prompt_hash=prompt_hash))
+    await session.execute(update(InventionJob).where(col(InventionJob.id) == job.id).values(prompt_hash=prompt_hash))
     await session.commit()
     return prompt, prompt_hash
 
