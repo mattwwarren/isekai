@@ -82,7 +82,7 @@ def test_body_max_shares_the_mana_max_clamp() -> None:
 
 
 def test_body_has_no_regen_leg() -> None:
-    """RFC 0015 D-POOLS: neither pool regenerates in combat, so body has no regen target either."""
+    """D-BODYFILL: the body's in-fight refill is a flat rate no skill modifies, so body has no regen target."""
     assert "resource.body.regen" not in common.TARGET_PATHS
     assert "resource.body.regen" not in clamps.CLAMPS
 
