@@ -1,6 +1,7 @@
 """The attribute block and resistance a generated body carries (RFC 0012 A2).
 
-Three kinds of body get one: an ordinary hostile spawn, keyed on its room; the
+Three kinds of body get one: an ordinary hostile spawn, keyed on its room,
+or on its encounter entry under ``ISEKAI_FLOOR_POINTS`` (``encounters``); the
 floor's boss, keyed on its room too (a ``Boss`` has no id of its own, see
 ``keyed_rng``); and a persona, keyed on her id, whose neutral spawn carries the
 same values (``personas.spawn_for`` copies them). Each kind draws from its own
@@ -155,10 +156,10 @@ def derivation_enabled() -> bool:
 
 
 def hostile_fields(
-    seed: int, floor: int, room_id: str, archetype: str, answer: Answer | None = None
+    seed: int, floor: int, entity_id: str, archetype: str, answer: Answer | None = None
 ) -> StatBlockFields:
-    """An ordinary hostile's block and resistance, keyed on its room, raised by ``answer`` if there is one."""
-    fields = _fields(keyed_random(seed, floor, HOSTILE_KIND, room_id), archetype, curves.attribute_base(floor))
+    """An ordinary hostile's block and resistance, keyed on its room or encounter entry, raised by any ``answer``."""
+    fields = _fields(keyed_random(seed, floor, HOSTILE_KIND, entity_id), archetype, curves.attribute_base(floor))
     return fields if answer is None else apply_answer(fields, answer)
 
 

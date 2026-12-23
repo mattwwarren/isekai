@@ -131,7 +131,7 @@ def with_pre_1043_hostiles(dump: dict[str, Any], floor: int, seed: int) -> dict[
     rebuilt = deepcopy(dump)
     rng = random.Random(seed ^ floor ^ roster.ROSTER_SALT)
     old = [
-        roster._hostile_spawn(floor, room.id, roster._draw(rng, None), {}).model_dump(mode="json")
+        roster._hostile_spawn(floor, room.id, roster.draw_archetype(rng, None), {}).model_dump(mode="json")
         for room in layout.generate_layout(floor, seed).rooms
         if room.kind is RoomKind.CHAMBER
     ]
