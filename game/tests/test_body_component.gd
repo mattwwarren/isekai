@@ -78,6 +78,28 @@ func test_recharge_out_of_combat_adds_rate_times_ticks_and_ignores_no_time() -> 
 	assert_float(component.current).is_equal_approx(68.0, 0.001)
 
 
+func test_recharge_in_combat_adds_the_slow_rate_through_zero_and_caps() -> void:
+	var component: BodyComponent = auto_free(TestSupport.make_body_component())
+	component.current = -3.0
+	component.recharge_in_combat(0)
+	assert_float(component.current).is_equal_approx(-3.0, 0.001)
+	component.recharge_in_combat(-500)
+	assert_float(component.current).is_equal_approx(-3.0, 0.001)
+	component.recharge_in_combat(1000)
+	assert_float(component.current).is_equal_approx(3.0, 0.001)
+	component.recharge_in_combat(1000000)
+	assert_float(component.current).is_equal_approx(150.0, 0.001)
+
+
+func test_the_in_combat_rate_is_six_and_slower_than_out_of_combat() -> void:
+	var shipped: BodyParams = load("res://resources/defaults/body_params.tres")
+	for params: BodyParams in [BodyParams.new(), shipped]:
+		assert_float(params.in_combat_regen_per_second).is_equal_approx(6.0, 0.001)
+		assert_float(params.in_combat_regen_per_second).is_less(
+			params.out_of_combat_regen_per_second
+		)
+
+
 func test_the_default_regen_rate_is_the_mana_rate() -> void:
 	var body := BodyParams.new()
 	var mana := ManaParams.new()

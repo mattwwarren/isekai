@@ -50,7 +50,7 @@ func test_can_spend_is_false_while_in_the_red() -> void:
 
 func test_recharge_adds_rate_times_elapsed_seconds_through_the_red() -> void:
 	var pool := _pool(100.0, -50.0, 18.0)
-	pool.recharge_out_of_combat(1000)
+	pool.recharge(1000)
 	assert_float(pool.current).is_equal_approx(-32.0, 0.001)
 
 

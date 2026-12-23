@@ -44,6 +44,9 @@ def sequence(*values: float) -> fight.Roll:
 
 ARENA = stats.arena_for(None, tier=0)
 
+REGEN = stats.BODY_REGEN_PER_SECOND * stats.ROUND_MS / 1000
+"""What every round gives back to the body (D-BODYFILL, #1258)."""
+
 
 LastVerbs = tuple[Verb | None, Verb | None, Verb | None]
 
@@ -127,16 +130,46 @@ def test_social_will_damage_never_goes_negative() -> None:
     assert fight.social_will_damage(Verb.PERSUADE, -50.0) == 0.0
 
 
-def test_a_wait_round_spends_and_regenerates_nothing() -> None:
+def test_a_wait_round_refills_body_and_leaves_mana_alone() -> None:
     start = state(body=0.0, mana=0.0)
 
     after = fight.resolve_round(start, ARENA, always(0.0), verb=None, telegraphed=False)
 
-    assert after.body == start.body
+    assert after.body == pytest.approx(REGEN)
     assert after.mana == start.mana
     assert after.player_hp == start.player_hp
     assert after.enemy_hp == start.enemy_hp
     assert after.enemy_will == start.enemy_will
+
+
+def test_a_round_refills_one_turn_at_the_games_in_combat_rate() -> None:
+    """D-SPLIT: 6 per second (``body_params.gd``) over one 700-tick turn (``timeline_clock.gd``)."""
+    assert pytest.approx(4.2) == REGEN
+
+
+def test_the_refill_climbs_through_the_red() -> None:
+    after = fight.resolve_round(state(body=-2.0), ARENA, always(0.0), verb=None, telegraphed=False)
+
+    assert after.body == pytest.approx(REGEN - 2.0)
+
+
+@pytest.mark.parametrize("backlash_rounds", [0, 1])
+def test_the_refill_caps_at_the_arenas_own_body_max(backlash_rounds: int) -> None:
+    arena = stats.arena_for([make_simple(target="resource.body.max", op="set", value=160.0)], 0)
+    start = state(body=159.0, backlash_rounds=backlash_rounds)
+
+    after = fight.resolve_round(start, arena, always(0.0), verb=None, telegraphed=False)
+
+    assert after.body == 160.0
+
+
+def test_a_backlash_round_refills_body() -> None:
+    start = state(body=0.0, mana=0.0, backlash_rounds=1)
+
+    after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
+
+    assert after.body == pytest.approx(REGEN)
+    assert after.mana == start.mana
 
 
 def test_a_wait_round_still_takes_the_incoming_attack() -> None:
@@ -153,7 +186,7 @@ def test_a_landed_strike_spends_body_and_takes_enemy_hp() -> None:
 
     after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
 
-    assert after.body == pytest.approx(start.body - ARENA.stats["verb.strike.cost"])
+    assert after.body == pytest.approx(start.body - ARENA.stats["verb.strike.cost"] + REGEN)
     assert after.mana == start.mana
     assert after.enemy_hp == pytest.approx(start.enemy_hp - ARENA.stats["verb.strike.power"])
 
@@ -164,7 +197,7 @@ def test_a_missed_strike_costs_body_and_nothing_else() -> None:
     after = fight.resolve_round(start, ARENA, always(0.999), verb=Verb.STRIKE, telegraphed=False)
 
     assert after.enemy_hp == start.enemy_hp
-    assert after.body == pytest.approx(start.body - ARENA.stats["verb.strike.cost"])
+    assert after.body == pytest.approx(start.body - ARENA.stats["verb.strike.cost"] + REGEN)
     assert after.mana == start.mana
 
 
@@ -362,7 +395,7 @@ def test_a_policy_can_act_past_empty_body() -> None:
     after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
 
     assert after.enemy_hp == pytest.approx(start.enemy_hp - ARENA.stats["verb.strike.power"])
-    assert after.body == pytest.approx(-ARENA.stats["verb.strike.cost"])
+    assert after.body == pytest.approx(-ARENA.stats["verb.strike.cost"] + REGEN)
     assert after.mana == start.mana
 
 
@@ -371,7 +404,7 @@ def test_a_red_success_adds_its_cost_to_the_body_deficit() -> None:
 
     after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
 
-    assert after.body == pytest.approx(start.body - ARENA.stats["verb.strike.cost"])
+    assert after.body == pytest.approx(start.body - ARENA.stats["verb.strike.cost"] + REGEN)
 
 
 def test_the_body_deficit_is_capped_at_one_full_pool() -> None:
@@ -379,7 +412,7 @@ def test_the_body_deficit_is_capped_at_one_full_pool() -> None:
 
     after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
 
-    assert after.body == pytest.approx(-ARENA.stats["resource.body.max"])
+    assert after.body == pytest.approx(-ARENA.stats["resource.body.max"] + REGEN)
 
 
 def test_a_red_failure_past_empty_body_resolves_nothing_and_raises_exhaustion() -> None:
@@ -388,7 +421,7 @@ def test_a_red_failure_past_empty_body_resolves_nothing_and_raises_exhaustion() 
     after = fight.resolve_round(start, ARENA, always(0.999), verb=Verb.STRIKE, telegraphed=False)
 
     assert after.enemy_hp == start.enemy_hp
-    assert after.body == start.body
+    assert after.body == pytest.approx(start.body + REGEN)
     assert after.mana == start.mana
     assert after.exhaustion == pytest.approx(fight.EXHAUSTION_GAIN_PER_RED_FAILURE)
 
@@ -412,7 +445,7 @@ def test_woozy_onset_worsens_the_same_rounds_strike_chance() -> None:
     # roll 0.6 would hit at the un-woozied cooldown (chance 0.75) but misses at the
     # woozy-worsened one (chance 0.5) -- the red attempt still succeeded and spent the cost.
     assert after.enemy_hp == start.enemy_hp
-    assert after.body == pytest.approx(start.body - ARENA.stats["verb.strike.cost"])
+    assert after.body == pytest.approx(start.body - ARENA.stats["verb.strike.cost"] + REGEN)
 
 
 def test_the_arena_carries_strike_cooldown_in_turns_and_no_dodge_window_target() -> None:
@@ -446,7 +479,7 @@ def test_steeper_odds_onset_worsens_the_reds_success_chance() -> None:
     after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.5), verb=Verb.OBSERVE, telegraphed=False)
 
     # 0.5 would succeed against the base 0.6 chance (a 50% body deficit) but fails against the steeper 0.4.
-    assert after.body == start.body
+    assert after.body == pytest.approx(start.body + REGEN)
     assert after.exhaustion == pytest.approx(45.0 + fight.EXHAUSTION_GAIN_PER_RED_FAILURE)
 
 
@@ -456,7 +489,7 @@ def test_steeper_odds_never_triggers_below_its_checkpoint() -> None:
     after = fight.resolve_round(start, ARENA, sequence(0.0, 0.5), verb=Verb.OBSERVE, telegraphed=False)
 
     # 0.5 succeeds against the unmodified 0.6 chance -- no steeper penalty applied below checkpoint.
-    assert after.body == pytest.approx(start.body - ARENA.stats["verb.observe.cost"])
+    assert after.body == pytest.approx(start.body - ARENA.stats["verb.observe.cost"] + REGEN)
 
 
 def test_dark_energy_can_backfire_into_a_backlash() -> None:
@@ -528,7 +561,7 @@ def test_bodily_harm_deals_the_deficit_to_hp_on_a_red_failure() -> None:
 
     after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.5, 0.0), verb=Verb.OBSERVE, telegraphed=False)
 
-    assert after.body == start.body
+    assert after.body == pytest.approx(start.body + REGEN)
     assert after.player_hp == pytest.approx(start.player_hp - 75.0)
 
 
@@ -541,7 +574,7 @@ def test_a_red_failure_that_crosses_bodily_harms_checkpoint_takes_no_hp_damage_o
 
     after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.9, 0.0), verb=Verb.OBSERVE, telegraphed=False)
 
-    assert after.body == start.body
+    assert after.body == pytest.approx(start.body + REGEN)
     assert after.exhaustion == pytest.approx(start.exhaustion + fight.EXHAUSTION_GAIN_PER_RED_FAILURE)
     assert after.exhaustion > fight.BODILY_HARM_ONSET
     assert after.player_hp == pytest.approx(start.player_hp)
@@ -553,7 +586,7 @@ def test_the_next_red_failure_past_bodily_harms_checkpoint_does_draw_it() -> Non
 
     after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.9, 0.0), verb=Verb.OBSERVE, telegraphed=False)
 
-    assert after.body == start.body
+    assert after.body == pytest.approx(start.body + REGEN)
     assert after.player_hp == pytest.approx(start.player_hp - 75.0)
 
 
@@ -565,7 +598,7 @@ def test_bodily_harms_self_damage_does_not_also_credit_exhaustion() -> None:
 
     after = fight.resolve_round(start, ARENA, sequence(0.0, 0.0, 0.5, 0.0), verb=Verb.OBSERVE, telegraphed=False)
 
-    assert after.body == start.body
+    assert after.body == pytest.approx(start.body + REGEN)
     assert after.player_hp == pytest.approx(start.player_hp - 75.0)
     assert after.exhaustion == pytest.approx(start.exhaustion + fight.EXHAUSTION_GAIN_PER_RED_FAILURE)
 
@@ -934,8 +967,9 @@ class TestThePerRoundHook:
         [
             (ARENA, policies.dodge_strike, 5, (fight.FightOutcome.WIN, 17)),
             # Re-measured for #1171 (D-EXHAUST): seed 6 was a loss in 24, talker seed 5 a loss in 15.
+            # And for #1258 (D-BODYFILL): talker seed 5 was a yield in 16.
             (ARENA, policies.dodge_strike, 6, (fight.FightOutcome.LOSS, 39)),
-            (stats.arena_for(None, 2), policies.talker, 5, (fight.FightOutcome.YIELD, 16)),
+            (stats.arena_for(None, 2), policies.talker, 5, (fight.FightOutcome.YIELD, 13)),
             (stats.arena_for(None, 2), policies.talker, 6, (fight.FightOutcome.YIELD, 13)),
         ],
     )
@@ -949,7 +983,8 @@ class TestThePerRoundHook:
         """The same seeded rolls give the same outcome and round count.
 
         Pinned on the pre-A5 loop; re-measured for RFC 0015 A1, whose body pool
-        of 150 replaced the 100-mana pool every verb drew from.
+        of 150 replaced the 100-mana pool every verb drew from, and for #1258,
+        whose rounds refill the body.
         """
         assert fight.play(arena, policy, random.Random(seed).random) == expected
 
@@ -1028,7 +1063,7 @@ class TestTwoPools:
 
         after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
 
-        assert after.body == start.body - 15.0
+        assert after.body == pytest.approx(start.body - 15.0 + REGEN)
         assert after.mana == start.mana
 
     def test_an_intimidate_charges_body_and_not_mana(self) -> None:
@@ -1036,7 +1071,7 @@ class TestTwoPools:
 
         after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.INTIMIDATE, telegraphed=False)
 
-        assert after.body == start.body - 20.0
+        assert after.body == pytest.approx(start.body - 20.0 + REGEN)
         assert after.mana == start.mana
         assert after.enemy_will == pytest.approx(start.enemy_will - fight.social_will_damage(Verb.INTIMIDATE, 14.0))
 
@@ -1046,7 +1081,8 @@ class TestTwoPools:
 
         after = fight.resolve_round(start, ARENA, always(0.0), verb=verb, telegraphed=False)
 
-        assert after.body == pytest.approx(start.body - ARENA.stats[stats.verb_cost_key(verb)])
+        spent = start.body - ARENA.stats[stats.verb_cost_key(verb)]
+        assert after.body == pytest.approx(min(start.body, spent + REGEN))
         assert after.mana == start.mana
 
     @pytest.mark.parametrize("draw", [0.0, 0.999], ids=["landed", "missed"])
@@ -1057,7 +1093,7 @@ class TestTwoPools:
 
         after = fight.resolve_round(start, arena, always(draw), verb=Verb.STRIKE, telegraphed=False)
 
-        assert after.body == start.body - 15.0
+        assert after.body == pytest.approx(start.body - 15.0 + REGEN)
         assert after.mana == start.mana - 12.0
 
     def test_a_wait_round_charges_neither_pool_even_with_a_pour(self) -> None:
@@ -1112,7 +1148,7 @@ class TestTwoPools:
 
         after = fight.resolve_round(start, arena, sequence(0.5, 0.0), verb=Verb.STRIKE, telegraphed=False)
 
-        assert after.body == start.body - 15.0
+        assert after.body == pytest.approx(start.body - 15.0 + REGEN)
         assert after.mana == -40.0
         assert after.enemy_hp == pytest.approx(start.enemy_hp - ARENA.stats["verb.strike.power"])
 
@@ -1123,7 +1159,7 @@ class TestTwoPools:
 
         after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
 
-        assert after.body == -10.0
+        assert after.body == pytest.approx(-10.0 + REGEN)
         assert after.mana == 100.0
 
     def test_the_deficit_cap_is_one_full_pool_of_each_pool(self) -> None:
@@ -1132,7 +1168,7 @@ class TestTwoPools:
             state(mana=-95.0), _poured(12.0), always(0.0), verb=Verb.STRIKE, telegraphed=False
         )
 
-        assert body_after.body == -150.0
+        assert body_after.body == pytest.approx(-150.0 + REGEN)
         assert mana_after.mana == -100.0
 
     def test_one_exhaustion_answers_both_pools(self) -> None:

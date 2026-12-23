@@ -16,8 +16,13 @@ SEED = 20260906
 TRIALS = 1000
 TOLERANCE = 0.03
 
-EXPECTED_WIN_RATES = (0.822, 0.603, 0.372, 0.167)
-"""Re-measured for #1171 (D-EXHAUST, as reworded by #1177): a landed enemy attack no
+EXPECTED_WIN_RATES = (0.988, 0.841, 0.572, 0.276)
+"""Re-measured for #1258 (D-BODYFILL): every round now refills the body by one turn at
+6 per second, so dodge_strike runs short of body far less often (it was 0.822, 0.603,
+0.372, 0.167 before). Not yet re-adjudicated by the operator on #12.
+``stats.ENEMY_BASE_POWER`` is not retuned.
+
+Re-measured for #1171 (D-EXHAUST, as reworded by #1177): a landed enemy attack no
 longer adds exhaustion, so the player's exhaustion climbs on failed red rolls alone (it
 was 0.753, 0.59, 0.347, 0.178 before). Only tier 0 had left the tolerance; all four are
 re-pinned from the one measurement so the tuple stays a single snapshot. Not yet
