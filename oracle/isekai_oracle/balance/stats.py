@@ -111,7 +111,8 @@ n=1000)``). D-MANA/D-RED/D-EXHAUST (#183) removed that regen and added the
 red and exhaustion, which re-measures ``dodge_strike``'s win rate sharply
 lower without retuning this constant. RFC 0015 A1's body pool of 150 re-measures
 it much higher again, still without retuning this constant (RFC 0015's E1 owns
-that) -- see the current pin in ``tests/unit/balance/test_calibration.py``.
+that), and RFC 0020 A2's clash re-measures it lower -- see the current pin in
+``tests/unit/balance/test_calibration.py``.
 """
 ENEMY_POWER_PER_TIER = 4.0
 ENEMY_POOL = 100.0
