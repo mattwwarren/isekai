@@ -1139,13 +1139,19 @@ Recorded directly, 2026-11-13, amending RFC 0004's D-CADENCE: a boss floor's
 `spawns` holds no entry with `actor_kind` `hostile`, so the boss is the floor's
 only hostile body. On a floor five modulo ten where a miniboss event rolls, no
 `actor_kind` `hostile` spawn is placed in the room named by that event's
-`room`, and every other chamber keeps its spawn; where none rolls, the floor is
-an ordinary floor. Both rules bind the oracle's floor generation and the
+`room`, and, in legacy generation, every other chamber keeps its spawn; ranked
+placement may leave a chamber empty; where none rolls, the floor is an ordinary
+floor. Both rules bind the oracle's floor generation and the
 offline mirror alike. Neutral and friendly spawns (`actor_kind` `neutral` or
 `friendly`, such as a persona's body or the social event's firepit guide) are
 unaffected. Evidence: operator direction during the v0.12.0 economy playtest
 (#989), "boss-only on boss floors. I'm ok with fodder in miniboss floors, but
 miniboss room should be unoccupied". Implementation: #1043.
+Recorded directly, 2026-12-23: the empty chamber under ranked placement is
+[RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
+D-FLOORPOINTS (not carried here; #1292). The oracle's ranked placement was
+merged behind its setting, default off (#1284), and the offline mirror's had not
+shipped when recorded (B3, #1289). Evidence: #1306.
 
 ### D-BRAVEST — The miniboss on the fives is a named body with one figure, and besting it yields the figure
 The floor document's miniboss, which D-CADENCE places on floors that are five
