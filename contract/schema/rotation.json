@@ -22,7 +22,7 @@
       ]
     },
     "roster_mix": {
-      "description": "Shift one floor's hostile-to-standing ratio within a clamp (RFC 0010). Applied by the floor generator when the rotation's floors are built, never to a stored floor. `shift` is clamped to the inclusive range -0.25 to +0.25.",
+      "description": "Shift one floor's hostiles within a clamp (RFC 0010). Under the oracle's point pool (RFC 0021) the pool is scaled by 1 + shift, rounded half up, before it is spent; without it each pack's head-count is scaled. Positive is more hostile, negative less. Applied by the floor generator when the rotation's floors are built, never to a stored floor. `shift` is clamped to the inclusive range -0.25 to +0.25.",
       "type": "object",
       "properties": {
         "op": { "const": "roster_mix" },

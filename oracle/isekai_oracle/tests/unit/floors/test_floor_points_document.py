@@ -1,4 +1,4 @@
-"""The assembled floor document under ``ISEKAI_FLOOR_POINTS`` (RFC 0021 A1).
+"""The assembled floor document under ``ISEKAI_FLOOR_POINTS`` (RFC 0021 A1, A2).
 
 Off, the documents are the golden ones (``test_rotation_zero_golden.py``,
 unedited); on, only the hostile spawns and ``point_total`` may differ.
@@ -12,7 +12,7 @@ from typing import Any, cast
 import pytest
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import FloorEventKind, RoomKind
+from isekai_oracle.contract.common import DamageType, FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import RANK_POINTS, SPAWN_POINT_FIELDS, Floor, Spawn
 from isekai_oracle.contract.rotation import Answer
 from isekai_oracle.floors import document, encounters, roster
@@ -130,13 +130,69 @@ class TestReservedRooms:
 
 
 class TestMoves:
-    @pytest.mark.parametrize("shift", [0.25, -0.25])
-    def test_a_roster_shift_is_inert_until_the_pool_scales(self, source: RecordedPersonaSource, shift: float) -> None:
-        moves = FloorMoves(shift=shift)
-        shifted = _build_remembered(3, source, None, moves=moves, floor_points=True)
+    @pytest.mark.parametrize(("shift", "total"), [(0.25, 33), (-0.25, 20)])
+    def test_a_roster_shift_scales_the_pool_and_moves_only_the_hostiles(
+        self, source: RecordedPersonaSource, shift: float, total: int
+    ) -> None:
+        for seed in SEED_CORPUS:
+            shifted = _build_remembered(3, source, None, seed=seed, moves=FloorMoves(shift=shift), floor_points=True)
 
-        assert shifted == _build_remembered(3, source, None, floor_points=True)
-        assert _build_remembered(3, source, None, moves=moves) != _build_remembered(3, source, None)
+            assert shifted.point_total == total
+            check = validate.check_document("floor", shifted.model_dump(mode="json"))
+            assert check.schema_valid, check.detail
+            assert check.pydantic_valid, check.detail
+            assert _shared(shifted) == _shared(_build_remembered(3, source, None, seed=seed, floor_points=True))
+
+    @pytest.mark.parametrize(("floor", "total"), [(1, 28), (61, 168)])
+    def test_the_rooms_hold_what_they_can_of_a_raised_pool(
+        self, source: RecordedPersonaSource, floor: int, total: int
+    ) -> None:
+        """Floor 1's 28 just fits its seven rooms of 4; floor 61's 178 does not fit its 24 of 7."""
+        built = _build_remembered(floor, source, None, moves=FloorMoves(shift=0.25), floor_points=True)
+
+        assert encounters.encounter_cap(floor) * len(_chambers(built)) == total
+        assert built.point_total == total
+
+    def test_a_bravests_room_stays_empty_under_a_raised_pool(self, source: RecordedPersonaSource) -> None:
+        claimed = 0
+        for seed in range(40):
+            built = _build_remembered(5, source, None, seed=seed, moves=FloorMoves(shift=0.25), floor_points=True)
+            taken = _miniboss_rooms(built) & _chambers(built)
+            if not taken:
+                continue
+            claimed += 1
+            hostiles = hostiles_of(built)
+            capacity = encounters.encounter_cap(5) * len(_chambers(built) - taken)
+            assert built.point_total == min(38, capacity)
+            assert not {spawn.room for spawn in hostiles} & taken
+            chip = [spawn for spawn in hostiles if spawn.encounter == "encounter:5:0"]
+            assert encounters.encounter_pressure(chip) >= encounters.CHIP_PRESSURE
+
+        assert claimed > 0
+
+    @pytest.mark.parametrize("shift", [0.25, -0.25])
+    def test_a_boss_floor_has_no_pool_to_shift(self, source: RecordedPersonaSource, shift: float) -> None:
+        shifted = _build_remembered(10, source, None, moves=FloorMoves(shift=shift), floor_points=True)
+
+        assert "point_total" not in shifted.model_dump(mode="json")
+        assert shifted == _build_remembered(10, source, None, floor_points=True)
+
+    def test_a_shift_and_an_answer_apply_together(self, source: RecordedPersonaSource) -> None:
+        answer = Answer.model_validate(
+            {"op": "answer", "verb": "strike", "attribute": "con", "strength": 3, "damage_type": "heat"}
+        )
+
+        def _built(moves: FloorMoves, stat_blocks: bool) -> Floor:
+            return _build_remembered(3, source, None, moves=moves, floor_points=True, stat_blocks=stat_blocks)
+
+        both, shift_only = FloorMoves(shift=0.25, answer=answer), FloorMoves(shift=0.25)
+        built = _built(both, stat_blocks=True)
+
+        assert built.point_total == 33
+        assert built != _built(shift_only, stat_blocks=True)
+        assert built != _built(FloorMoves(answer=answer), stat_blocks=True)
+        assert all(spawn.resist is not None and DamageType.HEAT in spawn.resist for spawn in hostiles_of(built))
+        assert _built(both, stat_blocks=False) == _built(shift_only, stat_blocks=False)
 
     def test_the_answer_reaches_the_bodies_only_with_stat_blocks(self, source: RecordedPersonaSource) -> None:
         answer = Answer.model_validate({"op": "answer", "verb": "strike", "attribute": "con", "strength": 3})

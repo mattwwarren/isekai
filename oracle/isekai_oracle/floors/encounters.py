@@ -1,4 +1,4 @@
-"""A floor spends its point pool on encounters (RFC 0021 A1).
+"""A floor spends its point pool on encounters (RFC 0021 A1, A2).
 
 Proposals D-FLOORPOINTS, D-ENCOUNTER, D-RANK, D-SPEND and D-POINTPRESS, not yet
 in ARCHITECTURE.md. Under ``ISEKAI_FLOOR_POINTS`` this module places a
@@ -6,7 +6,9 @@ non-boss floor's hostiles in place of ``roster.generate_roster``'s one pack per
 chamber:
 
 * a floor has a pool of points (``floor_pool``), and each room it is handed
-  takes at most one encounter of at most ``encounter_cap`` points;
+  takes at most one encounter of at most ``encounter_cap`` points. The world's
+  ``roster_mix`` shift scales the pool, once, before anything is placed, and
+  never a cap (D-GROW);
 * an encounter is one of three mixes -- grunts alone, heavies with grunts, or
   one rare with grunts -- weighted by the floor's own bias, which leans and
   never shuts a mix out;
@@ -55,8 +57,10 @@ from isekai_oracle.contract.floor import (
 )
 from isekai_oracle.contract.rotation import Answer
 from isekai_oracle.core.config import settings
+from isekai_oracle.domain.rounding import round_half_away_from_zero
 from isekai_oracle.floors import curves, personas, roster, stat_block
 from isekai_oracle.floors.keyed_rng import keyed_random
+from isekai_oracle.floors.rotation_moves import NO_MOVES, FloorMoves
 
 Mix = Literal["grunts", "heavies", "rare"]
 """What an encounter is made of: grunts alone, heavies and grunts, or one rare and grunts."""
@@ -125,9 +129,12 @@ def floor_points_enabled() -> bool:
     return settings.floor_points
 
 
-def floor_pool(floor: int) -> int:
-    """The points ``floor`` has to spend on its encounters."""
-    return POOL_BASE + POOL_PER_FLOOR * floor
+def floor_pool(floor: int, shift: float = 0.0) -> int:
+    """The points ``floor`` has to spend on its encounters, scaled by ``1 + shift`` and rounded half up.
+
+    ``shift`` is ``FloorMoves.shift``, already summed and clamped.
+    """
+    return round_half_away_from_zero((POOL_BASE + POOL_PER_FLOOR * floor) * (1 + shift))
 
 
 def encounter_cap(floor: int) -> int:
@@ -189,7 +196,7 @@ def point_total(spawns: Sequence[Spawn]) -> int:
 
 
 def generate_encounters(
-    floor: int, seed: int, rooms: Sequence[str], *, stat_blocks: bool = False, answer: Answer | None = None
+    floor: int, seed: int, rooms: Sequence[str], *, stat_blocks: bool = False, moves: FloorMoves = NO_MOVES
 ) -> list[Spawn]:
     """Spend ``floor``'s pool on encounters in ``rooms``, one a room, and return their bodies in room order.
 
@@ -197,19 +204,21 @@ def generate_encounters(
     caller leaves out every room a miniboss event claimed, before anything is
     spent. A boss floor places nothing (D-CADENCE as amended by #1043).
 
-    ``stat_blocks`` and ``answer`` mean what they do for
+    ``moves`` is the floor's view of the world's moves, of which two are read
+    here. ``moves.shift`` scales the pool whether or not ``stat_blocks`` is on.
+    ``stat_blocks`` and ``moves.answer`` mean what they do for
     ``roster.generate_roster``: with the first off no body is drawn a block, a
     resistance or a blow type, and the answer is ignored whole. A body carries
     ``attributes`` either way, its spends bought onto a neutral block.
     """
     if curves.is_boss_floor(floor):
         return []
-    draws = _Draws(seed, floor, stat_blocks, answer if stat_blocks else None)
+    draws = _Draws(seed, floor, stat_blocks, moves.answer if stat_blocks else None)
     order = list(rooms)
     keyed_random(seed, floor, PLACEMENT_KIND, FLOOR_ENTITY).shuffle(order)
     bias = floor_bias(seed, floor)
     cap = encounter_cap(floor)
-    remaining = floor_pool(floor)
+    remaining = floor_pool(floor, moves.shift)
     placed: dict[str, list[Spawn]] = {}
     for index, room in enumerate(order):
         if remaining == 0:

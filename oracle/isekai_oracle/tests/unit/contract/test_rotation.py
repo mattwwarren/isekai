@@ -129,6 +129,11 @@ def test_the_shift_description_states_the_sign() -> None:
     assert shift["description"] == SHIFT_DESCRIPTION
 
 
+@pytest.mark.parametrize("phrase", ["point pool", "head-count", "never to a stored floor"])
+def test_the_roster_mix_description_names_both_targets(phrase: str) -> None:
+    assert phrase in validate.load_schema("rotation")["$defs"]["roster_mix"]["description"]
+
+
 @pytest.mark.parametrize("phrase", REFUSED_OPS)
 def test_the_description_names_each_refused_op(phrase: str) -> None:
     assert phrase in validate.load_schema("rotation")["description"]
