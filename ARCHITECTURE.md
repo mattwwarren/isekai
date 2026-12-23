@@ -356,7 +356,11 @@ for anything outside the grammar, so one refused move refuses every move, the
 raw reply is kept as provenance, and nothing retries. A per-rotation budget on
 moves, two today and tuning rather than contract, is a count and not D-BUDGET's
 scaling: a reply over it is refused, never scaled down. Three ops ship,
-`roster_mix`, which shifts a floor's hostile head-count within a clamp,
+`roster_mix`, which shifts a floor's hostile head-count within a clamp (this
+head-count rule is for legacy generation; for ranked generation with the point
+pool on, that same clamped shift is instead to scale the floor's point pool,
+rounded half up, before encounter placement, so a particular seed's head-count
+need not follow the shift's direction),
 `add_standing`, one extra standing whose `lineage` must name a persona the
 record shows killed on that floor, and `lean` (D-LEAN), which sets a later
 floor's `ambient` and `resilience` inside clamps and counts against the same
@@ -377,6 +381,11 @@ Reworded by [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisio
 "(extra rooms, ... a named boss lineage)": a third op, `lean`, ships, and any
 terrain, overlay or cell stored in the record or on a floor is added to the
 refused list. Everything else is unchanged.
+Reworded by [RFC 0021 A2](docs/rfcs/0021-the-point-pool.md#a2--oracle-world-moves-act-on-the-pool)
+(#1300): replaces "`roster_mix`, which shifts a floor's hostile head-count
+within a clamp": that rule now covers legacy generation, and ranked generation
+with the point pool on is to scale the pool instead. Everything else is
+unchanged.
 
 ### D-LEAN — Across rotations the world leans and nothing is carried
 This rewords D-GROW's refused list. The record (D-MEMORY) names, per floor and
