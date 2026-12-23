@@ -89,13 +89,31 @@ printf '%s\n' \
 	"export/android/android_sdk_path = \"${sdk_path}\"" \
 	> "${settings_file}"
 
-XDG_CONFIG_HOME="${config_root}" \
-	ANDROID_SDK_ROOT="${sdk_path}" \
-	JAVA_HOME="${java_home}" \
-	GODOT_ANDROID_KEYSTORE_DEBUG_PATH="${keystore}" \
-	GODOT_ANDROID_KEYSTORE_DEBUG_USER="${keystore_user}" \
-	GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="${keystore_password}" \
-	"${godot_bin}" --headless --path "${repo_root}/game" --export-debug "Android" "${output}"
+export_once() {
+	XDG_CONFIG_HOME="${config_root}" \
+		ANDROID_SDK_ROOT="${sdk_path}" \
+		JAVA_HOME="${java_home}" \
+		GODOT_ANDROID_KEYSTORE_DEBUG_PATH="${keystore}" \
+		GODOT_ANDROID_KEYSTORE_DEBUG_USER="${keystore_user}" \
+		GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="${keystore_password}" \
+		"${godot_bin}" --headless --path "${repo_root}/game" --export-debug "Android" "${output}"
+}
+
+# Godot 4.7.2 can abort on a clean headless export (see export-godot.sh).
+# Retry only that exit code; ordinary export failures must stay visible.
+set +e
+export_once
+status=$?
+set -e
+
+if [[ "${status}" -ne 0 ]]; then
+	if [[ "${status}" -ne 134 ]]; then
+		exit "${status}"
+	fi
+	printf 'Godot aborted during the first clean Android export; retrying\n' >&2
+	rm -f "${output}"
+	export_once
+fi
 
 unzip -t "${output}" >/dev/null
 "${build_tools}/apksigner" verify "${output}"
