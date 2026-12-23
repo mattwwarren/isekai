@@ -482,6 +482,13 @@ func test_the_oldest_opening_on_a_standing_hostile_in_reach_is_the_one_struck() 
 	second.set_physics_process(false)
 	assert_object(FullRunTargets.open_hostile_in_reach(arena, player)).is_null()
 
+	# A turned persona can be answered too, and is not a hostile square.
+	var npc: NPCSquare = auto_free(
+		TestSupport.add_npc_to_arena(arena, "npc:turned", Vector2(0.0, 40.0))
+	)
+	player.opening_component.record(npc)
+	assert_object(FullRunTargets.open_hostile_in_reach(arena, player)).is_null()
+
 	player.opening_component.record(first)
 	player.opening_component.record(second)
 	assert_object(FullRunTargets.open_hostile_in_reach(arena, player)).is_same(first)
@@ -516,3 +523,46 @@ func test_a_verb_can_answer_only_when_it_is_ready_and_paid_for() -> void:
 	player.stagger(1000)
 	for verb: String in [VerbParams.STRIKE, VerbParams.DODGE, VerbParams.BLOCK]:
 		assert_bool(FullRunTargets.can_answer(player, verb)).is_false()
+
+
+## A bot over `_stand_fight`'s bodies that never ticks, so a case asks it for one decision.
+func _bot_in(fight: Dictionary) -> FullRunBot:
+	EventSink.clear()
+	var bot: FullRunBot = auto_free(FullRunBot.new())
+	bot.actor = fight["player"]
+	bot._arena = fight["arena"]
+	return bot
+
+
+## `[verb, target]` of the player's last Event.
+func _last_decision() -> Array:
+	var event: Dictionary = EventSink.events().back()
+	return [event["verb"], event["target"]]
+
+
+func test_the_defence_strikes_the_opened_body_and_answers_when_it_cannot() -> void:
+	var fight := _stand_fight()
+	var arena: Arena = fight["arena"]
+	var player: PlayerActor = fight["player"]
+	var opened: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(arena, "enemy:opened", Vector2(-60.0, 0.0))
+	)
+	opened.set_physics_process(false)
+	var bot := _bot_in(fight)
+	player.opening_component.record(opened)
+	assert_bool(opened.prepare_turn_attack(player)).is_true()
+
+	# Farther than the other hostile, and struck because it is the open one.
+	assert_bool(bot._defend()).is_true()
+	assert_array(_last_decision()).is_equal(["strike", "enemy:opened"])
+	# A strike that is not ready is not pressed: the tell is answered instead.
+	player.cooldowns[VerbParams.STRIKE] = player.turn_count + 1
+	assert_bool(bot._defend()).is_true()
+	assert_str(_last_decision()[0]).is_equal("dodge")
+	EventSink.clear()
+
+
+func test_the_defence_takes_no_decision_with_nothing_to_answer() -> void:
+	var bot := _bot_in(_stand_fight())
+	assert_bool(bot._defend()).is_false()
+	assert_array(EventSink.events()).is_empty()

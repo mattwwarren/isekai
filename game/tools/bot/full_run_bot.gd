@@ -706,7 +706,7 @@ func _defend() -> bool:
 	if verb.is_empty():
 		return false
 	_release_movement()
-	actor.request_battle_action(verb, opened if verb == VerbParams.STRIKE else null)
+	actor.request_battle_action(verb, opened)
 	return true
 
 

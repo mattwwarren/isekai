@@ -169,6 +169,8 @@ func test_regeneration_and_restores_are_not_costs() -> void:
 
 func test_one_downing_is_counted_once() -> void:
 	_open_fight()
+	_player.take_damage(1.0, "enemy:x")
+	assert_int(_pace._open_counts["downings"]).is_equal(0)
 	_player.take_damage(500.0, "enemy:x")
 	assert_bool(_player.is_downed).is_true()
 	_player.take_damage(500.0, "enemy:x")
@@ -209,6 +211,8 @@ func test_a_cost_with_no_fight_open_or_after_detach_is_not_recorded() -> void:
 	_player.take_damage(1.0, "enemy:x")
 	_player.body_component.spend(1.0)
 	_player.strike_dealt.emit(enemy, 1.0, 12.0, false, "")
+	_player.hp_lost.emit(1.0, true)
+	assert_int(_pace._open_counts["downings"]).is_equal(0)
 	assert_float(_pace._open_costs["hp_lost"]).is_equal(0.0)
 	assert_float(_pace._open_costs["body_spent"]).is_equal(0.0)
 	assert_dict(_pace._pending_strike).is_empty()

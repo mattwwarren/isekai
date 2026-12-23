@@ -4,9 +4,8 @@ extends RefCounted
 ## The full-run bot's pure policy: which rooms a floor walk visits, the room
 ## route between two of them, the step toward a point, which floor events the bot
 ## can meet, which offered choice the bot takes, and how it defends when asked to.
-## Stateless and static, and
-## unit-tested directly by `test_full_run_bot.gd`. Moved out of
-## `FullRunBot` (#813), which sat near gdlint's `max-file-lines` ceiling; the bot
+## Stateless and static, and unit-tested directly by `test_full_run_bot.gd`. Moved out
+## of `FullRunBot` (#813), which sat near gdlint's `max-file-lines` ceiling; the bot
 ## that drives a body along these answers stays there.
 
 

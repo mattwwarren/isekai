@@ -425,6 +425,7 @@ func test_with_defend_the_bot_dodges_blocks_spends_an_opening_and_still_passes()
 	assert_int(_sum(pace, "dodges") + _sum(pace, "blocks")).is_equal(run["answers"].size())
 	assert_float(_cost(pace, "body_spent")).is_greater(0.0)
 	assert_float(_cost(pace, "hp_lost")).is_greater(0.0)
+	assert_float(_cost(pace, "hp_healed") + _cost(pace, "heal_wasted")).is_greater(0.0)
 
 
 func test_the_cost_report_is_byte_stable_with_defend_on_and_off() -> void:
