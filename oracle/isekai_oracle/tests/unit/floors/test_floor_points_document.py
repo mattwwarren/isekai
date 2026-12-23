@@ -6,20 +6,28 @@ unedited); on, only the hostile spawns and ``point_total`` may differ.
 
 from __future__ import annotations
 
+from collections.abc import Collection, Sequence
 from typing import Any, cast
 
 import pytest
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import FloorEventKind, RoomKind
-from isekai_oracle.contract.floor import RANK_POINTS, SPAWN_POINT_FIELDS, Floor
+from isekai_oracle.contract.floor import RANK_POINTS, SPAWN_POINT_FIELDS, Floor, Spawn
 from isekai_oracle.contract.rotation import Answer
 from isekai_oracle.floors import document, encounters, roster
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.floors.rotation_moves import FloorMoves
 from isekai_oracle.tests.helpers.persona_allotment import admitting_previous
 from isekai_oracle.tests.helpers.stat_blocks import hostile_dumps, hostiles_of
-from isekai_oracle.tests.unit.floors.conftest import SEED, SEED_CORPUS, WORLD, _build, _build_remembered
+from isekai_oracle.tests.unit.floors.conftest import (
+    SEED,
+    SEED_CORPUS,
+    WORLD,
+    _build,
+    _build_remembered,
+    _first_seed_with_a_miniboss,
+)
 
 UNSHARED_KEYS = ("spawns", "point_total")
 
@@ -62,6 +70,7 @@ class TestTheGate:
             assert check.schema_valid, check.detail
             assert check.pydantic_valid, check.detail
             assert hostiles
+            assert {spawn.room for spawn in hostiles} <= _chambers(built)
             assert built.point_total == sum(RANK_POINTS[spawn.rank] for spawn in hostiles if spawn.rank)
             assert all((spawn.resist is None) or stat_blocks for spawn in hostiles)
             assert _build(floor, source, seed, stat_blocks=stat_blocks, floor_points=True) == built
@@ -169,3 +178,46 @@ class TestUniqueNames:
                 beside[who] += bool(uniques)
 
         assert min(beside.values()) > 0
+
+    @pytest.mark.usefixtures("two_personas_per_floor")
+    def test_every_name_on_the_floor_is_passed_as_taken(
+        self, source: RecordedPersonaSource, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each source of names on its own: a chance collision above would miss a source left out."""
+        passed: list[set[str]] = []
+        name_uniques = encounters.name_uniques
+
+        def _spy(spawns: Sequence[Spawn], seed: int, floor: int, taken: Collection[str]) -> list[Spawn]:
+            passed.append(set(taken))
+            return name_uniques(spawns, seed, floor, taken)
+
+        monkeypatch.setattr(encounters, "name_uniques", _spy)
+        moves = FloorMoves(lineages=("A Lineage Of No One Else",))
+        rumored_only = 0
+        for seed in SEED_CORPUS:
+            built = _build_remembered(5, source, admitting_previous(), seed=seed, floor_points=True, moves=moves)
+            taken = passed.pop()
+            subjects = {rumor.subject for rumor in built.rumors}
+            assert "A Lineage Of No One Else" in taken
+            assert {persona.name for persona in built.personas} <= taken
+            assert subjects <= taken
+            rumored_only += bool(subjects - {persona.name for persona in built.personas})
+
+        assert rumored_only > 0
+
+    def test_a_bravest_nobody_tells_of_is_still_taken(
+        self, source: RecordedPersonaSource, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Rotation zero holds no persona, so no rumor names the bravest and only the event does."""
+        passed: list[set[str]] = []
+
+        def _spy(spawns: Sequence[Spawn], _seed: int, _floor: int, taken: Collection[str]) -> list[Spawn]:
+            passed.append(set(taken))
+            return list(spawns)
+
+        monkeypatch.setattr(encounters, "name_uniques", _spy)
+        built = _build(5, source, _first_seed_with_a_miniboss(5, source), floor_points=True)
+
+        (bravest,) = {event.name for event in built.events if event.name}
+        assert built.rumors == []
+        assert bravest in passed[-1]

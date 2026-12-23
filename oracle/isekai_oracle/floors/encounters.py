@@ -36,6 +36,7 @@ ties the two, and a retune edits both. The numbers are starting tuning for E1.
 from __future__ import annotations
 
 import random
+from collections import Counter
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -237,15 +238,13 @@ def name_uniques(spawns: Sequence[Spawn], seed: int, floor: int, taken: Collecti
     the keyed pick repeats one, ``personas.unused_persona_name``'s fallback.
     """
     used = set(taken)
-    members: dict[str, int] = {}
+    members: Counter[str | None] = Counter()
     named: list[Spawn] = []
     for spawn in spawns:
-        if spawn.encounter is None:
-            named.append(spawn)
-            continue
-        member = members.get(spawn.encounter, 0)
-        members[spawn.encounter] = member + 1
-        if spawn.rank != "unique":
+        member = members[spawn.encounter]
+        members[spawn.encounter] += 1
+        # A unique always has an encounter: the contract refuses a rank without one.
+        if spawn.rank != "unique" or spawn.encounter is None:
             named.append(spawn)
             continue
         name = personas.unused_persona_name(seed, floor, _entry_key(spawn.encounter, member), (), also_taken=used)
