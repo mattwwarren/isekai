@@ -4,8 +4,9 @@ extends Node
 ## The pool a verb spends in combat (RFC 0015 B1, proposal D-BODYCOST). Every
 ## actor carries one (D-POOLS). It mirrors `ManaComponent`'s shape: out of combat,
 ## completed actions restore it from the shared run clock at
-## `out_of_combat_regen_per_second`, and this component has no wall-clock tick,
-## so idle time alone never restores it.
+## `out_of_combat_regen_per_second`. Unlike mana it also refills in a fight, at the
+## slower `in_combat_regen_per_second` as the fight's turns pass (D-BODYFILL). This
+## component has no wall-clock tick, so idle time alone never restores it.
 ##
 ## `current` goes negative: spending past empty is the red (D-RED), and how far
 ## below zero the pool sits is what prices the next roll. `percent()` therefore
@@ -91,7 +92,18 @@ func recharge_out_of_combat(elapsed_ticks: int) -> void:
 	if elapsed_ticks <= 0:
 		return
 	_sync_arithmetic()
-	_arithmetic.recharge_out_of_combat(elapsed_ticks)
+	_arithmetic.recharge(elapsed_ticks)
+	current = _arithmetic.current
+
+
+## The slow refill a fight's own turns give every body in it (D-BODYFILL), through
+## the red as well. `TurnBasedCombat._refill_in_fight` measures the ticks.
+func recharge_in_combat(elapsed_ticks: int) -> void:
+	if elapsed_ticks <= 0:
+		return
+	_sync_arithmetic()
+	_arithmetic.regen_per_second = body_params.in_combat_regen_per_second
+	_arithmetic.recharge(elapsed_ticks)
 	current = _arithmetic.current
 
 
