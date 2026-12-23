@@ -1,6 +1,6 @@
 # RFC 0020 — The clash
 
-**Status:** shipped — [v0.17.0](https://github.com/mattwwarren/isekai/milestone/18), issues #1210–#1228 (+#936 pulled in); C1 #1228; open remainder: E1 #1224 (operator playtest and tuning verdicts), X1 #1223 (Windows start, Android start and the oracle floor not run), #1272 (the balance sim lets a shocked body react), #1271 (D-CLASHSIM's record-mode clause), #1253 (the mining model does not see the clash fields), epics #1210–#1214 (milestone still open)
+**Status:** shipped — [v0.17.0](https://github.com/mattwwarren/isekai/milestone/18), issues #1210–#1228 (+#936 pulled in); C1 #1228; open remainder: #1272 (the balance sim lets a shocked body react), #1271 (D-CLASHSIM's record-mode clause), #1253 (the mining model does not see the clash fields)
 
 ## Summary
 

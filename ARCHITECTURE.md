@@ -770,7 +770,8 @@ runtimes (D-SPLIT). E1 retuned none of them.
 See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
 Carried as shipped, 2026-12-23 (#1228): PR #1232, PR #1261 and PR #1266;
 [the E1 bot report](docs/playtests/2026-12-22-1224-clash-pace.md). The operator
-playtest is pending (#1224), so every clash number is a starting value.
+playtest (2026-12-23, #1224, in the same report) asked for no change to any of
+them.
 
 ### D-REACT — A reaction is not a decision
 It resolves on its own path, never through the verb resolver: it spends no turn,
@@ -830,8 +831,9 @@ per attacker, refreshed and never stacked. It is authority-only state on the
 body, as the verb streak is, read by the owning peer through the status feed,
 cleared by a respawn after death, and it needs no skill.
 See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
-Carried as shipped, 2026-12-23 (#1228): PR #1243. The E1 bot never dodged, so
-nothing has measured an opening in play (#1224).
+Carried as shipped, 2026-12-23 (#1228): PR #1243. The E1 bot never dodged, and
+the operator's playtest notes say nothing about openings, so nothing has
+measured one in play (#1224).
 
 ### D-ELEMENT — The riders need no new mechanic to matter
 The riders (RFC 0014's proposals) act on the clash through what it already
@@ -1062,8 +1064,8 @@ in PR #1242. It replaces "Hostiles on floors zero to four ship at 30 HP and
 strike 9 on telegraph tier zero, and the curves reach the player's starting 100
 HP and strike 12 near floor ten and exceed them after." E1 changed neither the
 HP nor the head-count
-([bot report](docs/playtests/2026-12-22-1224-clash-pace.md); the operator
-playtest is pending, #1224).
+([bot report](docs/playtests/2026-12-22-1224-clash-pace.md)), and the operator's
+playtest (2026-12-23, #1224) asked for no change to either.
 
 ### D-CADENCE — Bosses every ten floors, minibosses on the fives
 Boss entries and boss rooms exist only on floors divisible by ten, never on
