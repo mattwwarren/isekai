@@ -14,6 +14,12 @@ const RUNTIME_CONTRACT_FILES := [
 	"fixtures/backlash/valid/04_dark_surge.json",
 	"fixtures/backlash/valid/05_max_duration.json",
 ]
+const PACKED_LICENSE_PATHS := [
+	"assets/fonts/Inter-OFL.txt",
+	"assets/fonts/SourceSerif4-OFL.txt",
+	"licenses/godot.txt",
+	"addons/gdUnit4/LICENSE",
+]
 
 
 func after_test() -> void:
@@ -55,6 +61,46 @@ func test_all_presets_include_the_runtime_contract_directory() -> void:
 			. override_failure_message("%s must include the runtime contract directory" % preset)
 			. is_true()
 		)
+
+
+func test_all_presets_pack_the_license_texts() -> void:
+	var config := _load_presets()
+	for preset in ["preset.0", "preset.1", "preset.2"]:
+		var filters := String(config.get_value(preset, "include_filter", "")).split(",")
+		for path: String in PACKED_LICENSE_PATHS:
+			(
+				assert_bool(FileAccess.file_exists("res://%s" % path))
+				. override_failure_message("license text is missing: %s" % path)
+				. is_true()
+			)
+			# Models Godot's include-filter matching; only an export proves packing.
+			var matched := false
+			for filter in filters:
+				matched = matched or path.matchn(filter)
+			(
+				assert_bool(matched)
+				. override_failure_message("%s does not pack %s" % [preset, path])
+				. is_true()
+			)
+
+
+func test_the_godot_license_text_is_the_engines() -> void:
+	assert_str(FileAccess.get_file_as_string("res://licenses/godot.txt").strip_edges()).is_equal(
+		Engine.get_license_text().strip_edges()
+	)
+
+
+func test_no_preset_or_setting_embeds_a_host_address() -> void:
+	for setting in ["isekai/default_connect_host", "isekai/default_connect_host.android"]:
+		(
+			assert_bool(ProjectSettings.has_setting(setting))
+			. override_failure_message("%s is not declared" % setting)
+			. is_true()
+		)
+		assert_str(String(ProjectSettings.get_setting(setting, ""))).is_empty()
+	var config := _load_presets()
+	assert_bool(config.has_section_key("preset.2.options", "command_line/extra_args")).is_true()
+	assert_str(String(config.get_value("preset.2.options", "command_line/extra_args", ""))).is_empty()
 
 
 func test_android_preset_is_a_landscape_arm64_client_with_network_access() -> void:
