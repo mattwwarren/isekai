@@ -65,6 +65,15 @@ DEFEAT_SHARE_OUTSIDE_RANGE = "defeat_share_outside_range"
 Raised in this module only, as ``AMBIENT_INTENSITY_OUTSIDE_SCALE`` is: a Skill
 cannot carry a floor, so the skill validator has nothing to map.
 """
+SPAWN_POINT_FIELDS = ("encounter", "rank", "spends", "speed", "name")
+"""What only a hostile spawn may carry (RFC 0021 S1), each optional and never null."""
+POINT_TOTAL_FIELD = "point_total"
+POINT_TOTAL_MISMATCH = "point_total_mismatch"
+"""The pydantic error type a ``point_total`` that is not the ranked spawns' sum raises (RFC 0021 S1).
+
+Raised in this module only, as ``AMBIENT_INTENSITY_OUTSIDE_SCALE`` is. JSON
+Schema cannot compute the sum, so no fixture carries this one.
+"""
 
 Edge = Annotated[list[NonEmptyStr], Field(min_length=EDGE_LEN, max_length=EDGE_LEN)]
 
@@ -199,6 +208,23 @@ class Room(ContractModel):
     h: Annotated[int, Field(ge=1)]
 
 
+PersonaName = Annotated[str, Field(min_length=1, max_length=PERSONA_NAME_MAX_LEN)]
+
+Rank = Literal["grunt", "heavy", "rare", "unique"]
+"""What a hostile spawn's bodies are worth (RFC 0021 S1); absent means unranked, as before."""
+RANK_POINTS: dict[Rank, int] = {"grunt": 1, "heavy": 2, "rare": 3, "unique": 3}
+"""Each rank's points, which are also how many ``spends`` it may list. Written in
+``floor.json`` and ``contract_floor_checks.gd`` too; a test on each side ties
+its copy to the schema's."""
+Spend = Literal["might", "speed", "guard", "big_blow"]
+"""What one point buys (RFC 0021 S1)."""
+SPEND_CAPS: dict[Spend, int] = {"speed": 2, "big_blow": 1}
+"""How often one body may buy a spend; one with no entry is bounded by its rank's points alone.
+Written in the same three places as ``RANK_POINTS``."""
+SpawnSpeed = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)]
+"""Strict for ``DefeatShare``'s reason; the schema cannot say finite, so only the readers do."""
+
+
 class Spawn(ContractModel):
     room: NonEmptyStr
     actor_kind: ActorKind
@@ -215,6 +241,16 @@ class Spawn(ContractModel):
 
     blow_type: DamageType | None = None
     """The type this spawn's blows carry (RFC 0014 S2, D-BLOWTYPE proposal); absent means untyped, as before."""
+    encounter: NonEmptyStr | None = None
+    """The encounter this entry belongs to (RFC 0021 S1), present exactly when ``rank`` is."""
+    rank: Rank | None = None
+    """What each body is worth (RFC 0021 S1), present exactly when ``encounter`` is."""
+    spends: list[Spend] | None = None
+    """What the rank's points bought (RFC 0021 S1); ``[]`` and a partial list are legal and kept as sent."""
+    speed: SpawnSpeed | None = None
+    """How fast this body acts (RFC 0021 S1), ranked or not, and never checked against ``spends``."""
+    name: PersonaName | None = None
+    """A unique's own name (RFC 0021 S1). Nothing generates or applies any of the five yet."""
 
     @field_validator("attributes", "resist", mode="before")
     @classmethod
@@ -230,8 +266,48 @@ class Spawn(ContractModel):
             raise ValueError(msg)
         return value
 
+    @field_validator(*SPAWN_POINT_FIELDS, mode="before")
+    @classmethod
+    def _point_field_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch for any of the five; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "encounter, rank, spends, speed and name must be omitted, not null: absent means as before"
+            raise ValueError(msg)
+        return value
 
-PersonaName = Annotated[str, Field(min_length=1, max_length=PERSONA_NAME_MAX_LEN)]
+    @model_validator(mode="after")
+    def _point_fields_ride_a_hostile(self) -> Spawn:
+        if self.actor_kind is ActorKind.HOSTILE:
+            return self
+        carried = [field for field in SPAWN_POINT_FIELDS if getattr(self, field) is not None]
+        if carried:
+            msg = f"{', '.join(carried)}: only a hostile spawn carries encounter, rank, spends, speed or name"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _point_fields_agree(self) -> Spawn:
+        """The rules between the fields: the pair, the name's rank, and what the rank's points pay for."""
+        if (self.rank is None) != (self.encounter is None):
+            msg = "rank and encounter appear together or not at all"
+            raise ValueError(msg)
+        if self.name is not None and self.rank != "unique":
+            msg = "only a unique spawn carries a name"
+            raise ValueError(msg)
+        if self.spends is None:
+            return self
+        if self.rank is None:
+            msg = "spends needs a rank, whose points pay for them"
+            raise ValueError(msg)
+        if len(self.spends) > RANK_POINTS[self.rank]:
+            msg = f"{len(self.spends)} spends on a {self.rank}, worth {RANK_POINTS[self.rank]}"
+            raise ValueError(msg)
+        for spend, cap in SPEND_CAPS.items():
+            if self.spends.count(spend) > cap:
+                msg = f"{spend} is bought {self.spends.count(spend)} times, at most {cap}"
+                raise ValueError(msg)
+        return self
+
 
 PersonaTextSource = Literal["recorded", "model"]
 """Where a persona's text came from (RFC 0010); absent means ``recorded``.
@@ -376,6 +452,9 @@ class FloorEvent(ContractModel):
 
 __all__ = [
     "DEFEAT_SHARE_OUTSIDE_RANGE",
+    "POINT_TOTAL_MISMATCH",
+    "RANK_POINTS",
+    "SPEND_CAPS",
     "Ambient",
     "AttributeBlock",
     "Boss",
@@ -384,9 +463,11 @@ __all__ = [
     "FloorEvent",
     "Persona",
     "PoolOnDefeat",
+    "Rank",
     "Room",
     "Rumor",
     "Spawn",
+    "Spend",
 ]
 
 
@@ -428,6 +509,9 @@ class Floor(ContractModel):
     """The floor's defeat shares (RFC 0015 S2): absent means no refund, and ``0`` is a legal present share.
     The oracle's ``floors/curves.pool_on_defeat`` generates it; nothing in this
     contract applies it, and the game reads it in B2."""
+    point_total: Annotated[int, Field(strict=True, ge=0)] | None = None
+    """The points the ranked spawns sum to (RFC 0021 S1); absent means the floor states none, and ``0``
+    is a present total. Strict for ``AmbientIntensity``'s reason. Nothing generates it yet."""
 
     @field_validator("boss", mode="before")
     @classmethod
@@ -469,6 +553,26 @@ class Floor(ContractModel):
             )
             raise ValueError(msg)
         return value
+
+    @field_validator(POINT_TOTAL_FIELD, mode="before")
+    @classmethod
+    def _point_total_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = f"{POINT_TOTAL_FIELD} must be omitted, not null: absent means the floor states no total"
+            raise ValueError(msg)
+        return value
+
+    @model_validator(mode="after")
+    def _point_total_is_the_ranked_sum(self) -> Floor:
+        """An unranked spawn counts nothing, and an absent total is not inferred."""
+        if self.point_total is None:
+            return self
+        placed = sum(RANK_POINTS[spawn.rank] * spawn.count for spawn in self.spawns if spawn.rank is not None)
+        if placed != self.point_total:
+            msg = "point_total states {stated}, the ranked spawns sum to {placed}"
+            raise PydanticCustomError(POINT_TOTAL_MISMATCH, msg, {"stated": self.point_total, "placed": placed})
+        return self
 
     def persona(self, persona_id: str) -> Persona | None:
         """The persona named ``persona_id``, or ``None`` if this document has none by that id."""
