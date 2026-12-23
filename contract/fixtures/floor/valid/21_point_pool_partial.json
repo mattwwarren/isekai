@@ -1,0 +1,88 @@
+{
+  "_note": "RFC 0021 S1: nothing optional is inferred or required. A grunt with an empty spends list, a heavy that buys might twice, a rare that leaves a point unspent, a ranked spawn with neither spends nor speed, an unranked hostile with only a speed, and no point_total.",
+  "id": "floor:world-1:7",
+  "world": "world-1",
+  "floor": 7,
+  "seed": 20260915,
+  "rooms": [
+    { "id": "room:0", "kind": "entry", "depth": 0, "w": 6, "h": 6 },
+    { "id": "room:1", "kind": "chamber", "depth": 1, "w": 8, "h": 8 },
+    { "id": "room:2", "kind": "checkpoint", "depth": 1, "w": 5, "h": 5 },
+    { "id": "room:3", "kind": "chamber", "depth": 2, "w": 9, "h": 7 }
+  ],
+  "edges": [
+    ["room:0", "room:1"],
+    ["room:0", "room:2"],
+    ["room:1", "room:3"]
+  ],
+  "spawns": [
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "encounter": "encounter:world-1:7:0",
+      "rank": "grunt",
+      "spends": []
+    },
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "pikeman",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 20,
+      "strike_power": 17,
+      "encounter": "encounter:world-1:7:0",
+      "rank": "heavy",
+      "spends": ["might", "might"]
+    },
+    {
+      "room": "room:3",
+      "actor_kind": "hostile",
+      "archetype": "lamp-thief",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 50,
+      "strike_power": 11,
+      "encounter": "encounter:world-1:7:1",
+      "rank": "rare",
+      "spends": ["guard", "guard"]
+    },
+    {
+      "room": "room:3",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "encounter": "encounter:world-1:7:1",
+      "rank": "grunt"
+    },
+    {
+      "room": "room:3",
+      "actor_kind": "hostile",
+      "archetype": "kennel-hound",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 65,
+      "strike_power": 11,
+      "speed": 1.5
+    }
+  ],
+  "personas": [],
+  "rumors": [],
+  "checkpoint": "room:2",
+  "heal_on_kill": 0.5,
+  "stairs_room": "room:3",
+  "events": []
+}

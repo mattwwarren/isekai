@@ -1,0 +1,88 @@
+{
+  "_note": "RFC 0021 S1: every new key at once. Two heavies at 2 points each and one unique at 3 make the stated total of 7; the unranked husk and the persona's neutral spawn count nothing. Events is explicit and empty because the serializer always emits it.",
+  "id": "floor:world-1:4",
+  "world": "world-1",
+  "floor": 4,
+  "seed": 991,
+  "rooms": [
+    { "id": "room:0", "kind": "entry", "depth": 0, "w": 6, "h": 6 },
+    { "id": "room:1", "kind": "chamber", "depth": 1, "w": 8, "h": 8 },
+    { "id": "room:2", "kind": "checkpoint", "depth": 1, "w": 5, "h": 5 },
+    { "id": "room:3", "kind": "chamber", "depth": 2, "w": 9, "h": 7 }
+  ],
+  "edges": [
+    ["room:0", "room:1"],
+    ["room:0", "room:2"],
+    ["room:1", "room:3"]
+  ],
+  "spawns": [
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "pikeman",
+      "telegraph_tier": 1,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 20,
+      "strike_power": 15,
+      "encounter": "encounter:world-1:4:0",
+      "rank": "heavy",
+      "spends": ["might", "guard"],
+      "speed": 1.0
+    },
+    {
+      "room": "room:3",
+      "actor_kind": "hostile",
+      "archetype": "kennel-hound",
+      "telegraph_tier": 1,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 50,
+      "strike_power": 12,
+      "encounter": "encounter:world-1:4:1",
+      "rank": "unique",
+      "spends": ["speed", "speed", "big_blow"],
+      "speed": 2.0,
+      "name": "Harrow of the Ninth Kennel"
+    },
+    {
+      "room": "room:3",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 1,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 100,
+      "strike_power": 12
+    },
+    {
+      "room": "room:2",
+      "actor_kind": "neutral",
+      "archetype": "npc",
+      "telegraph_tier": 0,
+      "count": 1,
+      "persona_id": "persona:world-1:4:0",
+      "hp_max": 100,
+      "strike_power": 12
+    }
+  ],
+  "personas": [
+    {
+      "id": "persona:world-1:4:0",
+      "name": "Vess",
+      "room": "room:2",
+      "archetype": "ledger-keeper",
+      "text": "Counts everyone who walks past the checkpoint and never writes the number down.",
+      "rumors": [],
+      "disposition": -0.05,
+      "will_max": 80,
+      "hp_max": 50
+    }
+  ],
+  "rumors": [],
+  "checkpoint": "room:2",
+  "heal_on_kill": 0.5,
+  "stairs_room": "room:3",
+  "point_total": 7,
+  "events": []
+}
