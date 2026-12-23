@@ -44,8 +44,8 @@ func test_equal_attributes_give_each_reaction_its_base_rate() -> void:
 	assert_int(Clash.BASE_RATES.size()).is_equal(APPROVED.size() - 1)
 	for archetype: String in APPROVED:
 		for value: float in [0.0, 37.5, 50.0, 100.0]:
-			_set_target(value, value, value)
-			_set_striker(value, value)
+			ClashSupport.set_target(_target, value, value, value)
+			ClashSupport.set_striker(_striker, value, value)
 			var odds := Clash.chances(archetype, _target, _striker)
 			for index: int in Clash.REACTIONS.size():
 				(
@@ -61,10 +61,10 @@ func test_a_stronger_target_never_has_a_lower_chance() -> void:
 	var falls: Array[String] = []
 	for archetype: String in APPROVED:
 		for striker: int in range(0, 101, 5):
-			_set_striker(striker, striker)
+			ClashSupport.set_striker(_striker, striker, striker)
 			var previous := {}
 			for target: int in range(0, 101):
-				_set_target(target, target, target)
+				ClashSupport.set_target(_target, target, target, target)
 				var odds := Clash.chances(archetype, _target, _striker)
 				for reaction: String in Clash.REACTIONS:
 					if float(odds[reaction]) < float(previous.get(reaction, 0.0)):
@@ -73,10 +73,10 @@ func test_a_stronger_target_never_has_a_lower_chance() -> void:
 	assert_array(falls).is_empty()
 
 	for archetype: String in APPROVED:
-		_set_striker(50, 50)
-		_set_target(40, 40, 40)
+		ClashSupport.set_striker(_striker, 50, 50)
+		ClashSupport.set_target(_target, 40, 40, 40)
 		var weaker := Clash.chances(archetype, _target, _striker)
-		_set_target(60, 60, 60)
+		ClashSupport.set_target(_target, 60, 60, 60)
 		var stronger := Clash.chances(archetype, _target, _striker)
 		for reaction: String in Clash.REACTIONS:
 			assert_float(float(stronger[reaction])).is_greater(float(weaker[reaction]))
@@ -91,8 +91,8 @@ func test_each_reaction_reads_its_own_pair() -> void:
 
 
 func test_a_timed_modifier_moves_the_odds() -> void:
-	_set_target(50, 50, 50)
-	_set_striker(50, 50)
+	ClashSupport.set_target(_target, 50, 50, 50)
+	ClashSupport.set_striker(_striker, 50, 50)
 	var before := Clash.chances("husk", _target, _striker)
 
 	_target.stat_modifiers = [_modifier("dex", 10.0)]
@@ -127,14 +127,14 @@ func test_the_chances_never_sum_past_one() -> void:
 		for dex: int in grid:
 			for con: int in grid:
 				for strength: int in grid:
-					_set_target(dex, con, strength)
+					ClashSupport.set_target(_target, dex, con, strength)
 					for striker_dex: int in grid:
 						for striker_str: int in grid:
-							_set_striker(striker_dex, striker_str)
+							ClashSupport.set_striker(_striker, striker_dex, striker_str)
 							_check_sum(archetype, offenders)
 		# The debug loadout's value, past the attribute span.
-		_set_target(200, 200, 200)
-		_set_striker(0, 0)
+		ClashSupport.set_target(_target, 200, 200, 200)
+		ClashSupport.set_striker(_striker, 0, 0)
 		_check_sum(archetype, offenders)
 	assert_array(offenders).is_empty()
 
@@ -285,18 +285,10 @@ func test_the_recorded_vectors_reproduce() -> void:
 	assert_array(seen.keys()).contains_exactly_in_any_order(["dodge", "block", "counter", "none"])
 
 
-func _set_target(dex: float, con: float, strength: float) -> void:
-	_target.attributes = {"dex": dex, "con": con, "str": strength}
-
-
-func _set_striker(dex: float, strength: float) -> void:
-	_striker.attributes = {"dex": dex, "str": strength}
-
-
 ## The reactions whose chance changes when only `key` on `actor` moves.
 func _moved_by(actor: Actor, key: String) -> Array[String]:
-	_set_target(50, 50, 50)
-	_set_striker(50, 50)
+	ClashSupport.set_target(_target, 50, 50, 50)
+	ClashSupport.set_striker(_striker, 50, 50)
 	var before := Clash.chances("husk", _target, _striker)
 	actor.attributes = ActorAttributes.with_value(actor.attributes, key, 70.0)
 	var after := Clash.chances("husk", _target, _striker)

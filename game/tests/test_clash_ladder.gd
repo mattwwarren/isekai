@@ -2,12 +2,9 @@ extends GdUnitTestSuite
 
 ## What a drawn counter costs its striker (RFC 0020 B2; D-PRESSURE and D-LADDER are
 ## that RFC's proposals). The draw is never stubbed: a case that needs a counter
-## searches run seeds for a stream that draws one, as `test_clash_reactions.gd` does.
-## The search stays a private copy here because `TestSupport` sits at gdlint's
-## `max-file-lines` ceiling.
+## searches run seeds for a stream that draws one (`ClashSupport.seed_for`).
 
-const SEED_LIMIT := 5000
-const ROOMY_HP := 1.0e6
+const ROOMY_HP := ClashSupport.ROOMY_HP
 ## The most `str` a floor-zero husk is generated with: base 50, bias 3, jitter 4.
 const HUSK_STR_MAX := 57
 ## Three bodies at this `str` against a neutral `con` land between the chip and the
@@ -427,21 +424,9 @@ func _npc() -> NPCSquare:
 	return TestSupport.add_npc_to_arena(_arena, "npc:near", Vector2(0.0, -40.0))
 
 
-## Sets the first run seed whose next draw for the first husk is a counter. Called
-## right before the strike: the stream is keyed on the striker's Event sequence.
-func _seed_a_counter() -> void:
-	var odds := Clash.chances(_husks[0].archetype, _husks[0], _player)
-	for candidate: int in range(1, SEED_LIMIT):
-		_arena.run_state.run_seed = candidate
-		var rng := _player.verb_controller.resolution_rng("clash", _husks[0].actor_id)
-		if Clash.draw(odds, rng) == Clash.COUNTER:
-			return
-	fail("no run seed in range draws a counter")
-
-
 ## The player's strike on the first husk, countered, with no turn clock running.
 func _countered_strike() -> Dictionary:
-	_seed_a_counter()
+	assert_bool(ClashSupport.seed_for(_arena, _player, _husks[0], Clash.COUNTER)).is_true()
 	return _player.verb_controller.resolve(
 		"strike", {"target": _husks[0], "shape": Attack.SHAPE_SWEEP}
 	)
@@ -460,7 +445,7 @@ func _press(verb: String, target: Actor = null) -> void:
 
 ## The player's strike on the first husk, countered, as one live beat.
 func _countered_press() -> void:
-	_seed_a_counter()
+	assert_bool(ClashSupport.seed_for(_arena, _player, _husks[0], Clash.COUNTER)).is_true()
 	EventSink.clear()
 	_press("strike", _husks[0])
 	assert_str(_events_of(_player, "strike")[0]["outcome"]).is_equal("fail")
