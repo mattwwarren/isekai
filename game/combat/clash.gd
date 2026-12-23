@@ -15,8 +15,8 @@ extends RefCounted
 ## Twice the gap is exactly 1.0 between equals, so a base rate is the chance
 ## between equals.
 ##
-## S2 moves `PAIRS` into a contract table with golden vectors, and A2 writes the
-## oracle's twin (D-SPLIT).
+## The oracle's twin is `oracle/isekai_oracle/balance/clash.py` (D-SPLIT), which reads
+## `PAIRS` from the contract's clash table. A retune of the odds edits both sides.
 
 const NONE := "none"
 const DODGE := VerbParams.DODGE

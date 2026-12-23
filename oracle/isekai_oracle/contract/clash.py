@@ -9,7 +9,7 @@ schema it reads. The base rates, the factor and the ceiling are tuning and are
 not here.
 
 A module of its own, as ``opposition`` and ``rider`` are: one table, one cached
-accessor. The sim's reader is A2 (#1226).
+accessor. Its production reader is the sim's ``balance.clash`` (A2, #1226).
 """
 
 from __future__ import annotations
