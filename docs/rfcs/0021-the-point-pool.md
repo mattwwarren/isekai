@@ -25,7 +25,7 @@ hostiles into long bars.
 - **Every fight on a floor is the same fight.** `generate_roster`
   (`oracle/isekai_oracle/floors/roster.py:62`) makes one spawn entry per chamber
   with the floor's one `hp_max`, `strike_power` and `count`. Only the archetype
-  varies.
+  and the stat block that follows from it vary.
 - **The upper rungs of the clash cannot be reached.** The clash playtest
   (`docs/playtests/2026-12-22-1224-clash-pace.md`) saw 74 turned, 11 stumble, 0
   chip and 0 backlash in 85 counters on floors zero to four. With three equal
@@ -107,16 +107,16 @@ These are proposals until an `ARCHITECTURE.md` pull request merges (C1). Each is
 reversible at ticket hardening if the code contradicts it. Every number is a
 starting value and tuning, not contract.
 
-- **D-FLOORPOINTS — A floor spends a pool of points on its ordinary hostiles.** The pool grows with depth (starting `20 + 2 * floor`, near today's 21 bodies on a generated floor zero) and is spent on encounters until it is empty or placement runs out; what cannot be placed is dropped and logged, never squeezed in. The floor document states the points it placed as `point_total`. A boss floor has no pool, and a bravest is outside it (D-CADENCE and D-BRAVEST unchanged). This takes up RFC 0005's D-POOL and replaces it. The pool is not in the player's attribute points: one of those moves strike damage by about 2%, too little to define a body.
-- **D-ENCOUNTER — An encounter is a group with an id, and a room is only where it stands.** Each encounter draws one of three mixes: grunts, heavies with or without grunts, or one rare with one to four grunts. A floor draws one bias that makes one mix likelier; every mix stays possible. An encounter holds at most 4 points on floors zero and one, 6 on floors two to four, and 7 deeper. Every floor with a pool has one encounter, holding a heavy or a rare, whose summed pressure against a neutral `con` reaches the chip threshold; if attribute draws leave it short, its largest body's `str` is raised by the least that suffices, with no further draw. All draws use keyed streams of their own (D-FLOOR). Membership is authoring and measurement: it changes no aggro, turn or resolution rule (D-GROUP and D-TURN unchanged).
-- **D-RANK — A rank is a number of clean strikes at any depth.** Grunt is 1 point and falls to 1 clean strike, heavy 2 and 2, rare 3 and 5, unique the same as rare. `hp_max` is five sixths of the strikes times the expected strike for that floor, rounded down: 10, 20 and 50 at an expected strike of 12. The margin keeps an archetype's lean and the attribute jitter from adding a strike. The expected strike is what a player is measured to deal to an ordinary body on that floor (T2) and is 12 on every floor until then. `strike_power`, telegraph tier and the attribute base keep today's depth curves. This rewords D-FODDER: an ordinary hostile no longer grows to the player's 100 HP near floor ten, and a room no longer holds three.
-- **D-SPEND — A body's points buy what it is good at.** Each point buys one of four things: `might` (`str` +8 and `strike_power` +3), `speed` (+0.5 to a speed of 1.0, at most twice), `guard` (`con` +8) or `big_blow` (D-BIGBLOW, at most once). A grunt's `con` never exceeds the floor's base by more than 8 in total, or the one-strike promise breaks. Spends land on the body's attribute block, or on a neutral block when it has none. Speed reaches the clock through D-SPEED's existing field and is no longer 1.0 for everything; D-CLOCK, D-PACE and D-GROUP are unchanged, and D-TEMPO stays unbuilt.
+- **D-FLOORPOINTS — A floor spends a pool of points on its ordinary hostiles.** The pool grows with depth (starting `20 + 2 * floor`, near today's 21 bodies on a generated floor zero) and is spent on encounters until it is empty or placement runs out; what cannot be placed is dropped and logged, never squeezed in. The floor document states the points it placed as `point_total`. A boss floor has no pool, and a bravest is outside it. A bravest's room is taken out of placement before the pool is spent, so no point is lost to it. This rewords D-CADENCE's "every other chamber keeps its spawn": a chamber may now stand empty. D-BRAVEST is unchanged. This takes up RFC 0005's D-POOL and replaces it. The pool is not in the player's attribute points: one of those moves strike damage by about 2%, too little to define a body.
+- **D-ENCOUNTER — An encounter is a group with an id, and a room is only where it stands.** Each encounter draws one of three mixes: grunts, heavies with or without grunts, or one rare with one to four grunts. A floor draws one bias that makes one mix likelier; every mix stays possible. An encounter holds at most 4 points on floors zero and one, 6 on floors two to four, and 7 deeper. Every floor with a pool has one encounter of at least 4 points, holding a heavy or a rare, whose summed pressure against a neutral `con` reaches the chip threshold; if attribute draws leave it short, its largest body's `str` is raised by the least that suffices, with no further draw. All draws use keyed streams of their own (D-FLOOR). Membership is authoring and measurement: it changes no aggro, turn or resolution rule (D-GROUP and D-TURN unchanged).
+- **D-RANK — A rank is a number of clean strikes at any depth.** Grunt is 1 point and falls to 1 clean strike, heavy 2 and 2, rare 3 and 5, unique the same as rare. `hp_max` is five sixths of the strikes times the expected strike for that floor, rounded down: 10, 20 and 50 at an expected strike of 12. The margin keeps an archetype's lean and the attribute jitter from adding a strike. The expected strike is what a player on that floor is measured to deal to a body whose `con` equals the floor's attribute base (T2), and is 12 on every floor until then. A player who deals less than it will see grunts survive. `strike_power`, telegraph tier and the attribute base keep today's depth curves. This rewords D-FODDER: an ordinary hostile no longer grows to the player's 100 HP near floor ten, and a room no longer holds three.
+- **D-SPEND — A body's points buy what it is good at.** Each point buys one of four things: `might` (`str` +8 and `strike_power` +3), `speed` (+0.5 to a speed of 1.0, at most twice), `guard` (`con` +8) or `big_blow` (D-BIGBLOW, at most once). A grunt's `con` never exceeds the floor's base by more than 8 in total, or the one-strike promise breaks. The generator resolves them: it writes the raised `attributes`, `strike_power` and `speed` on the spawn, starting from a neutral block when the body has none. The game applies those values as written and reads `spends` only to arm the big blow and to name the build, so nothing is applied twice. Speed reaches the clock through D-SPEED's existing field and is no longer 1.0 for everything; D-CLOCK, D-PACE and D-GROUP are unchanged, and D-TEMPO stays unbuilt.
 - **D-RARE — A rare exaggerates its archetype's lean.** A rare's reaction rates are its archetype's with the leading reaction times 4 and the others times 2 (starting values). Every row stays at or below 0.5 in total, as `Clash.BASE_RATES` requires. Observe already names the lean, so reading a rare pays off. A unique is a rarer draw of the same body with a name from the shared pool. Neither teaches a skill or pays anything beyond its points.
-- **D-BIGBLOW — One strong strike a fight, then a stumble.** A body that bought it strikes once per fight at double power, on its second prepared strike of that fight, with a tell distinct from its ordinary one. It stumbles afterward whether the blow landed or not, by the stumble that already exists, and a stumbling body does not react. It is a fixed variant of `strike`, not a verb and not a skill, so D-VERBS, D-GEN and the rule on which bodies may hold skills are unchanged. Dodge, block and parry answer it as they answer any strike (D-TURN).
+- **D-BIGBLOW — One strong strike a fight, then a stumble.** A body that bought it strikes once per fight at double power, on its second prepared strike of that fight, with a tell distinct from its ordinary one. It stumbles afterward whether the blow landed or not, by the stumble that already exists and in place of a parry's stagger, so a parried blow costs a fast body no more than one action, and a stumbling body does not react. It is a fixed variant of `strike`, not a verb and not a skill, so D-VERBS, D-GEN and the rule on which bodies may hold skills are unchanged. Dodge, block and parry answer it as they answer any strike (D-TURN).
 - **D-POINTPRESS — A body presses by its points.** D-PRESSURE's weight becomes the rank's points: 1, 2 or 3. A boss keeps 5, and a body with no rank keeps 1. The ladder's thresholds do not move, so at equal attributes 3 points in reach stumble a striker, 4 chip and 6 bring a backlash.
 - **D-POINTPAY — A defeat pays by points.** One point pays a third of the floor's `heal_on_kill`, of its `pool_on_defeat` shares and of its defeat XP, so a rare pays a whole one. The three thirds are separate constants. This replaces the fixed division by `FODDER_HOSTILES_PER_ROOM` for ranked bodies and rewords D-HEAL and D-DEFEATPAY. A boss, a bravest and any body with no rank pay as they do today.
 - **D-POINTMETER — The cost of acting is measured, never gated.** The bot reports, per fight, HP lost, HP healed, heal wasted at full HP, body spent and refunded, and downings, and from T3 the encounter's points, the builds met and peak pressure. An opt-in policy dodges and blocks. No threshold in the report fails a run, as D-FIGHTPACE has it.
-- **D-POINTWRITER — Every game reads the fields before the oracle writes them.** The fields travel from the oracle to the game, and an older game refuses a floor with an unknown key. The oracle writes them only under `ISEKAI_FLOOR_POINTS`, default off; off, generation is byte-identical to before. The operator turns it on once every installed game reads the fields. A stored floor is never edited and carries no rank, so it plays as it does today.
+- **D-POINTWRITER — Every game applies the fields before anything writes them.** The fields travel on the floor document, and an older game or oracle refuses a floor with an unknown key. Accepting them is not enough: a game with S1 alone would play a rare at a grunt's pressure and pay. The oracle writes them only under `ISEKAI_FLOOR_POINTS`, default off; off, generation is byte-identical to before. The order is S1 on every oracle, then B1, B2 and B4 on every installed game, then the setting. A floor stored before the setting is on carries no rank and plays as it does today. Turning the setting off changes future floors only: a floor stored with ranks keeps them, so rolling an oracle back below S1, or a game below B2, is unsafe once one is stored. Offline, a host sends its floor to joining peers, so every peer needs B1, B2 and B4 before a host runs B3.
 - **D-POINTLATER — Deferred.** The new home of healing (a floor function, a cooldown item, which D-SCOPE excludes today, or magic), an advantage table, rares that hold or teach a skill (#870), lineage between bodies (#240), an encounter that aggroes as one (#406), more pressure from a bravest, and stating the floor below's points at the stairs (RFC 0005's D-GATE) are each a later decision.
 
 ## Tickets
@@ -133,7 +133,7 @@ starting value and tuning, not contract.
   - A floor with none of the fields validates on both sides exactly as before, and a floor with all of them round-trips on both sides.
   - Both sides refuse a null field, an unknown rank or spend, a non-positive speed, more spends than the rank's points, more than two `speed` or one `big_blow`, a `name` on any rank but unique, and any of the fields on a body that is not hostile.
   - `rank` and `encounter` appear together or not at all, and `point_total` equals the sum of rank points times `count` when present.
-  - `contract/README.md` states the deploy order: every installed game first, then the oracle's setting.
+  - `contract/README.md` states D-POINTWRITER's deploy order, what turning the setting off leaves behind, and the point past which a rollback is unsafe.
 
 ### T1 — Game: the bot reports what a fight costs
 
@@ -141,7 +141,7 @@ starting value and tuning, not contract.
 - **Wave:** 0
 - **Sprint:** 1
 - **Depends on:** none
-- **Context:** Extend `game/tools/bot/full_run_pace.gd` with HP lost, HP healed, heal wasted at full HP, body spent, body refunded and downings per fight, and give `FullRunBot._fight` (`game/tools/bot/full_run_bot.gd:689`) an opt-in policy that answers some tells with a dodge or a block.
+- **Context:** Extend `game/tools/bot/full_run_pace.gd` with HP lost, HP healed, heal wasted at full HP, body spent, body refunded and downings per fight, and the damage of each landed plain strike with its floor and target, which T2 needs, and give `FullRunBot._fight` (`game/tools/bot/full_run_bot.gd:689`) an opt-in policy that answers some tells with a dodge or a block.
 - **Scope:** D-POINTMETER
 - **Acceptance:**
   - Each new figure appears per fight and per floor, and two runs on one seed produce identical reports.
@@ -174,8 +174,9 @@ starting value and tuning, not contract.
   - With the setting off, every existing golden floor digest is unchanged.
   - With it on, a floor is a pure function of its seed, `point_total` matches its roster, and no encounter exceeds its floor's cap.
   - Over at least 200 seeds a floor, each mix and each bias occurs, and every floor with a pool has an encounter whose computed pressure against `con` 50 reaches 2.0.
-  - A grunt falls to one plain strike from a player whose `str` equals the floor's attribute base, for every archetype and every attribute draw.
-  - A boss floor still holds no ordinary hostile, and a bravest's room holds none.
+  - A grunt falls to one strike of the floor's expected value from a player whose `str` equals the floor's attribute base, after the gap against the grunt's own `con`, for every archetype and every attribute draw.
+  - A boss floor still holds no ordinary hostile, and a bravest's room is excluded before the pool is spent, so `point_total` and the chip guarantee hold on a miniboss floor.
+  - A spawn carries resolved `attributes`, `strike_power` and `speed`, and `spends` lists what was bought.
   - The pool, cap, expected-strike and spend values are one block of named constants with a parity fixture for the offline mirror.
 
 ### B1 — Game: a body fights and pays by its rank
@@ -192,7 +193,8 @@ starting value and tuning, not contract.
   - A body with no rank, a boss and a bravest press and pay exactly as before, on every floor.
   - A body at speed 1.5 takes three actions for every two of a body at 1.0, through the real clock, and the replay harness reproduces the run.
   - No rare row of reaction rates sums above 0.5, and both runtimes hold the same rows.
-  - Every peer sees the same rank, speed and name, including one that joins mid-floor.
+  - Every peer holds the same rank, encounter, spends, speed and name for a body, including a peer that joins mid-floor.
+  - A body's `attributes` and `strike_power` are applied as written, and its `spends` never raise them again.
 
 ### A2 — Oracle: world moves act on the pool
 
@@ -242,7 +244,7 @@ starting value and tuning, not contract.
 - **Wave:** 3
 - **Sprint:** 2
 - **Depends on:** A1, B1, B2, T2
-- **Context:** Mirror the pool, encounters, ranks and spends in `LocalFloorGenerator.build` (`game/floors/local_floor_generator.gd:229`) against A1's parity fixture, author ranked encounters into the bundled `game/floors/local/floor_0.json` to `floor_2.json`, and set the expected-strike table T2 proposed in both runtimes together (D-SPLIT). The offline game reads its own floors, so it needs no setting.
+- **Context:** Mirror the pool, encounters, ranks and spends in `LocalFloorGenerator.build` (`game/floors/local_floor_generator.gd:229`) against A1's parity fixture, author ranked encounters into the bundled `game/floors/local/floor_0.json` to `floor_2.json`, and set the expected-strike table T2 proposed in both runtimes together (D-SPLIT). The offline game has no setting, so D-POINTWRITER's rule for joining peers is this ticket's to state in `README.md`.
 - **Scope:** D-FLOORPOINTS, D-ENCOUNTER, D-RANK, D-SPEND
 - **Acceptance:**
   - Offline floors three to nine meet the same caps, chip guarantee and one-strike rule as the oracle's, over at least 200 seeds a floor.
@@ -285,7 +287,7 @@ starting value and tuning, not contract.
 - **Wave:** 5
 - **Sprint:** 2
 - **Depends on:** E1
-- **Context:** Restate this RFC's resolved decisions in `ARCHITECTURE.md` as they shipped, rewording D-FODDER, D-HEAL, D-SPEED and D-GROW's `roster_mix` sentence, and D-PRESSURE and D-DEFEATPAY if they stand there by then. The operator approves and merges this pull request; no agent merges it.
+- **Context:** Restate this RFC's resolved decisions in `ARCHITECTURE.md` as they shipped, rewording D-FODDER, D-CADENCE, D-HEAL, D-SPEED and D-GROW's `roster_mix` sentence, and D-PRESSURE and D-DEFEATPAY if they stand there by then. The operator approves and merges this pull request; no agent merges it.
 - **Scope:** D-FLOORPOINTS, D-ENCOUNTER, D-RANK, D-SPEND, D-RARE, D-BIGBLOW, D-POINTPRESS, D-POINTPAY, D-POINTMETER, D-POINTWRITER, D-POINTLATER
 - **Acceptance:**
   - Each decision that shipped has an entry, and each that did not is named with its reason.
@@ -361,5 +363,5 @@ starting value and tuning, not contract.
 ### Orchestrator brief
 
 - **Drives:** `sprint-buildout` on this RFC, then dispatch by wave.
-- **Gates:** RFC 0020's C1 (#1228) merges before any dispatch; the buildout's approve step; the operator merges every pull request; the operator turns on `ISEKAI_FLOOR_POINTS` after confirming every installed game reads the fields; E1 needs the operator's playtest; C1 touches `ARCHITECTURE.md`.
+- **Gates:** RFC 0020's C1 (#1228) merges before any dispatch; the buildout's approve step; the operator merges every pull request; the operator turns on `ISEKAI_FLOOR_POINTS` after confirming every installed game has B1, B2 and B4; E1 needs the operator's playtest; C1 touches `ARCHITECTURE.md`.
 - **Terminal state:** C1 merged, with `ISEKAI_FLOOR_POINTS` on or its remaining blocker named by issue number.
