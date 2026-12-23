@@ -13,10 +13,11 @@ rationale behind a decision that came from one.
 
 A `D-*` id is added, reworded, or renamed only in a pull request that touches
 `ARCHITECTURE.md`, with the operator's approval, and the operator merges it.
-There is no branch protection to enforce that, so it is a rule of conduct: never
-merge a pull request that touches `ARCHITECTURE.md`, never commit to it on main,
-and never write a `confirmed by the operator` line the operator did not give you
-— the merge is the confirmation. A decision found while
+The ruleset on `main` requires a pull request and green checks but no approval,
+so it cannot tell who merges. Nothing enforces that mechanically, so it is a
+rule of conduct: never merge a pull request that touches `ARCHITECTURE.md`,
+never commit to it on main, and never write a `confirmed by the operator` line
+the operator did not give you — the merge is the confirmation. A decision found while
 implementing or playtesting is recorded there directly with its date and
 evidence; it does not need an RFC, and it does not become the contract by being
 written into an RFC, a README, a playtest report, or the code. If the work in
@@ -83,37 +84,33 @@ the game stores references an organization. So:
 
 ## Merge gate
 
-This repo has no branch protection. The standing merge gate is a green set of
-Actions checks on the PR: every job in the `CI` workflow
-(`.github/workflows/ci.yml` — `oracle`, `viewer`, `scripts`, `game`, `loop`,
-`contract`). `scripts/ci-local.sh` reproduces the `oracle`, `viewer`,
-`scripts` and `game` jobs locally, in step parity with `ci.yml`; the
-`contract` job's checks are the tail of its `game` job, so only `loop` has no
-twin there. `scripts/ci-local.sh` requires `shellcheck` on PATH; provision it
-with `uv tool install shellcheck-py`.
+The repository is public, and a ruleset named `main` guards the default branch:
+changes arrive by pull request and are squash-merged, history stays linear, and
+force pushes and deletion are blocked, with no bypass actors. The merge gate is
+a green set of Actions checks on the PR, and the ruleset requires every job in
+the `CI` workflow (`.github/workflows/ci.yml` — `oracle`, `viewer`, `scripts`,
+`game`, `loop`, `contract`). It requires them by name, so adding or renaming a
+job also needs a ruleset change, which is the operator's to make.
 
-Interim gate, while the account's Actions minutes are exhausted. No workflow
-job starts, so the Actions gate cannot be met. The merge gate is then both
-`scripts/ci-local.sh` and `scripts/loop-test.sh`, each green, run from a
-worktree that already contains the merge with main. `loop-test.sh` is the
-local twin of the `loop` job. It needs docker (`scripts/db-up.sh` starts a
-Postgres container), plus `uv`, `curl` and `godot` on PATH. In a fresh
-worktree run `godot --headless --path game --import` first, unless
-`ci-local.sh` already ran there. `SKIP_DB_UP=1` is CI-only and refused
-locally; if port 5432 is busy, use `HOST_PORT=5433` (README "Run the loop
-test"). The Postgres container name is fixed, so concurrent worktrees share
-one container. Every local loop run recreates `LOOP_DB_NAME` empty (#1122), so
-concurrent worktrees need distinct `LOOP_DB_NAME` and `ORACLE_PORT` values.
-
-Actions is back in force when `gh pr checks <n>` shows the `CI` jobs pending
-or passing, not all failing in seconds with "The job was not started because
-recent account payments have failed...". From then on the Actions checks are
-the gate again and the two scripts are an optional pre-check. Until then a
-red Actions check carrying that billing annotation is not a code failure, and
-a green local run does not make it one; any other red check still blocks.
+Local runs are an optional pre-check and do not replace the Actions checks.
+`scripts/ci-local.sh` reproduces the `oracle`, `viewer`, `scripts` and `game`
+jobs, in step parity with `ci.yml`; the `contract` job's checks are the tail of
+its `game` job. It requires `shellcheck` on PATH; provision it with
+`uv tool install shellcheck-py`. `scripts/loop-test.sh` is the local twin of the
+`loop` job. It needs docker (`scripts/db-up.sh` starts a Postgres container),
+plus `uv`, `curl` and `godot` on PATH. In a fresh worktree run
+`godot --headless --path game --import` first, unless `ci-local.sh` already ran
+there. `SKIP_DB_UP=1` is CI-only and refused locally; if port 5432 is busy, use
+`HOST_PORT=5433` (README "Run the loop test"). The Postgres container name is
+fixed, so concurrent worktrees share one container. Every local loop run
+recreates `LOOP_DB_NAME` empty (#1122), so concurrent worktrees need distinct
+`LOOP_DB_NAME` and `ORACLE_PORT` values. The ruleset does not require a branch
+to be up to date with `main`; to check the merged tree, run both scripts from a
+worktree that already contains the merge.
 
 The operator merges every PR in this repo; no agent runs `gh pr merge`, with
-or without `--auto` — see `.claude/commands/ship-it.md` Step 4.
+or without `--auto` — see `.claude/commands/ship-it.md` Step 4. The ruleset
+requires no approving review, so this is a rule of conduct.
 
 ## Toolchain
 
