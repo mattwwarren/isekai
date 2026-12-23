@@ -16,8 +16,13 @@ SEED = 20260906
 TRIALS = 1000
 TOLERANCE = 0.03
 
-EXPECTED_WIN_RATES = (0.822, 0.603, 0.372, 0.167)
-"""Re-measured for #1171 (D-EXHAUST, as reworded by #1177): a landed enemy attack no
+EXPECTED_WIN_RATES = (0.698, 0.449, 0.217, 0.121)
+"""Re-measured for RFC 0020 A2 (#1226): the enemy may dodge, block or counter a strike
+that lands, at 0.05 each, and a dodge that resolves opens the next strike (it was 0.822,
+0.603, 0.372, 0.167 before). Every tier left the tolerance. ``stats.ENEMY_BASE_POWER`` is
+not retuned, and the new values are not yet adjudicated by the operator on #12.
+
+Re-measured for #1171 (D-EXHAUST, as reworded by #1177): a landed enemy attack no
 longer adds exhaustion, so the player's exhaustion climbs on failed red rolls alone (it
 was 0.753, 0.59, 0.347, 0.178 before). Only tier 0 had left the tolerance; all four are
 re-pinned from the one measurement so the tuple stays a single snapshot. Not yet

@@ -9,9 +9,10 @@ from collections.abc import Mapping
 
 import pytest
 
-from isekai_oracle.balance import check, fight, modeled, policies, stats
+from isekai_oracle.balance import check, clash, fight, modeled, policies, stats
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import DamageType, RedPool, Verb
+from isekai_oracle.contract.common import DamageType, MetBy, RedPool, Verb
+from isekai_oracle.tests.helpers.clash import no_reactions
 from isekai_oracle.tests.helpers.effects import (
     RESIST_CHILL_HALF,
     RESIST_HEAT_HALF,
@@ -44,6 +45,9 @@ def sequence(*values: float) -> fight.Roll:
 
 ARENA = stats.arena_for(None, tier=0)
 
+LANDS_UNANSWERED = 0.5
+"""A draw under which a strike hits (below 0.75) and, drawn again, is met by no reaction (past these arenas' odds)."""
+
 
 LastVerbs = tuple[Verb | None, Verb | None, Verb | None]
 
@@ -61,6 +65,8 @@ def state(last_verbs: LastVerbs | None = None, **overrides: float) -> fight.Roun
         exhaustion=overrides.get("exhaustion", base.exhaustion),
         backlash_rounds=int(overrides.get("backlash_rounds", base.backlash_rounds)),
         last_verbs=last_verbs if last_verbs is not None else base.last_verbs,
+        enemy_reacted=bool(overrides.get("enemy_reacted", base.enemy_reacted)),
+        opening_rounds=int(overrides.get("opening_rounds", base.opening_rounds)),
     )
 
 
@@ -151,7 +157,7 @@ def test_a_wait_round_still_takes_the_incoming_attack() -> None:
 def test_a_landed_strike_spends_body_and_takes_enemy_hp() -> None:
     start = state()
 
-    after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
+    after = fight.resolve_round(start, ARENA, always(LANDS_UNANSWERED), verb=Verb.STRIKE, telegraphed=False)
 
     assert after.body == pytest.approx(start.body - ARENA.stats["verb.strike.cost"])
     assert after.mana == start.mana
@@ -208,7 +214,7 @@ def test_enemy_hp_at_zero_is_a_win() -> None:
         player_hp=100.0, body=150.0, mana=100.0, enemy_hp=1.0, enemy_will=100.0, social_uses=0, observed=False
     )
 
-    outcome, rounds = fight.play(arena, policies.reckless, always(0.0), start=start)
+    outcome, rounds = fight.play(arena, policies.reckless, always(LANDS_UNANSWERED), start=start)
 
     assert outcome is fight.FightOutcome.WIN
     assert rounds == 1
@@ -359,7 +365,7 @@ def test_a_lucky_arena_survives_a_red_roll_its_neutral_twin_fails() -> None:
 def test_a_policy_can_act_past_empty_body() -> None:
     start = state(body=0.0)
 
-    after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=False)
+    after = fight.resolve_round(start, ARENA, always(LANDS_UNANSWERED), verb=Verb.STRIKE, telegraphed=False)
 
     assert after.enemy_hp == pytest.approx(start.enemy_hp - ARENA.stats["verb.strike.power"])
     assert after.body == pytest.approx(-ARENA.stats["verb.strike.cost"])
@@ -434,7 +440,7 @@ def test_woozy_onset_narrows_the_dodge_window_it_reads_back() -> None:
 def test_woozy_never_triggers_below_its_checkpoint() -> None:
     start = state(body=-15.0, exhaustion=10.0)
 
-    after = fight.resolve_round(start, ARENA, sequence(0.0, 0.6), verb=Verb.STRIKE, telegraphed=False)
+    after = fight.resolve_round(start, ARENA, sequence(0.0, 0.6, 0.99), verb=Verb.STRIKE, telegraphed=False)
 
     # Same roll 0.6 that misses under woozy now hits, since no onset roll worsened the cooldown.
     assert after.enemy_hp == pytest.approx(start.enemy_hp - ARENA.stats["verb.strike.power"])
@@ -474,10 +480,10 @@ def test_dark_energy_surge_grants_a_power_bonus_on_a_red_success() -> None:
     start = state(body=-75.0, exhaustion=65.0)
 
     baseline = fight.resolve_round(
-        start, ARENA, sequence(0.0, 0.0, 0.0, 0.9, 0.0), verb=Verb.STRIKE, telegraphed=False
+        start, ARENA, sequence(0.0, 0.0, 0.0, 0.9, 0.0, 0.99), verb=Verb.STRIKE, telegraphed=False
     )
     surged = fight.resolve_round(
-        start, ARENA, sequence(0.0, 0.0, 0.0, 0.0, 0.9, 0.0), verb=Verb.STRIKE, telegraphed=False
+        start, ARENA, sequence(0.0, 0.0, 0.0, 0.0, 0.9, 0.0, 0.99), verb=Verb.STRIKE, telegraphed=False
     )
 
     base_damage = start.enemy_hp - baseline.enemy_hp
@@ -492,7 +498,7 @@ def test_dark_energy_surge_can_backfire_instead_of_a_bonus() -> None:
     start = state(body=-75.0, exhaustion=65.0)
 
     after = fight.resolve_round(
-        start, ARENA, sequence(0.0, 0.0, 0.0, 0.0, 0.0, 0.0), verb=Verb.STRIKE, telegraphed=False
+        start, ARENA, sequence(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.99), verb=Verb.STRIKE, telegraphed=False
     )
 
     assert after.backlash_rounds == fight.BACKLASH_ROUNDS
@@ -625,11 +631,12 @@ def test_golden_red_attempt_pins_the_roll_order_on_failure() -> None:
     # 40-point mana deficit read before the pools split, so the draws are unchanged.
     start = state(body=-60.0, exhaustion=90.0)
 
-    after, woozy = fight._attempt_red(
+    after, woozy, resolved = fight._attempt_red(
         start, ARENA, sequence(0.05, 0.05, 0.55, 0.05), verb=Verb.OBSERVE, pool=RedPool.BODY
     )
 
     assert woozy is True
+    assert resolved is False
     assert after.body == start.body
     assert after.mana == start.mana
     assert after.exhaustion == pytest.approx(90.0 + fight.EXHAUSTION_GAIN_PER_RED_FAILURE)
@@ -641,16 +648,17 @@ def test_golden_red_attempt_pins_the_roll_order_on_success() -> None:
     # Draws: 0.05 woozy (fires) -> 0.05 steeper-odds (fires, chance 0.68 -> 0.48) -> 0.05
     # success/failure roll (< 0.48, succeeds) -> 0.05 dark energy onset (fires, certain at
     # exhaustion 90 past its checkpoint 60) -> 0.99 backfire sub-roll (>= 0.25, bonus branch,
-    # not backfire) -> 0.0 strike-hit roll (hits). Verb.STRIKE so the power bonus is
-    # observable via enemy_hp.
+    # not backfire) -> 0.0 strike-hit roll (hits) -> 0.99 clash draw (no reaction,
+    # RFC 0020 A2). Verb.STRIKE so the power bonus is observable via enemy_hp.
     start = state(body=-60.0, exhaustion=90.0)
     cost = ARENA.stats["verb.strike.cost"]
 
-    after, woozy = fight._attempt_red(
-        start, ARENA, sequence(0.05, 0.05, 0.05, 0.05, 0.99, 0.0), verb=Verb.STRIKE, pool=RedPool.BODY
+    after, woozy, resolved = fight._attempt_red(
+        start, ARENA, sequence(0.05, 0.05, 0.05, 0.05, 0.99, 0.0, 0.99), verb=Verb.STRIKE, pool=RedPool.BODY
     )
 
     assert woozy is True
+    assert resolved is True
     assert after.body == pytest.approx(start.body - cost)
     assert after.mana == start.mana
     assert after.enemy_hp == pytest.approx(
@@ -685,7 +693,7 @@ def test_golden_red_attempt_pins_the_roll_order_against_a_woozy_steeper_odds_swa
     steepened_chance = max(fight.PROBABILITY_FLOOR, raw_chance - fight.STEEPER_ODDS_PENALTY)
     assert steepened_chance < discriminating_draw < raw_chance
 
-    after, woozy = fight._attempt_red(
+    after, woozy, resolved = fight._attempt_red(
         start,
         ARENA,
         sequence(woozy_draw, steeper_odds_draw, discriminating_draw),
@@ -694,6 +702,7 @@ def test_golden_red_attempt_pins_the_roll_order_against_a_woozy_steeper_odds_swa
     )
 
     assert woozy is True
+    assert resolved is False
     # Steeper-odds' effect on chance must apply before the success roll: if the woozy/steeper-odds
     # draws were swapped, 0.55 would beat the raw 0.68 chance and this attempt would succeed instead.
     assert after.body == start.body
@@ -709,7 +718,8 @@ HEAT_STRIKE = make_simple(damage_type="heat")
 
 
 def _landed_strike(arena: stats.Arena) -> fight.RoundState:
-    return fight.resolve_round(fight.initial_state(arena), arena, always(0.0), verb=Verb.STRIKE, telegraphed=False)
+    start = fight.initial_state(arena)
+    return fight.resolve_round(start, arena, always(LANDS_UNANSWERED), verb=Verb.STRIKE, telegraphed=False)
 
 
 class TestStrikeResistance:
@@ -801,8 +811,8 @@ class TestStrikeOpposition:
         arena = opposed_arena(100.0, 50.0)
         start = fight.initial_state(arena)
 
-        surged = fight._apply_verb(start, arena, always(0.0), verb=Verb.STRIKE, power_scale=2.0)
-        plain = fight._apply_verb(start, arena, always(0.0), verb=Verb.STRIKE)
+        surged = fight._apply_verb(start, arena, always(LANDS_UNANSWERED), verb=Verb.STRIKE, power_scale=2.0)
+        plain = fight._apply_verb(start, arena, always(LANDS_UNANSWERED), verb=Verb.STRIKE)
 
         assert start.enemy_hp - surged.enemy_hp == pytest.approx(2.0 * (start.enemy_hp - plain.enemy_hp))
         assert start.enemy_hp - plain.enemy_hp == pytest.approx(arena.stats[stats.STRIKE_POWER] * STRONG_VS_NEUTRAL)
@@ -932,7 +942,7 @@ class TestThePerRoundHook:
     @pytest.mark.parametrize(
         ("arena", "policy", "seed", "expected"),
         [
-            (ARENA, policies.dodge_strike, 5, (fight.FightOutcome.WIN, 17)),
+            (ARENA, policies.dodge_strike, 5, (fight.FightOutcome.WIN, 25)),
             # Re-measured for #1171 (D-EXHAUST): seed 6 was a loss in 24, talker seed 5 a loss in 15.
             (ARENA, policies.dodge_strike, 6, (fight.FightOutcome.LOSS, 39)),
             (stats.arena_for(None, 2), policies.talker, 5, (fight.FightOutcome.YIELD, 16)),
@@ -949,7 +959,8 @@ class TestThePerRoundHook:
         """The same seeded rolls give the same outcome and round count.
 
         Pinned on the pre-A5 loop; re-measured for RFC 0015 A1, whose body pool
-        of 150 replaced the 100-mana pool every verb drew from.
+        of 150 replaced the 100-mana pool every verb drew from. The dodge_strike seed 5
+        row was a win in 17 before the enemy could react (RFC 0020 A2).
         """
         assert fight.play(arena, policy, random.Random(seed).random) == expected
 
@@ -970,7 +981,7 @@ class TestThePerRoundHook:
         ]
 
     def test_a_gated_effect_fires_only_once_its_condition_holds(self) -> None:
-        """Every draw 0.0: every strike lands, so the round count is the gate's whole story.
+        """Every strike lands and none draws a reaction, so the round count is the gate's whole story.
 
         Permanent, a 60-power strike closes a 100-pool enemy in two rounds. Gated
         on three straight strikes, the first three land at the base 12 (36), the
@@ -986,8 +997,9 @@ class TestThePerRoundHook:
         arenas = stats.conditional_arenas([gated], 0)
         assert arenas is not None
 
-        permanent = fight.play(stats.arena_for([sixty], 0), policies.reckless, always(0.0))
-        conditional = fight.play(arenas.base, policies.reckless, always(0.0), per_round=arenas.arena_for_round)
+        roll = always(LANDS_UNANSWERED)
+        permanent = fight.play(stats.arena_for([sixty], 0), policies.reckless, roll)
+        conditional = fight.play(arenas.base, policies.reckless, roll, per_round=arenas.arena_for_round)
 
         assert permanent == (fight.FightOutcome.WIN, 2)
         assert conditional == (fight.FightOutcome.WIN, 5)
@@ -1084,9 +1096,10 @@ class TestTwoPools:
         # The two pools disagree, and the draw tells them apart: it beats the body's odds only.
         assert mana_chance < draw < body_chance
 
-        after, woozy = fight._attempt_red(start, ARENA, always(draw), verb=Verb.OBSERVE, pool=RedPool.BODY)
+        after, woozy, resolved = fight._attempt_red(start, ARENA, always(draw), verb=Verb.OBSERVE, pool=RedPool.BODY)
 
         assert woozy is False
+        assert resolved is True
         assert after.observed is True
         assert after.body == pytest.approx(start.body - ARENA.stats["verb.observe.cost"])
         assert after.mana == start.mana
@@ -1110,7 +1123,7 @@ class TestTwoPools:
         arena = _poured(30.0)
         start = state(mana=-10.0)
 
-        after = fight.resolve_round(start, arena, sequence(0.5, 0.0), verb=Verb.STRIKE, telegraphed=False)
+        after = fight.resolve_round(start, arena, sequence(0.5, 0.0, 0.99), verb=Verb.STRIKE, telegraphed=False)
 
         assert after.body == start.body - 15.0
         assert after.mana == -40.0
@@ -1164,3 +1177,189 @@ class TestTwoPools:
 
         assert fight.round_context(after, ARENA).mana_pct == 100.0
         assert not any("body" in field.name for field in dataclasses.fields(modeled.RoundContext))
+
+
+HITS = 0.0
+"""The hit roll of a strike that connects, in a ``sequence`` whose next draw, if any, is the clash's."""
+
+
+def _strike(start: fight.RoundState, roll: fight.Roll, arena: stats.Arena = ARENA) -> fight.RoundState:
+    return fight.resolve_round(start, arena, roll, verb=Verb.STRIKE, telegraphed=False)
+
+
+def _wait(start: fight.RoundState, *, telegraphed: bool = False) -> fight.RoundState:
+    return fight.resolve_round(start, ARENA, sequence(), verb=None, telegraphed=telegraphed)
+
+
+class TestTheClash:
+    """RFC 0020 A2 (proposals D-CLASH, D-ODDS and D-OPENING): the enemy may answer a strike that lands.
+
+    ``sequence`` raises once its draws run out, so a test that hands it only a
+    hit roll also proves the clash drew nothing.
+    """
+
+    @pytest.mark.parametrize(
+        ("archetype", "sample", "expected"),
+        [
+            # No row: 0.05 each.
+            ("", 0.0, MetBy.DODGE),
+            ("", 0.049, MetBy.DODGE),
+            ("", 0.051, MetBy.BLOCK),
+            ("", 0.099, MetBy.BLOCK),
+            ("", 0.101, MetBy.COUNTER),
+            ("", 0.149, MetBy.COUNTER),
+            ("", 0.151, MetBy.NONE),
+            # husk: dodge 0.03, block 0.05, counter 0.07.
+            ("husk", 0.029, MetBy.DODGE),
+            ("husk", 0.031, MetBy.BLOCK),
+            ("husk", 0.079, MetBy.BLOCK),
+            ("husk", 0.081, MetBy.COUNTER),
+            ("husk", 0.149, MetBy.COUNTER),
+            ("husk", 0.151, MetBy.NONE),
+        ],
+    )
+    def test_an_enemy_with_no_block_reacts_at_its_archetypes_base_rates(
+        self, archetype: str, sample: float, expected: MetBy
+    ) -> None:
+        arena = dataclasses.replace(ARENA, enemy_archetype=archetype)
+
+        after, reaction = fight._meet_strike(state(), arena, sequence(sample))
+
+        assert reaction is expected
+        assert after.enemy_reacted is (expected is not MetBy.NONE)
+
+    def test_the_enemys_and_the_players_attributes_move_the_odds(self) -> None:
+        """0.06 is past an even dodge (0.05) and inside a nimble enemy's; a nimble player takes 0.04 out of it."""
+        nimble = {**stats.NEUTRAL_ATTRIBUTES, "dex": 100.0}
+        quick_enemy = stats.arena_for(None, 0, enemy_attributes=nimble)
+        quick_player = stats.arena_for(None, 0, attributes=nimble)
+
+        assert fight._meet_strike(state(), ARENA, sequence(0.06))[1] is MetBy.BLOCK
+        assert fight._meet_strike(state(), quick_enemy, sequence(0.06))[1] is MetBy.DODGE
+        assert fight._meet_strike(state(), ARENA, sequence(0.04))[1] is MetBy.DODGE
+        assert fight._meet_strike(state(), quick_player, sequence(0.04))[1] is MetBy.BLOCK
+
+    @pytest.mark.parametrize("sample", [0.01, 0.12], ids=["dodge", "counter"])
+    def test_a_drawn_dodge_or_counter_takes_no_enemy_hp(self, sample: float) -> None:
+        start = state()
+
+        after = _strike(start, sequence(HITS, sample))
+
+        assert after == dataclasses.replace(
+            start, body=start.body - ARENA.stats["verb.strike.cost"], enemy_reacted=True
+        )
+
+    def test_a_drawn_block_takes_the_block_columns_share(self) -> None:
+        start = state()
+
+        after = _strike(start, sequence(HITS, 0.07))
+
+        assert after.enemy_hp == pytest.approx(start.enemy_hp - ARENA.stats["verb.strike.power"] * 0.7)
+        assert after.enemy_reacted is True
+
+    def test_a_block_composes_with_opposition_and_resistance(self) -> None:
+        arena = opposed_arena(100.0, 50.0, [HEAT_STRIKE], enemy_resist=RESIST_HEAT_HALF)
+        # The strong body thins the block's band to 0.05 .. 0.0619.
+        after = _strike(state(), sequence(HITS, 0.055), arena)
+
+        expected = arena.stats[stats.STRIKE_POWER] * STRONG_VS_NEUTRAL * 0.5 * clash.BLOCK_DAMAGE_MULTIPLIER
+        assert stats.ENEMY_POOL - after.enemy_hp == pytest.approx(expected, abs=1e-9)
+
+    def test_a_missed_strike_draws_nothing(self) -> None:
+        start = state(opening_rounds=2)
+
+        after = fight._apply_verb(start, ARENA, sequence(0.8), verb=Verb.STRIKE)
+
+        assert after == start
+
+    def test_the_enemy_reacts_once_between_its_own_attacks(self) -> None:
+        dodged = _strike(state(), sequence(HITS, 0.01))
+        landed = _strike(dodged, sequence(HITS))
+
+        assert dodged.enemy_hp == stats.ENEMY_POOL
+        assert landed.enemy_hp == pytest.approx(stats.ENEMY_POOL - ARENA.stats["verb.strike.power"])
+        assert landed.enemy_reacted is True
+
+    def test_a_strike_the_enemy_did_not_answer_leaves_it_its_reaction(self) -> None:
+        unanswered = _strike(state(), sequence(HITS, 0.99))
+        dodged = _strike(unanswered, sequence(HITS, 0.01))
+
+        assert unanswered.enemy_reacted is False
+        assert dodged.enemy_hp == unanswered.enemy_hp
+
+    @pytest.mark.parametrize("backlash_rounds", [0, 1])
+    def test_the_enemys_attack_gives_its_reaction_back(self, backlash_rounds: int) -> None:
+        start = state(enemy_reacted=True, backlash_rounds=backlash_rounds)
+
+        assert _wait(start).enemy_reacted is True
+        assert _wait(start, telegraphed=True).enemy_reacted is False
+
+    def test_a_dodged_attack_leaves_an_opening_the_next_strike_spends(self) -> None:
+        dodged = fight.resolve_round(
+            state(enemy_reacted=True), ARENA, sequence(0.0), verb=Verb.DODGE, telegraphed=True
+        )
+
+        struck = _strike(dodged, sequence(HITS))
+
+        assert dodged.opening_rounds == 2
+        assert dodged.enemy_reacted is False
+        assert struck.enemy_hp == pytest.approx(stats.ENEMY_POOL - ARENA.stats["verb.strike.power"])
+        assert struck.opening_rounds == 0
+        assert struck.enemy_reacted is False
+
+    def test_an_opening_is_spent_even_on_an_enemy_that_has_already_reacted(self) -> None:
+        after = _strike(state(enemy_reacted=True, opening_rounds=2), sequence(HITS))
+
+        assert after.opening_rounds == 0
+        assert after.enemy_reacted is True
+
+    def test_a_dodge_that_failed_its_red_roll_leaves_no_opening(self) -> None:
+        """At a full deficit the red odds are 0.2. The blow is still avoided either way; only the opening differs."""
+        start = state(body=-150.0)
+
+        failed = fight.resolve_round(start, ARENA, sequence(0.9, 0.0), verb=Verb.DODGE, telegraphed=True)
+        made = fight.resolve_round(start, ARENA, sequence(0.1, 0.0), verb=Verb.DODGE, telegraphed=True)
+
+        assert failed.player_hp == made.player_hp == start.player_hp
+        assert failed.exhaustion == fight.EXHAUSTION_GAIN_PER_RED_FAILURE
+        assert failed.opening_rounds == 0
+        assert made.opening_rounds == 2
+
+    def test_a_red_dodge_that_backfires_still_opens(self) -> None:
+        # Draws: woozy onset, steeper-odds onset, the success roll, dark energy's onset, its backfire, the avoid roll.
+        start = state(body=-75.0, exhaustion=65.0)
+
+        after = fight.resolve_round(start, ARENA, sequence(*[0.0] * 6), verb=Verb.DODGE, telegraphed=True)
+
+        assert after.backlash_rounds == fight.BACKLASH_ROUNDS
+        assert after.opening_rounds == 2
+
+    @pytest.mark.parametrize("backlash_rounds", [0, 2])
+    def test_an_opening_lapses_after_two_rounds(self, backlash_rounds: int) -> None:
+        once = _wait(state(opening_rounds=clash.OPENING_ROUNDS, backlash_rounds=backlash_rounds))
+        twice = _wait(once)
+
+        assert (once.opening_rounds, twice.opening_rounds, _wait(twice).opening_rounds) == (1, 0, 0)
+        # The second round's strike still spends it, with no clash draw; the third's is answered again.
+        assert _strike(dataclasses.replace(once, backlash_rounds=0), sequence(HITS)).opening_rounds == 0
+        assert _strike(twice, sequence(HITS, 0.01)).enemy_reacted is True
+
+    @pytest.mark.parametrize("verb", [Verb.DODGE, None])
+    def test_a_blow_taken_leaves_no_opening(self, verb: Verb | None) -> None:
+        after = fight.resolve_round(state(), ARENA, always(0.999), verb=verb, telegraphed=True)
+
+        assert after.player_hp < ARENA.stats["resource.hp.max"]
+        assert after.opening_rounds == 0
+
+    def test_a_dodge_with_no_attack_to_answer_leaves_no_opening(self) -> None:
+        after = fight.resolve_round(state(), ARENA, sequence(), verb=Verb.DODGE, telegraphed=False)
+
+        assert after.opening_rounds == 0
+
+    def test_a_body_whose_odds_are_all_zero_draws_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        no_reactions(monkeypatch)
+
+        after = _strike(state(), sequence(HITS))
+
+        assert after.enemy_hp == pytest.approx(stats.ENEMY_POOL - ARENA.stats["verb.strike.power"])
+        assert after.enemy_reacted is False

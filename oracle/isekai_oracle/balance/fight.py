@@ -9,6 +9,12 @@ body, and mana is charged only by a fired skill's pour
 rolled against the pool the verb was short in, body first, and reads that
 pool's deficit; one exhaustion answers both. Neither pool regenerates
 (proposal D-POOLS).
+A strike that lands may be answered (RFC 0020 A2, proposal D-CLASH, not yet in
+ARCHITECTURE.md): the enemy dodges, blocks or counters it, at most once between
+its own attacks, on one draw against ``clash``'s odds (``_meet_strike``). A
+dodge that avoids the enemy's attack leaves an opening, and the next strike
+within two rounds cannot be answered. The enemy's body pool is not modeled: it
+can always afford to react.
 Nothing here models position -- reach, facing and spacing are Godot's problem
 (D-SPLIT), and folding them in would make this a second, worse copy of the
 game.
@@ -34,10 +40,10 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
-from isekai_oracle.balance import gap, modeled, stats
+from isekai_oracle.balance import clash, gap, modeled, stats
 from isekai_oracle.balance.policies import POLICIES, FightObservation, PolicyFn
 from isekai_oracle.contract import opposition
-from isekai_oracle.contract.common import RedPool, Verb
+from isekai_oracle.contract.common import MetBy, RedPool, Verb
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.domain.credit import GOVERNING_VERBS
 
@@ -179,6 +185,18 @@ class RoundState:
     backlash_rounds: int = 0
     last_verbs: LastVerbs = (None, None, None)
     """The policy's last three intents, most recent first; advanced only while ``play`` has a ``per_round`` hook."""
+    enemy_reacted: bool = False
+    """The enemy has reacted since its own last action, so it cannot again (RFC 0020 A2, proposal D-REACT)."""
+    opening_rounds: int = 0
+    """Player decisions left in which a strike on the enemy cannot be answered (RFC 0020 A2, proposal D-OPENING)."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Attempt:
+    """The player's side of a round as the enemy's attack finds it: the verb meant, and whether it took effect."""
+
+    verb: Verb | None
+    resolved: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,9 +357,10 @@ def resolve_round(
 ) -> RoundState:
     if state.backlash_rounds > 0:
         after = replace(state, backlash_rounds=state.backlash_rounds - 1)
-        return _apply_attack(after, arena, roll, verb=None, telegraphed=telegraphed)
+        return _apply_attack(after, arena, roll, attempt=_Attempt(None, resolved=False), telegraphed=telegraphed)
 
     woozy = False
+    resolved = True
     if verb is None:
         after = _apply_verb(state, arena, roll, verb=None)
     else:
@@ -351,9 +370,9 @@ def resolve_round(
             after = _spend(state, arena, verb)
             after = _apply_verb(after, arena, roll, verb=verb)
         else:
-            after, woozy = _attempt_red(state, arena, roll, verb=verb, pool=short)
+            after, woozy, resolved = _attempt_red(state, arena, roll, verb=verb, pool=short)
     attack_arena = _woozy_arena(arena) if woozy else arena
-    return _apply_attack(after, attack_arena, roll, verb=verb, telegraphed=telegraphed)
+    return _apply_attack(after, attack_arena, roll, attempt=_Attempt(verb, resolved=resolved), telegraphed=telegraphed)
 
 
 def round_context(state: RoundState, arena: stats.Arena) -> modeled.RoundContext:
@@ -439,8 +458,9 @@ def simulate(
     until B4 (#700).
 
     The enemy here has no attribute block either (RFC 0013 A2), so a strike
-    reads no opposition and every verdict ``check.check_balance`` reaches is
-    the one it reached before (proposal D-RECORDGATE). A fight against an enemy
+    reads no opposition (proposal D-RECORDGATE). It still reacts (RFC 0020 A2):
+    it names no archetype, so at ``clash.DEFAULT_BASE_RATES``, and with neutral
+    bodies on both sides those rates are the odds exactly. A fight against an enemy
     with attributes is ``simulate_arena`` over
     ``stats.arena_for(..., enemy_attributes=...)``, or over
     ``stats.conditional_arenas(..., enemy_attributes=...)``'s ``base`` with its
@@ -472,6 +492,9 @@ def simulate_arena(
     HP damage alone also reads ``arena.attributes`` against
     ``arena.enemy_attributes``, through ``strike_opposition_multiplier``
     (RFC 0013 A2).
+
+    The clash (RFC 0020 A2) reads ``arena.enemy_archetype`` and both bodies'
+    attributes on every strike that lands (``_meet_strike``).
     """
     tally, rounds = _tally(arena, POLICIES[policy], seed=seed, n=n, per_round=per_round)
 
@@ -600,7 +623,7 @@ def _attempt_red(
     *,
     verb: Verb,
     pool: RedPool = RedPool.BODY,
-) -> tuple[RoundState, bool]:
+) -> tuple[RoundState, bool, bool]:
     """A verb attempted past an empty pool (D-RED): succeeds or fails on a seeded roll, at rising
     odds against the deficit ``pool`` already carries, over that pool's own maximum (RFC 0015 A1).
     Exhaustion checkpoints (D-EXHAUST) layer their own onset rolls on top -- woozy and steeper odds
@@ -609,6 +632,9 @@ def _attempt_red(
 
     Roll order: woozy onset, steeper-odds onset, the success/failure roll, then whichever of dark
     energy (success branch) or bodily harm (failure branch) the outcome calls for.
+
+    Returns the state, whether woozy set in, and whether the verb resolved: whether the
+    success/failure roll succeeded. A success that backfires still resolves.
     """
     chance = red_chance(
         _deficit_pct(_pool_value(state, pool), _pool_ceiling(arena, pool)),
@@ -623,12 +649,13 @@ def _attempt_red(
         chance = max(PROBABILITY_FLOOR, chance - STEEPER_ODDS_PENALTY)
 
     effective_arena = _woozy_arena(arena) if woozy else arena
-    if roll() < chance:
+    resolved = roll() < chance
+    if resolved:
         after = _resolve_red_success(state, effective_arena, roll, verb=verb)
     else:
         after = _resolve_red_failure(state, roll, pool)
 
-    return after, woozy
+    return after, woozy, resolved
 
 
 def _resolve_red_success(
@@ -674,18 +701,7 @@ def _apply_verb(
     state: RoundState, arena: stats.Arena, roll: Roll, *, verb: Verb | None, power_scale: float = 1.0
 ) -> RoundState:
     if verb is Verb.STRIKE:
-        if roll() >= strike_hit_chance(arena.stats[stats.STRIKE_COOLDOWN_TURNS]):
-            return state
-        # The one damage step that reads opposition (RFC 0013 A2) and resistance (RFC 0012 A3), in that
-        # order, as the game's strike (B1) does. Each is exactly 1.0 when absent -- no enemy attribute
-        # block, an untyped strike -- so a fight without them is bit-identical.
-        damage = (
-            arena.stats[stats.STRIKE_POWER]
-            * power_scale
-            * strike_opposition_multiplier(arena)
-            * stats.strike_damage_multiplier(arena)
-        )
-        return replace(state, enemy_hp=state.enemy_hp - damage)
+        return _apply_strike(state, arena, roll, power_scale=power_scale)
     if verb is Verb.OBSERVE:
         return replace(state, observed=True)
     if verb is Verb.PERSUADE or verb is Verb.INTIMIDATE:
@@ -694,18 +710,83 @@ def _apply_verb(
     return state
 
 
+def _apply_strike(state: RoundState, arena: stats.Arena, roll: Roll, *, power_scale: float) -> RoundState:
+    """A strike: the hit roll, then the enemy's answer to it, then the damage that answer lets through.
+
+    A miss reaches nobody, so it draws no reaction and spends no opening. A
+    dodge or a counter takes no HP; a block leaves
+    ``clash.BLOCK_DAMAGE_MULTIPLIER`` of it (RFC 0020 A2, proposal D-REACT).
+
+    A counter costs the striker nothing here. The game reads that cost off the
+    pressure on the striker (proposal D-LADDER), and one non-boss body presses
+    with a single ``gap``, below 1.0 and so under ``Clash.STUMBLE_PRESSURE``
+    (1.2): the rung is always ``turned``, which costs nothing.
+    """
+    if roll() >= strike_hit_chance(arena.stats[stats.STRIKE_COOLDOWN_TURNS]):
+        return state
+    after, reaction = _meet_strike(state, arena, roll)
+    if reaction in (MetBy.DODGE, MetBy.COUNTER):
+        return after
+    # The one damage step that reads opposition (RFC 0013 A2) and resistance (RFC 0012 A3), in that
+    # order, as the game's strike (B1) does. Each is exactly 1.0 when absent -- no enemy attribute
+    # block, an untyped strike -- so a fight without them is bit-identical.
+    damage = (
+        arena.stats[stats.STRIKE_POWER]
+        * power_scale
+        * (clash.BLOCK_DAMAGE_MULTIPLIER if reaction is MetBy.BLOCK else 1.0)
+        * strike_opposition_multiplier(arena)
+        * stats.strike_damage_multiplier(arena)
+    )
+    return replace(after, enemy_hp=after.enemy_hp - damage)
+
+
+def _meet_strike(state: RoundState, arena: stats.Arena, roll: Roll) -> tuple[RoundState, MetBy]:
+    """How the enemy answers a strike that landed, in the order of the game's ``Clash.react`` (RFC 0020 A2).
+
+    An opening is asked first and spent by any strike that lands, so it is lost
+    even on an enemy that had already reacted. Then whether the enemy still has
+    its reaction. Neither draws, and nor does an enemy whose three odds are all
+    zero; otherwise exactly one draw is walked over the odds.
+    """
+    if state.opening_rounds > 0:
+        return replace(state, opening_rounds=0), MetBy.NONE
+    if state.enemy_reacted:
+        return state, MetBy.NONE
+    odds = clash.chances(clash.base_rates(arena.enemy_archetype), arena.enemy_attributes, arena.attributes)
+    if not any(odds[reaction] > 0.0 for reaction in clash.REACTIONS):
+        return state, MetBy.NONE
+    reaction = clash.pick(odds, roll())
+    if reaction is MetBy.NONE:
+        return state, reaction
+    return replace(state, enemy_reacted=True), reaction
+
+
 def _apply_attack(
     state: RoundState,
     arena: stats.Arena,
     roll: Roll,
     *,
-    verb: Verb | None,
+    attempt: _Attempt,
     telegraphed: bool,
 ) -> RoundState:
+    """The round's end: an opening ages, and on a telegraphed round the enemy attacks.
+
+    The attack is the only action of its own the enemy takes here, so it is what
+    gives the enemy its reaction back (RFC 0020 A2, proposal D-REACT). A dodge that
+    avoids it leaves an opening for the next ``clash.OPENING_ROUNDS`` decisions
+    (proposal D-OPENING), set after this round's ageing so both are whole.
+
+    A dodge that failed its red roll still rolls to avoid the blow here, but
+    opens nothing: in the game a failed red verb resolves nothing.
+    """
+    if state.opening_rounds > 0:
+        state = replace(state, opening_rounds=state.opening_rounds - 1)
     if not telegraphed:
         return state
-    if verb is Verb.DODGE and roll() < dodge_avoid_chance(arena.stats[stats.DODGE_WINDOW_MS], arena.telegraph_ms):
-        return state
+    state = replace(state, enemy_reacted=False)
+    avoid_chance = dodge_avoid_chance(arena.stats[stats.DODGE_WINDOW_MS], arena.telegraph_ms)
+    if attempt.verb is Verb.DODGE and roll() < avoid_chance:
+        return replace(state, opening_rounds=clash.OPENING_ROUNDS) if attempt.resolved else state
     return replace(state, player_hp=state.player_hp - arena.enemy_power)
 
 

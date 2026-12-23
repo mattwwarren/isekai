@@ -89,8 +89,9 @@ byte-immutable. Only 16 and 17, which carry no rider, are still pinned from it
 The one sim-to-fraction pin is ``EXPECTED_HOLD_FRACTIONS``, asserted against
 the live ``check.hold_fraction``. Its values depend on ``stats.ENEMY_BASE_POWER``,
 ``stats.ENEMY_POWER_PER_TIER``, ``fight.DODGE_WINDOW_REFERENCE_MS``,
-``fight.MAX_ROUNDS``, ``check.CHECK_SEED`` and ``fight.DEFAULT_TRIALS`` (and on
-the policies themselves): regenerate ``EXPECTED_HOLD_FRACTIONS`` in the same
+``fight.MAX_ROUNDS``, ``clash.DEFAULT_BASE_RATES``,
+``clash.BLOCK_DAMAGE_MULTIPLIER``, ``clash.OPENING_ROUNDS``, ``check.CHECK_SEED``
+and ``fight.DEFAULT_TRIALS`` (and on the policies themselves): regenerate ``EXPECTED_HOLD_FRACTIONS`` in the same
 change as a sim retune, and nothing else here.
 """
 
@@ -336,15 +337,16 @@ GOLDEN_HISTORY_BY_TIER: dict[int, dict[str, History]] = {
 _NEVER = ("0x0.0p+0", "0x0.0p+0", "0x0.0p+0", "0x0.0p+0")
 # Regenerated for RFC 0015 A1 (#975): the body pool of 150 lengthens and reshapes the baseline fights.
 # Regenerated again for #1171 (D-EXHAUST): a landed enemy attack no longer adds exhaustion.
+# Regenerated again for RFC 0020 A2 (#1226): the enemy may answer a strike, so fights run longer.
 _DODGE_STRIKE_STRIKE_HELD = (
-    "0x1.3d29d487fdf06p-2",
-    "0x1.33bed570e4833p-2",
-    "0x1.25c000edf985ap-2",
-    "0x1.1628f34ba0356p-2",
+    "0x1.3dcb08d3dcb09p-2",
+    "0x1.3299a221a8cbfp-2",
+    "0x1.236bf113a8f9dp-2",
+    "0x1.164fa312cbd45p-2",
 )
 EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {
     "skill/02_with_lineage": {
-        1: ("0x1.2efba40888720p-3", "0x1.b6f06d16c0328p-3", "0x1.655e65962c118p-2", "0x1.df4d351ad6091p-3"),
+        1: ("0x1.980bf01b53e83p-3", "0x1.08eb97e3a68d8p-2", "0x1.7c4a47d96f362p-2", "0x1.e7879fb9d61f7p-3"),
     },
     "invention/4bf6d9c3d903fc28": {2: _NEVER},
     "invention/eed7c30ebd3e3b25": {1: _DODGE_STRIKE_STRIKE_HELD},
@@ -355,11 +357,11 @@ EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {
     "sweep/B-2/rerun-1024": {
         0: _NEVER,
         1: _NEVER,
-        3: ("0x1.828a522d28ad1p-2", "0x1.81d4820ba0676p-2", "0x1.1db40901613e6p-1", "0x1.ea07760dfe73ep-2"),
+        3: ("0x1.d3853da636c37p-2", "0x1.b5a36b8b178fcp-2", "0x1.27879bbabfe7ep-1", "0x1.fa57bcea869a6p-2"),
     },
     "sweep/B-3/capture": {
         2: _NEVER,
-        3: ("0x1.a17f87f606343p-6", "0x1.63356b88ac0dep-10", "0x0.0p+0", "0x0.0p+0"),
+        3: ("0x1.711190b616d54p-5", "0x1.bba3163a7f983p-10", "0x0.0p+0", "0x0.0p+0"),
     },
     "sweep/C-1/capture": {0: _NEVER, 1: _NEVER},
     "sweep/C-2/capture": {1: _NEVER, 2: _NEVER},

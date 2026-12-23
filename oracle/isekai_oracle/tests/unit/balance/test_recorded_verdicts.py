@@ -40,45 +40,38 @@ NAMED_MOVES: frozenset[tuple[str, int]] = frozenset(
     {
         # balance_accepted -> balance_dominant. Each carries a small verb.strike.power buff
         # (mul 1.05 to 1.15, or add 2 to 3: one strike fewer to the kill) judged at the normal
-        # band: on the gentler body economy that buff swings dodge_strike's win rate further
-        # (0.150 -> 0.193 at tier 1, 0.093 -> 0.200 at tier 2; the A sweep rows 0.143 -> 0.200
-        # at tier 2).
+        # band: on the gentler body economy that buff swings dodge_strike's win rate further.
+        # At head (RFC 0020 A2) their deltas are 0.163 to 0.203 at tier 1 and 0.163 to 0.170
+        # at tier 2, over the normal ceiling of 0.15.
         ("effect/02_simple_mul_conditional", 1),
         ("effect/02_simple_mul_conditional", 2),
         ("effect/09_simple_typed", 1),
-        ("effect/09_simple_typed", 2),
         ("effect/10_when_every_event_field", 1),
-        ("effect/10_when_every_event_field", 2),
         ("effect/11_when_world_fields", 1),
         ("effect/11_when_world_fields", 2),
         ("effect/18_simple_duration_turns", 1),
         ("effect/18_simple_duration_turns", 2),
         ("effect/19_simple_duration_turns_at_contract_max", 1),
         ("effect/19_simple_duration_turns_at_contract_max", 2),
-        ("sweep/A-1/capture", 2),
         ("sweep/A-2/capture", 2),
         ("sweep/A-3/capture", 2),
         ("sweep/B-2/rerun-1024", 1),
-        ("sweep/B-2/rerun-1024", 2),
-        # #1171 (D-EXHAUST): a landed enemy attack no longer adds exhaustion, so the
-        # baseline fight runs longer and these strike buffs swing it further. Re-pinned
-        # for #1181 under the slow ceiling 0.25: the slow rows whose n=300 delta is at or
-        # under 0.25 (skill/02 tier 2 0.213, eed7 tier 1 0.220, B-3 tier 1 0.217) are
-        # balance_accepted again, their frozen code, and left the set. The two named here
-        # stay balance_accepted -> balance_dominant, measured deltas in brackets.
-        ("invention/eed7c30ebd3e3b25", 2),  # 0.257
-        ("sweep/B-3/capture", 2),  # 0.260
-        # Dropped for #1171: ("invention/by_motif/dodge_burst", 1) was balance_accepted ->
-        # balance_harmful under RFC 0015 A1 (delta -0.043); with the hits-taken channel
-        # gone it is balance_accepted again (delta 0.083), its frozen code.
+        # balance_accepted -> balance_harmful, delta -0.027 against a floor of -0.02 (RFC 0020
+        # A2). It is a GOLDEN_N reading: at the grant gate's 1000 trials the delta is 0.024 and
+        # the row is balance_accepted.
+        ("invention/by_motif/dodge_burst", 1),
+        # Dropped for RFC 0020 A2, balance_accepted again, their frozen code: effect/09 tier 2
+        # (0.120), effect/10 tier 2 (0.133), eed7 tier 2 (0.140), A-1 tier 2 (0.117), B-2 tier 2
+        # (0.120) and B-3 tier 2 (0.120).
     }
 )
 """``(id, tier)`` rows whose verdict code differs from the frozen golden, each named in the PR.
 
-The two-pool sim (RFC 0015 A1) moved the first group; removing the hits-taken
-exhaustion channel (#1171) moved the second and returned one RFC 0015 A1 move, and
-the slow ceiling of 0.25 (#1181) returned three of the second group's five to their
-frozen code. These are rerun at ``GOLDEN_N`` trials, not the grant gate's 1000.
+The two-pool sim (RFC 0015 A1) moved the first group, and #1171 and #1181 moved
+others that have since returned to their frozen code. The clash (RFC 0020 A2, #1226)
+returned six rows and moved one: the enemy answers some strikes, so a small strike
+buff swings the win rate less at tier 2. These are rerun at ``GOLDEN_N`` trials, not
+the grant gate's 1000, at which the clash changed no row's code.
 
 Measured from the finished implementation against the frozen golden. ``ENEMY_BASE_POWER``
 is not retuned here; RFC 0015's E1 tuning ticket owns that.
