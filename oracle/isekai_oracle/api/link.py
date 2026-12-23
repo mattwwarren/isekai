@@ -17,6 +17,11 @@ outside that grammar closes the socket rather than being skipped: the game's own
 ``EventSink`` refuses an off-contract event at the moment it is submitted, and
 the link answers drift just as loudly. Closing is cheap here because the game
 already treats a lost socket as the ordinary case and reconnects with backoff.
+
+Nothing is pushed unsolicited: whatever the oracle owes rides the reply to an
+inbound frame. A taunt (D-TAUNT) rides the reply to the ``death`` or ``event``
+that earned it when its line was written beforehand (#1256), else the next
+``event`` or ``hello``.
 """
 
 from __future__ import annotations
@@ -218,6 +223,7 @@ async def _dispatch_hello(connection: LinkConnection, session: SessionDep, world
     if reply is not None:
         hello["capabilities"] = reply
     await connection.send("hello", hello)
+    await connection.log_hello_taunts(session, [taunt.actor for taunt in taunts])
     await connection.send_undelivered_grants(session)
     await connection.send_hello_vitals(session, message.payload.actors)
     await connection.send_refreshes(session)
@@ -266,7 +272,10 @@ async def _dispatch_death(connection: LinkConnection, session: SessionDep, world
 
     A player's death is followed by its own slots refresh, and a bravest's kill
     by its killer's: the unlock the reward commits has no other carrier in this
-    reply (#633).
+    reply (#633). A taunt whose line was already written goes last on the same
+    reply (#1256): a killer that walks straight to the stairs sends nothing
+    else until the next floor. One still to be asked for waits for the next
+    event or hello, as it always has.
     """
     connection.observe_actor(message.payload.killer)
     bravest_event_id = social.miniboss_event_id_from_actor(message.payload.actor)
@@ -288,6 +297,9 @@ async def _dispatch_death(connection: LinkConnection, session: SessionDep, world
     )
     death_replay_key = link_replay.replay_key("death", world, *death_key_parts)
     await taunt_service.schedule_taunt_for_death(session, world, message.payload)
+    # Read before the next await, while a job just scheduled cannot have run: true only for a line
+    # that was already ready, so whether this reply carries one never depends on how fast a model is.
+    taunt_ready = message.payload.killer in link_service.actor_taunt_due()
     await taunt_service.rearm_taunt(
         session,
         message.payload.actor,
@@ -336,6 +348,8 @@ async def _dispatch_death(connection: LinkConnection, session: SessionDep, world
         # round trip is needed. floor=None and no after_death: the killer lives
         # and is still on its floor.
         await connection.send_actor_growth(session, message.payload.killer, None)
+    if taunt_ready:
+        await connection.send_due_taunts(session)
 
 
 async def _dispatch_report(
