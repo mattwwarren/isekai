@@ -15,7 +15,7 @@ from collections.abc import Callable
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -30,6 +30,7 @@ from isekai_oracle.floors import roster
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.generation_job import GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.models.taunt_job import TauntJob
@@ -51,14 +52,27 @@ from isekai_oracle.tests.helpers.invention import (
     model_calls_for,
     release_and_drain,
 )
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
-from isekai_oracle.tests.integration.support.floors import BRAVEST_ACTOR, BRAVEST_EVENT_ID, floor_with_bravest
+from isekai_oracle.tests.helpers.logs import (
+    capture_logs,
+    logged_events,
+    logged_named,
+    logged_number,
+    logged_text,
+)
+from isekai_oracle.tests.integration.support.floors import (
+    BRAVEST_ACTOR,
+    BRAVEST_EVENT_ID,
+    PREPARED_TAUNT_HASH,
+    floor_with_bravest,
+    seed_taunt_line,
+)
 from isekai_oracle.tests.integration.support.invention import persona_response
 from isekai_oracle.tests.integration.support.runs import death
 
 TAUNT_FLOOR = 5
 BRAVEST_NAME = "Hesk"
 LINE = f"{BRAVEST_NAME} knelt to you. I will not."
+PREPARED_LINE = f"{BRAVEST_NAME} was the first thing between us."
 
 
 @pytest.fixture
@@ -407,6 +421,157 @@ class TestRunTauntJob:
         await taunt_service.drain_jobs()
 
         assert (await _reload(session, job_id)).status == JobStatus.GRANTED
+
+
+class TestPreparedLine:
+    """#1256: a line written before the besting is stored granted at once, with no model call on the way."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("by", ["death", "yield", "follow"])
+    async def test_a_besting_releases_the_prepared_line_without_asking_the_model(
+        self, session: AsyncSession, world: str, owner: str, serve_persona: Callable[..., StubClient], by: str
+    ) -> None:
+        document = await floor_with_bravest(session, world)
+        source = await seed_taunt_line(session, document, PREPARED_LINE)
+        client = serve_persona(taunt_service, persona_response(LINE))
+
+        with capture_logs(taunt_service.LOGGER, level=logging.INFO) as records:
+            if by == "death":
+                job_id = await taunt_service.schedule_taunt_for_death(session, world, _killed_by(owner))
+            else:
+                job_id = await taunt_service.schedule_taunt_for_besting(
+                    session, world, _besting(owner, SocialBreakState(by))
+                )
+
+        # Asserted before any drain: nothing is left to a background task.
+        assert job_id is not None
+        assert link_service.actor_taunt_due() == [owner]
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert (job.boss_name, job.boss_archetype) == roster.boss_identity(document.seed, 10)
+        assert job.prompt_hash == PREPARED_TAUNT_HASH
+        assert job.response_json == {"text": PREPARED_LINE, "generation_job_id": str(source)}
+        assert [taunt.text for taunt in await taunt_service.stored_taunts(session, [owner])] == [PREPARED_LINE]
+        [released] = logged_named(records, "taunt_released_prepared")
+        assert logged_text(released, "job_id") == str(job_id)
+        assert logged_text(released, "actor") == owner
+        assert logged_text(released, "generation_job_id") == str(source)
+        assert not hasattr(released, "text")
+        await taunt_service.drain_jobs()
+        assert client.calls == 0
+        assert await model_calls_for(session, job_id) == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "prepared",
+        [
+            (JobStatus.QUEUED, {}),
+            (JobStatus.RUNNING, {}),
+            (JobStatus.REJECTED, {}),
+            (JobStatus.FAILED, {}),
+            (JobStatus.GRANTED, {"rotation": 1}),
+            (JobStatus.GRANTED, {"subject": "floor:another:5"}),
+            (JobStatus.GRANTED, {"world": "another-world"}),
+            (JobStatus.GRANTED, {"kind": GenerationJobKind.FLOOR_NAME}),
+        ],
+        ids=["queued", "running", "rejected", "failed", "rotation", "document", "world", "kind"],
+    )
+    async def test_with_no_ready_line_the_job_is_asked_on_demand(
+        self,
+        session: AsyncSession,
+        world: str,
+        owner: str,
+        serve_persona: Callable[..., StubClient],
+        prepared: tuple[JobStatus, dict[str, object]],
+    ) -> None:
+        document = await floor_with_bravest(session, world)
+        status, overrides = prepared
+        await seed_taunt_line(session, document, PREPARED_LINE, status, **overrides)
+        serve_persona(taunt_service, persona_response(LINE))
+
+        with capture_logs(taunt_service.LOGGER, level=logging.INFO) as records:
+            job_id = await taunt_service.schedule_taunt_for_death(session, world, _killed_by(owner))
+            assert job_id is not None
+            assert link_service.actor_taunt_due() == []
+            await taunt_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).text == LINE
+        assert "taunt_released_prepared" not in logged_events(records)
+        [held] = logged_named(records, "taunt_held")
+        assert logged_text(held, "actor") == owner
+        assert logged_text(held, "reason") == "waiting_for_next_frame"
+
+    @pytest.mark.asyncio
+    async def test_a_line_about_another_bravest_is_not_released(
+        self, session: AsyncSession, world: str, owner: str, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        """The prepared line names the floor's own bravest, so a frame naming any other id never gets it."""
+        document = await floor_with_bravest(session, world)
+        await seed_taunt_line(session, document, PREPARED_LINE)
+        client = serve_persona(taunt_service, persona_response(LINE))
+
+        job_id = await taunt_service.schedule_taunt_for_death(
+            session, world, _killed_by(owner, actor="enemy:miniboss:event:5:9")
+        )
+        await taunt_service.drain_jobs()
+
+        assert job_id is not None
+        assert (await _reload(session, job_id)).status == JobStatus.REJECTED
+        assert client.calls == 0
+        assert link_service.actor_taunt_due() == []
+
+    @pytest.mark.asyncio
+    async def test_two_bodies_get_the_same_line_and_each_only_once(
+        self, session: AsyncSession, world: str, actor_factory: Callable[[], str]
+    ) -> None:
+        document = await floor_with_bravest(session, world)
+        await seed_taunt_line(session, document, PREPARED_LINE)
+        striker, speaker = actor_factory(), actor_factory()
+
+        assert await taunt_service.schedule_taunt_for_death(session, world, _killed_by(striker)) is not None
+        assert link_service.take_actor_taunt_due() == [striker]
+        assert await taunt_service.schedule_taunt_for_besting(session, world, _besting(speaker)) is not None
+        assert link_service.take_actor_taunt_due() == [speaker]
+
+        with capture_logs(taunt_service.LOGGER, level=logging.INFO) as records:
+            assert await taunt_service.schedule_taunt_for_besting(session, world, _besting(striker)) is None
+
+        assert link_service.actor_taunt_due() == []
+        assert "taunt_released_prepared" not in logged_events(records)
+        assert await _job_count(session, striker) == 1
+        taunts = await taunt_service.stored_taunts(session, [striker, speaker])
+        assert [taunt.text for taunt in taunts] == [PREPARED_LINE, PREPARED_LINE]
+
+    @pytest.mark.asyncio
+    async def test_a_lookup_that_fails_is_logged_and_asks_on_demand(
+        self,
+        session: AsyncSession,
+        world: str,
+        owner: str,
+        serve_persona: Callable[..., StubClient],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The lookup runs on the frame path, so even a statement Postgres refused must leave a usable session."""
+        await floor_with_bravest(session, world)
+        serve_persona(taunt_service, persona_response(LINE))
+        real_read = floor_fill.read_floor
+
+        async def broken_once(read_session: AsyncSession, *_args: object, **_kwargs: object) -> None:
+            monkeypatch.setattr(floor_fill, "read_floor", real_read)
+            await read_session.execute(text("SELECT 1 / 0"))
+
+        monkeypatch.setattr(floor_fill, "read_floor", broken_once)
+        with capture_logs(taunt_service.LOGGER, level=logging.INFO) as records:
+            job_id = await taunt_service.schedule_taunt_for_death(session, world, _killed_by(owner))
+            await taunt_service.drain_jobs()
+
+        assert job_id is not None
+        assert (await _reload(session, job_id)).text == LINE
+        [failed] = logged_named(records, "taunt_prepared_lookup_failed")
+        assert failed.levelno == logging.WARNING
+        assert logged_text(failed, "world") == world
+        assert logged_number(failed, "floor") == TAUNT_FLOOR
+        assert logged_text(failed, "error_type") == "DBAPIError"
 
 
 class TestStoredTaunts:

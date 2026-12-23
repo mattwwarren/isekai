@@ -98,6 +98,8 @@ class ModelCallKind(enum.StrEnum):
     """The account from above (RFC 0010 A4), asked by a ``generation_job`` of kind ``account``."""
     ROTATION = "rotation"
     """The rotation grammar's moves (RFC 0010 A5), asked by a ``generation_job`` of kind ``rotation``."""
+    TAUNT_LINE = "taunt_line"
+    """A taunt prepared before the besting (#1256), asked by a ``generation_job``; ``TAUNT`` is the on-demand one."""
 
 
 class ModelCallBase(SQLModel):

@@ -304,6 +304,26 @@ class TestARotationCallNamesItsGenerationJob:
         assert provenance.job_ref == ("generation_job_id", provenance.generation_job_id)
 
 
+class TestATauntLineCallNamesItsGenerationJob:
+    """#1256: a prepared taunt hangs off ``generation_job``, where the on-demand ``taunt`` hangs off its own table."""
+
+    def test_the_taunt_line_kind_hangs_off_the_generation_job_column(self) -> None:
+        assert model_calls._KIND_COLUMNS[ModelCallKind.TAUNT_LINE] == "generation_job_id"
+        assert ModelCallKind.TAUNT_LINE.value == "taunt_line"
+
+    def test_a_taunt_line_call_names_its_generation_job(self) -> None:
+        provenance = CallProvenance(
+            kind=ModelCallKind.TAUNT_LINE,
+            generation_job_id=uuid4(),
+            client_kind=ModelCallClientKind.STUB,
+            motif_id=None,
+            event_ids=("floor:5",),
+            prompt_hash=PROMPT_HASH,
+        )
+
+        assert provenance.job_ref == ("generation_job_id", provenance.generation_job_id)
+
+
 class TestRetryPolicyIsDocumented:
     def test_the_malformed_round_is_one_extra_pass(self) -> None:
         assert model_calls.MALFORMED_RETRY_ROUNDS == 1
