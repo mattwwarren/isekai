@@ -100,7 +100,10 @@ func test_no_preset_or_setting_embeds_a_host_address() -> void:
 		assert_str(String(ProjectSettings.get_setting(setting, ""))).is_empty()
 	var config := _load_presets()
 	assert_bool(config.has_section_key("preset.2.options", "command_line/extra_args")).is_true()
-	assert_str(String(config.get_value("preset.2.options", "command_line/extra_args", ""))).is_empty()
+	(
+		assert_str(String(config.get_value("preset.2.options", "command_line/extra_args", "")))
+		. is_empty()
+	)
 
 
 func test_android_preset_is_a_landscape_arm64_client_with_network_access() -> void:
