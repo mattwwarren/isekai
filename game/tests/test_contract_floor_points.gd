@@ -62,7 +62,11 @@ func test_a_value_outside_its_set_or_range_is_refused() -> void:
 			"73_spawn_name_empty.json": ["%s.name: expected a non-empty string" % SPAWN],
 			"74_spawn_name_too_long.json": ["%s.name: longer than 40 characters" % SPAWN],
 			"78_spawn_encounter_empty.json": ["%s.encounter: expected a non-empty string" % SPAWN],
-			"83_floor_point_total_negative.json": ["floor.point_total: below 0.0"],
+			"83_floor_point_total_negative.json":
+			[
+				"floor.point_total: below 0.0",
+				"floor.point_total: point_total_mismatch (states -1, spawns sum to 0)",
+			],
 			"84_floor_point_total_fractional.json": ["floor.point_total: expected an integer"],
 		}
 	)
@@ -152,6 +156,17 @@ func test_an_actor_kind_that_is_not_a_string_is_refused_without_a_script_error()
 	var expected := ["%s.actor_kind: 3.0 is not a legal value" % SPAWN]
 	expected.append_array(_hostile_only(["encounter", "rank", "spends", "speed"]))
 	_assert_errors(_with_spawn_key(HEAVIES, "actor_kind", 3.0), expected, "actor_kind 3.0")
+
+
+func test_a_name_beside_a_rank_that_is_not_a_string_raises_no_script_error() -> void:
+	_assert_errors(
+		_with_spawn_key(UNIQUE, "rank", ["unique"]),
+		[
+			'floor.spawns[1].rank: ["unique"] is not a legal value',
+			"floor.spawns[1]: name rides only a unique spawn",
+		],
+		"rank as a list"
+	)
 
 
 func test_a_malformed_total_is_refused() -> void:
