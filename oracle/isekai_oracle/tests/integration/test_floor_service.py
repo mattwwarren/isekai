@@ -6,6 +6,7 @@ without a real database.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Callable, Sequence
@@ -13,7 +14,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.contract import validate
@@ -1433,6 +1434,34 @@ class TestFloorPoints:
         assert logged_text(unplaced, "world") == world
         assert [logged_number(unplaced, field) for field in ("floor", "rotation")] == [201, 0]
         assert [logged_number(unplaced, field) for field in ("pool", "placed", "unplaced")] == [422, 168, 254]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("floor_points_on")
+    async def test_a_build_that_loses_its_insert_logs_nothing(
+        self, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        world = f"{WORLD}-points-race"
+        both_missed = asyncio.Barrier(2)
+        read_record = service.read_record
+
+        async def _read_together(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:
+            """Hold each miss until the other has missed too, so both calls build a floor."""
+            record = await read_record(session, world, floor, rotation)
+            if record is None:
+                await both_missed.wait()
+            return record
+
+        monkeypatch.setattr(service, "read_record", _read_together)
+
+        with capture_logs(service.LOGGER) as records:
+            async with session_maker() as first, session_maker() as second:
+                one, other = await asyncio.gather(
+                    generate_floor(first, world, 201, seed_for_world(world)),
+                    generate_floor(second, world, 201, seed_for_world(world)),
+                )
+
+        assert one == other
+        assert len(logged_named(records, "floor_points_unplaced")) == 1
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("floor_points_on")

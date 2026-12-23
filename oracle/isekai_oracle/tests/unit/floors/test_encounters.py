@@ -285,6 +285,7 @@ class TestTables:
         unranked = spawn.model_copy(update={"rank": None, "encounter": None, "spends": None})
 
         assert encounters.point_total([heavies, unranked]) == 6
+        assert encounters.encounter_pressure([heavies, unranked]) == encounters.encounter_pressure([heavies])
 
 
 class TestDeterminism:
@@ -371,6 +372,15 @@ class TestChip:
         (raised,) = encounters._reach_chip([grunt])
 
         assert _block(raised).str == ATTRIBUTE_SCALE_MAX
+
+    def test_the_first_of_the_highest_ranked_is_the_one_raised(self) -> None:
+        """Generation lists the strongest first; the raise reads the ranks, not that order."""
+        body = _sweep(3)[0].spawns[0].model_copy(update={"spends": [], "attributes": NEUTRAL_BLOCK})
+        grunt, heavy = (body.model_copy(update={"rank": rank}) for rank in ("grunt", "heavy"))
+
+        raised = encounters._reach_chip([grunt, heavy])
+
+        assert [_block(spawn).str > ATTRIBUTE_NEUTRAL for spawn in raised] == [False, True]
 
     def test_a_pool_too_small_to_chip_is_spent_without_a_reservation(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(encounters, "POOL_BASE", 3)
