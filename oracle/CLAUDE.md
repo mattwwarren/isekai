@@ -634,6 +634,39 @@ paragraph.
   non-offer invention calls for up to that bound, but not ahead of a live
   offer candidate, which takes the reserved slot.
 
+Floor five's taunt is prepared before it is earned (#1256, D-TAUNT). Under the
+same live-mode gate, entering floor four or five (`floors.service.on_floor_entered`)
+enqueues one `taunt_line` generation job for the current rotation's floor-five
+document, only when that document holds a named bravest; the job's unique key
+makes the second entry a no-op. It asks `taunt_service.taunt_subject`'s prompt,
+the on-demand taunt's own, under `persona_job_bound_s`, and keeps the line on its
+own row. The besting looks for that granted row (this rotation, this document,
+this bravest) and, finding it, inserts the `taunt_job` row already `granted` and
+marks it due before the frame is answered, so the reply to the `death` or `event`
+carries it. Anything else, a failed lookup included, falls back to the on-demand
+job, whose line waits for the owner's next `event` or `hello`. `TAUNT_LINE` is a
+member of both `GenerationJobKind` and `ModelCallKind`, so the rolling-deployment
+boundary under Floors applies: every oracle instance on this build before live
+mode writes such a row, and `kind_boundary_cli` before a rollback.
+
+- Logs from `services.taunt_service`: `taunt_released_prepared` (INFO; `job_id`,
+  `world`, `floor`, `actor`, `bravest_actor`, `generation_job_id`), `taunt_held`
+  (INFO, an on-demand line that landed; the job's fields, `attempts`, `reason`
+  `waiting_for_next_frame`), `taunt_prepared_lookup_failed` (WARNING; `world`,
+  `floor`, `error_type`).
+- From `floors.service`: `taunt_line_job_enqueue_failed` (WARNING; `world`,
+  `floor`, `rotation`, `error_type`) and `taunt_line_job_schedule_failed`.
+- From `services.generation_job_service`: `taunt_line_job_fallback` beside the
+  shared `generation_job_completed`, `generation_job_rejected` and
+  `generation_job_failed`.
+- From `isekai_oracle.api.link`: `link_taunt_sent` (INFO; `world`, `actor`,
+  `floor`, `via` `refresh` or `hello`), where `floor` is the actor's last seen
+  floor from `credit_service.get_last_seen_floor`, not the taunt's own, and
+  `link_taunt_dropped` (INFO; `world`, `actor`, `reason` `rearmed`). None of
+  these carries the line.
+- The game prints each card's fate as `taunt_card: state=... actor=... floor=...
+  reason=...` (`game/run/run_taunt.gd`).
+
 The two shared slots are handed out by priority (#656,
 `invention/model_slots.py`). A player's level-up offer candidates are admitted
 ahead of every other queued model call (mining, account, rotation, persona,
