@@ -105,6 +105,27 @@ floor  heavy hp  two strikes at base+7  one strike at base-7
 9         16            18.348                12.480
 ```
 
+**Rare check**: D-RANK gives a rare, and a unique (same as rare), 5 clean
+strikes. Under this table four strikes already reach rare hp on some floors.
+Damage of four strikes, with `yes` where it reaches rare hp:
+
+```
+floor  rare hp  four at con = base  four at base-7
+0-2       50          48.000 no          -
+3-4       50          48.000 no     54.676 yes
+5         45          47.040 yes    53.733 yes
+6         45          46.081 yes    52.784 yes
+7         45          45.123 yes    51.832 yes
+8         45          44.168 no     50.877 yes
+9         41          43.216 yes    49.919 yes
+```
+
+So a rare or unique falls in 4 clean strikes, not 5:
+
+- at `con` = floor base, on floors 5, 6, 7 and 9;
+- at `con` = base - 7, on floors 3 to 9 (floors 0 to 2 read `con` 50, so that
+  case does not occur there).
+
 A heavy or rare with a `guard` spend is tougher by design and is not covered by
 `E`.
 
@@ -245,8 +266,9 @@ question this report does not answer.
 ## Conditions on the table
 
 With spawn attributes off, hostiles have no block and read `con` 50, so a plain
-strike deals 12 on every floor. The table then undershoots, and grunts still
-fall.
+strike deals 12 on every floor. The table then undershoots: grunts still fall,
+and on floors 5 to 9 a rare or unique falls in 4 strikes, not 5 (48 damage
+against rare hp 45 on floors 5 to 8 and 41 on floor 9).
 
 ## Reproducing
 
@@ -453,6 +475,17 @@ def main():
             f"  {grunt:2d}/{heavy:2d}/{rare:2d}          {worst_grunt:8.3f} {worst_grunt >= grunt!s:5}"
             f"  {two:6.3f} {two >= heavy!s:5} {one:6.3f} {one < heavy!s:5}"
         )
+
+    print("\nfloor rare_hp four@base four@base-7 four@attrs_off")
+    for floor in range(10):
+        b = base(floor)
+        rare = 5 * 5 * math.floor(2 * POWER * gap(50, b)) // 6
+        # Floors 0-2 are bundled with no blocks, so no body there reads base - 7.
+        lows = [("at_base", b)] + ([("low", b - 7)] if floor >= 3 else [])
+        four = {name: 4 * 2 * POWER * gap(50, con) for name, con in lows}
+        four["off"] = 4 * 2 * POWER * gap(50, 50)
+        cell = {name: f"{damage:6.3f} {damage >= rare!s:5}" for name, damage in four.items()}
+        print(f"{floor:5d} {rare:7d} {cell['at_base']} {cell.get('low', '-'):12} {cell['off']}")
 
     print("\nhand check: 24 / (1 + exp((base - 50) / 25))")
     for floor in (4, 5, 9):
