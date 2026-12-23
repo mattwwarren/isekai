@@ -504,9 +504,10 @@ func landing_position(origin: Vector2, room_id: String, body: Actor) -> Vector2:
 ## in `FloorSpawner.ENTRY_SPAWN_OFFSETS` order. `include_origin` is the mode: true
 ## tries `origin` itself first and keeps every candidate inside its room (any
 ## room); false is the entry room's rule, where `origin` is the arrival point and
-## is never a candidate. The warning names a spot that ran out of candidates; the
-## body is still placed, never dropped. `clear` is the spot test, `_is_spot_clear`
-## unless a caller names another (`landing_position`).
+## is never a candidate. A bounded search whose candidates are all taken then scans
+## the whole room (`_nearest_clear_spot`). The warning names a spot that ran out;
+## the body is still placed, never dropped. `clear` is the spot test,
+## `_is_spot_clear` unless a caller names another (`landing_position`).
 func _first_clear_position(
 	origin: Vector2,
 	room_id: String,
@@ -528,10 +529,34 @@ func _first_clear_position(
 			continue
 		if clear.call(candidate):
 			return candidate
+	if bounded:
+		var scanned := _nearest_clear_spot(origin, rect, clear)
+		if scanned != Vector2.INF:
+			return scanned
 	push_warning("arena: no clear spot in %s for %s" % [room_id, actor_id])
 	if include_origin:
 		return origin
 	return origin + FloorSpawner.ENTRY_SPAWN_OFFSETS[0]
+
+
+## The clear spot nearest `origin` on a half-tile lattice anchored at `rect`'s
+## centre, or `Vector2.INF` when none is clear. Ties go to the upper row, then
+## the left column.
+func _nearest_clear_spot(origin: Vector2, rect: Rect2, clear: Callable) -> Vector2:
+	var step := Arena.TILE_PX * 0.5
+	var half := rect.size * 0.5 - Vector2.ONE * step
+	var columns := floori(half.x / step)
+	var rows := floori(half.y / step)
+	var best := Vector2.INF
+	var best_distance := INF
+	for row in range(-rows, rows + 1):
+		for column in range(-columns, columns + 1):
+			var spot := rect.get_center() + Vector2(column, row) * step
+			var distance := origin.distance_squared_to(spot)
+			if distance < best_distance and clear.call(spot):
+				best = spot
+				best_distance = distance
+	return best
 
 
 ## Which NPC bodies are on the floor right now, read off the tree rather than

@@ -327,6 +327,36 @@ static func enemies_in_room(arena: Arena, room_id: String) -> Array:
 	return found
 
 
+## One line per pair of bodies standing closer than a tile (the #153 rule), empty
+## when every body stands apart. Read straight after a build, before any physics
+## frame can have pushed a body.
+static func bodies_within_a_tile(arena: Arena) -> Array[String]:
+	var bodies: Array[Actor] = []
+	for child in arena.actors.get_children():
+		if child is Actor:
+			bodies.append(child as Actor)
+	var found: Array[String] = []
+	for left_index in bodies.size():
+		for right_index in range(left_index + 1, bodies.size()):
+			var left := bodies[left_index]
+			var right := bodies[right_index]
+			var apart := left.global_position.distance_to(right.global_position)
+			if apart < Arena.TILE_PX:
+				found.append(
+					(
+						"%s and %s stand %s px apart at %s and %s"
+						% [
+							left.actor_id,
+							right.actor_id,
+							apart,
+							left.global_position,
+							right.global_position
+						]
+					)
+				)
+	return found
+
+
 ## `FloorBuilder.build(doc)`, its root freed when `suite`'s case ends. For the
 ## handful of floors a case builds; a sweep over hundreds builds directly and
 ## frees each root itself, or every tree stays alive until the case is over.
