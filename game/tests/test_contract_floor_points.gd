@@ -244,7 +244,8 @@ func _assert_refusals(cases: Dictionary) -> void:
 		ContractFixtures.assert_refused(self, "floor", file_name, cases[file_name])
 
 
-## Compared strictly: `doc` is judged as a floor, and `expected` is every error.
+## `expected` is every error the floor draws, in order, so a second one for the
+## same fault fails here.
 func _assert_errors(doc: Dictionary, expected: Array, label: String) -> void:
 	var errors := ContractLoader.validate("floor", doc)
 	assert_array(errors).override_failure_message("%s: got %s" % [label, errors]).is_equal(expected)
