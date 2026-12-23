@@ -17,8 +17,9 @@ A decision reaches this file one of two ways, and each entry names which.
   [RFC 0008](docs/rfcs/0008-the-record-and-the-false-bottom.md),
   [RFC 0009](docs/rfcs/0009-the-clock.md),
   [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md),
-  [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md), and
-  [RFC 0012](docs/rfcs/0012-the-world-that-answers.md).
+  [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md),
+  [RFC 0012](docs/rfcs/0012-the-world-that-answers.md), and
+  [RFC 0020](docs/rfcs/0020-the-clash.md).
 - **Recorded directly.** A decision found during ticket hardening, implementation,
   or a playtest does not need an RFC written around it. It is recorded here with
   a `Recorded directly` line giving the date, the evidence (commit, ticket,
@@ -197,6 +198,22 @@ back from the model in that same grammar and compile through the identical
 path. No motif is ever expressed as code.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
+### D-CLASHFIELDS — The Event names a clash in flat fields
+A strike's Event context carries three optional fields, never null: `met_by`
+(`none`, `block`, `dodge` or `counter`) on every strike a reaction was drawn
+for, `pressure` beside a `counter`, and `opening`, only ever `true` and beside a
+`met_by` of `none`, when the blow spent an opening. A strike on a body that was
+not drawn for and spent no opening carries none of them, and the reacting body's
+own Event never does. They are populated only once the verb resolves, so they
+are legal in a motif's `where` only (D-READ), and neither the mining model nor
+the skill schema is shown them, so no mined motif can read a clash.
+Reader-first: the oracle ships on every instance before a game build that sends
+them, with no hello capability, and is not rolled back below them once an Event
+carrying one is stored. No Effect target is added.
+See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
+Carried as shipped, 2026-12-23 (#1228): PR #1261 and PR #1266. Whether the
+mining model should see the fields is open (#1253).
+
 ## Generation boundary
 
 ### D-GEN — Fully generative above a fixed verb set
@@ -248,12 +265,15 @@ See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
 This changes the grammar D-GEN names. Each field has its own value type; the
 any-JSON slot is removed and the response schema derives from the enum
 (D-SCHEMA). The event-context fields known before a verb resolves are legal in
-a Motif's `where` and an Effect's `when`; the two fields populated only once
-the verb resolves are legal in `where` only; world fields are legal in `when`
-only, because the oracle replays events without world state (D-PREDICT). No
-condition reads an attribute. An unknown field is a validation failure and is
-never silently false.
+a Motif's `where` and an Effect's `when`; the fields populated only once the
+verb resolves are legal in `where` only; world fields are legal in `when` only,
+because the oracle replays events without world state (D-PREDICT). No condition
+reads an attribute. An unknown field is a validation failure and is never
+silently false.
 See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+Reworded by [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions) (#1228):
+replaces "the two fields populated only once the verb resolves are legal in
+`where` only"; the contract's `resolution_condition_field` list names them.
 
 ### D-BUDGET — Scale, do not reject
 Each motif earns a power budget from its difficulty. Effects that exceed the
@@ -281,6 +301,23 @@ plays a bounded strong-arm descent to catch spatial reachability, collision,
 combat, event, progression, stairs, and floor-loading regressions. It is a
 mechanics integration gate, never a grant gate.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+
+### D-CLASHSIM — The balance simulator holds a twin of the clash
+The oracle's balance check (D-SIM) draws the enemy's reaction to a strike with a
+literal copy of the game's chances and draw order, reading the same contract
+pairs and golden vectors: an opening is asked first, the enemy reacts at most
+once between its own attacks, a dodge or counter takes no HP, a block takes its
+column, and a dodge that avoids an attack opens the next two player decisions.
+It is not the whole clash. A counter costs the simulated player nothing
+(D-PRESSURE and D-LADDER have no twin), the enemy can always pay, a shocked
+enemy still reacts (#1272), only a dodge opens, and a verdict's enemy names no
+archetype and carries no attributes, so it reacts at the default base rates.
+See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
+Carried as shipped, 2026-12-23 (#1228): PR #1270. Not carried: the clause that
+"the gate stays in record mode (D-RECORDGATE), so no grant is refused on a blind
+verdict". `ISEKAI_BALANCE_GATE` defaults to `enforce`, production refuses to
+start on `record`, so these verdicts do refuse grants, and D-RECORDGATE is an
+RFC 0013 proposal this file does not carry (#1271).
 
 ### D-BACKLASH — Losing control is a backlash the model invents
 A backlash lasts a bounded number of the body's own turns, and may only
@@ -708,6 +745,115 @@ still credits a nonzero fraction. Proficiency feeds verb parameters through
 base curves even before any generated skill exists.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
+### D-CLASH — A strike on a driven body is met by a drawn reaction
+When a strike passes its gate, is not stopped by i-frames or height, and reaches
+any body but a player's, the authority draws that body's reaction (none, block,
+dodge or counter) before its guard is read, from a stream seeded by the run seed
+and the striker's event sequence, salted with the target (D-WALL: a run stays a
+pure function of its seed). A player body is never drawn for, even while the
+authority drives it through a break (D-SOCIAL); it answers by decision, and
+D-TURN, D-WINDOW and D-INPUT are unchanged for it. Only a strike is clashed: not
+a social verb, a hazard or a shape.
+See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
+Carried as shipped, 2026-12-23 (#1228): PR #1232 and PR #1237.
+
+### D-ODDS — A reaction's chance is a base rate times twice the gap curve
+Twice the gap (D-GAP) is exactly 1.0 at equal attributes, so a base rate is the
+chance between equals; each chance is held to a ceiling below 1.0, and `none`
+takes what the three leave. The pairs, target first, are dodge `dex` against
+`dex`, block `con` against `str` and counter `str` against `dex`, each read live
+so a timed attribute modifier moves the odds. The pairs are a contract table of
+their own with golden vectors both runtimes read, not rows of the damage
+opposition table. Base rates are per archetype, with a default for a body with
+no row, and they, the factor and the ceiling (0.9) are tuning held in both
+runtimes (D-SPLIT). E1 retuned none of them.
+See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
+Carried as shipped, 2026-12-23 (#1228): PR #1232, PR #1261 and PR #1266;
+[the E1 bot report](docs/playtests/2026-12-22-1224-clash-pace.md). The operator
+playtest is pending (#1224), so every clash number is a starting value.
+
+### D-REACT — A reaction is not a decision
+It resolves on its own path, never through the verb resolver: it spends no turn,
+changes no momentum, reads and sets no cooldown, fires no skill, pays no skill
+mana, takes no stance and is not remapped by a backlash. A dodge stands for
+`dodge`, a block for `block` and a counter for `parry`; the body pays that
+verb's cost once as a flat body-pool charge (block's too, though a held block
+drains at that rate) and emits that verb's Event from itself with no fired ids,
+and the verb enters its recent-verb history. A reaction the body cannot pay for
+is not drawn and its share falls to `none`; D-RED's roll past empty stays a rule
+about decisions. A body reacts at most once between two verbs it resolves, so
+one that resolves none does not regain its reaction. A staggered or stumbled
+body, a broken body (D-SOCIAL), a body under a shock's delay (D-ELEMENT) and a
+body that has not noticed the striker (D-NOTICE) do not react.
+See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
+Carried as shipped, 2026-12-23 (#1228): PR #1237 and PR #1266.
+
+### D-PRESSURE — A counter gathers pressure from every hostile in reach
+Pressure is the sum of the gap of `str` against the striker's `con`, times a
+weight, over the countering body and every other living hostile that has the
+striker inside its own strike reach. The floor's boss weighs 5 and every other
+body, the bravest included, weighs 1 (starting values): each gap is below 1.0,
+so unweighted, no lone boss could match the 1.5 that three husks press between
+equals. The countering body counts whatever its disposition; a joining body
+must be hostile, but joins even if it could not itself react. Joining is by
+reach at the moment of the strike and never by horde group, so D-GROUP is
+unchanged. A joining body pays nothing and emits no Event.
+See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
+Carried as shipped, 2026-12-23 (#1228): PR #1245.
+
+### D-LADDER — Pressure picks what a lost clash costs
+Four rungs in rising order: turned (no cost), stumble (one action lost), chip (a
+stumble and a little HP; no stumble if the chip empties it) and backlash (one
+from the canned set, D-BACKLASH unchanged, with no HP or action lost). A stumble
+is counted on the striker's own turns: every verb tried on its next turn is
+refused, and a board step spends that turn. A driven body no turn clock commits
+is staggered one action's worth of clock ticks instead. The rungs start at 1.2,
+2.0 and 2.6 pressure and the chip is 4 HP, all tuning E1 did not change: between
+equals one or two ordinary bodies turn a blow, three stumble the striker, four
+chip it and six draw a backlash, and a lone boss chips, needing a lead of just
+over 2 in `str` over the striker's `con` to draw a backlash. A drawn counter
+uses the ladder in place of the fixed parry stagger; a player's chosen parry
+keeps that stagger on the attacker.
+See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
+Carried as shipped, 2026-12-23 (#1228): PR #1245 and PR #1254;
+[the E1 bot report](docs/playtests/2026-12-22-1224-clash-pace.md), which saw
+turned and stumble only.
+
+### D-OPENING — A chosen answer that works leaves an opening
+A player whose chosen dodge avoided a blow, or whose chosen block parried one,
+holds an opening on that attacker for two of its own turns (starting value,
+which E1 did not change). The next strike from that body to reach the attacker
+is not drawn for and spends the opening, whether or not the attacker could have
+reacted. A block that only softens a blow opens nothing. There is one opening
+per attacker, refreshed and never stacked. It is authority-only state on the
+body, as the verb streak is, read by the owning peer through the status feed,
+cleared by a respawn after death, and it needs no skill.
+See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
+Carried as shipped, 2026-12-23 (#1228): PR #1243. The E1 bot never dodged, so
+nothing has measured an opening in play (#1224).
+
+### D-ELEMENT — The riders need no new mechanic to matter
+The riders (RFC 0014's proposals) act on the clash through what it already
+reads: a `chill` lowers `dex`, so the chilled body dodges less, and a `heat`
+lowers `con`, so it blocks less. An enemy body whose action a `shock` delayed
+does not react until the run clock reaches that delayed action; a strike's shock
+on one already telegraphing in the current beat can lapse before the next
+strike. A player or an NPC body takes no delay; the rule goes by the body, not
+its disposition, so a soothed hostile is still delayed.
+See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
+Carried as shipped, 2026-12-23 (#1228): PR #1237 and PR #1266.
+
+### D-READOUT — The clash is named, never numbered
+A drawn reaction is shown as one plain word on the body that drew it, and a
+counter's rung as one on the striker, on every peer; a player's own chosen
+dodge, block or parry gets no word. The status strip shows a held opening, and
+observe names the reaction an observed enemy leans to, read off its archetype's
+base rates and never the live odds, or nothing when the three are equal. No
+odds, rates or pressure figures reach a screen.
+See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
+Carried as shipped, 2026-12-23 (#1228): PR #1248 and
+[the on-screen report](docs/playtests/2026-12-22-1222-clash-on-screen.md).
+
 ### D-BLEED — HP is the deepest currency, not a life bar
 A body spends mana first, accumulates exhaustion when it spends past mana, and
 spends HP when there is nothing else. This generalizes the rule the red
@@ -902,15 +1048,21 @@ that settled it.
 
 ### D-FODDER — Ordinary hostiles start weaker than the player
 A floor document's spawn entry carries `hp_max` and `strike_power`. Hostiles on
-floors zero to four ship at 10 HP, at or below one plain player strike at equal
-attributes, three to a room, and strike 9 on telegraph tier zero, and the curves
+floors zero to four ship at 10 HP, at or below one plain player strike (12) at
+equal attributes, so one clean strike fells one and a blocked strike does not.
+They stand three to a room, strike 9 on telegraph tier zero, and the curves
 reach the player's starting 100 HP and strike 12 near floor ten and exceed them
-after. The player's own starting numbers do not change. Floor numbers follow
-D-CADENCE.
+after. The player's own starting numbers do not change, and the oracle's curves
+and the offline mirror move together (D-SPLIT). Floor numbers follow D-CADENCE.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
-Recorded directly, 2026-12-21: [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions)'s
-D-ONEHIT. It replaces "Hostiles on floors zero to four ship at 30 HP and strike 9
-on telegraph tier zero".
+Recorded directly, 2026-12-21:
+[RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions)'s D-ONEHIT, shipped
+in PR #1242. It replaces "Hostiles on floors zero to four ship at 30 HP and
+strike 9 on telegraph tier zero, and the curves reach the player's starting 100
+HP and strike 12 near floor ten and exceed them after." E1 changed neither the
+HP nor the head-count
+([bot report](docs/playtests/2026-12-22-1224-clash-pace.md); the operator
+playtest is pending, #1224).
 
 ### D-CADENCE — Bosses every ten floors, minibosses on the fives
 Boss entries and boss rooms exist only on floors divisible by ten, never on
