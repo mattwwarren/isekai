@@ -15,6 +15,8 @@ extends Node
 ## number), a will drop is a social hit (blue bar flash, shiver in place, blue
 ## number). One tick produces at most one of them.
 
+const ClashWords = preload("res://ui/clash_words.gd")
+
 ## How many legs the shake is cut into before it settles. Enough that the jitter
 ## reads as a rattle rather than as one shove, few enough that a 120ms shake
 ## does not spend its whole budget on tween bookkeeping.
@@ -37,6 +39,8 @@ var offset_tween: Tween = null
 ## Its own tween instance rather than a leg on `offset_tween`: the shake drives
 ## the camera and the lurch drives the body, and one hit plays both at once.
 var camera_shake_tween: Tween = null
+## The last clash word this body showed, "" before the first (RFC 0020 B4).
+var last_clash_word := ""
 
 var _prev_hp := 0.0
 var _prev_will := 0.0
@@ -47,6 +51,9 @@ var _prev_rest_at_ms := 0
 ## `Actor.skill_fire_seq` as last seen (#782). Seeded in `_ready` like the rest,
 ## so a late joiner handed a body that already fired does not replay its fires.
 var _prev_skill_fire_seq := 0
+## `Actor.clash_mark` as last seen (RFC 0020 B4). Seeded in `_ready` like the rest,
+## so a late joiner handed a marked body replays nothing.
+var _prev_clash_mark := Vector2i.ZERO
 ## The authority's mist verdict as last seen (RFC 0013 B3). Seeded in `_ready`
 ## like the rest, so a late joiner handed a body already dissolving does not
 ## replay a dissolve it missed.
@@ -83,6 +90,7 @@ func _ready() -> void:
 	_prev_death_words_stamp_at_ms = _actor.death_words_stamp_at_ms
 	_prev_rest_at_ms = _actor.last_rest_at_ms
 	_prev_skill_fire_seq = _actor.skill_fire_seq
+	_prev_clash_mark = _actor.clash_mark
 	_prev_dissolves_to_mist = _actor.dissolves_to_mist
 
 
@@ -105,10 +113,15 @@ func _process(_delta: float) -> void:
 	if _actor.last_rest_at_ms != _prev_rest_at_ms:
 		_prev_rest_at_ms = _actor.last_rest_at_ms
 		_say_rested()
+	var skill_lines := 0
 	if _actor.skill_fire_seq != _prev_skill_fire_seq:
 		var fresh := _actor.skill_fire_seq - _prev_skill_fire_seq
 		_prev_skill_fire_seq = _actor.skill_fire_seq
-		_say_skills_fired(fresh)
+		skill_lines = _say_skills_fired(fresh)
+	if _actor.clash_mark != _prev_clash_mark:
+		_prev_clash_mark = _actor.clash_mark
+		# Row 0 is the damage number's, and the skill lines stack up from it.
+		_say_clash(maxi(1, skill_lines))
 	if _actor.dissolves_to_mist != _prev_dissolves_to_mist:
 		_prev_dissolves_to_mist = _actor.dissolves_to_mist
 		if _actor.dissolves_to_mist:
@@ -226,9 +239,10 @@ func _say_rested() -> void:
 ## ledger and floated as `SkillReadout.fire_line`, one row above the last. An id
 ## this peer's ledger does not hold is skipped. Drawn over any body whose skills
 ## apply: players and the boss (#922, #859). A non-player body never fires one.
-func _say_skills_fired(fresh: int) -> void:
+## Returns how many lines it floated.
+func _say_skills_fired(fresh: int) -> int:
 	if HitStop.is_headless_server() or fresh <= 0:
-		return
+		return 0
 	var ring := _actor.recent_skill_fires
 	var held := SkillLedger.skills_for(_actor.actor_id)
 	var row := 0
@@ -244,6 +258,25 @@ func _say_skills_fired(fresh: int) -> void:
 			row
 		)
 		row += 1
+	return row
+
+
+## What the clash just did to this body, as one word `row` text rows up: the reaction
+## it drew, or the rung a counter cost it. A counter says both at once over two bodies
+## closer together than the words are wide, so the rung goes one row higher.
+func _say_clash(row: int) -> void:
+	last_clash_word = ClashWords.word_for(_actor.clash_mark.y)
+	if HitStop.is_headless_server():
+		return
+	if _actor.clash_mark.y >= Clash.REACTIONS.size():
+		row += 1
+	DamageNumbers.request_text(
+		_actor,
+		last_clash_word,
+		feedback_params.clash_word_color,
+		feedback_params.clash_word_fade_ms,
+		row
+	)
 
 
 func _on_struck(amount: float) -> void:

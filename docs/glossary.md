@@ -452,6 +452,39 @@ reads `not yet`, never `needs <verb>`.
 | count | +%d |
 | count_sep | · |
 
+## The clash
+
+> **PROPOSED**, with the rest of this file: the operator approves these words on
+> the pull request.
+
+RFC 0020 B4 (#1222). When an enemy or NPC answers a strike, one word floats over
+it: what it did. When it counters, a second word floats over the striker: what the
+counter cost, one row higher so two bodies side by side do not print one word over
+the other. A player's own chosen dodge or block gets no word. No odds, rate or
+pressure is shown.
+
+While observe's window runs, an enemy whose three base rates are not all equal also
+shows the reaction it leans to, above its weakness when it has one.
+
+The words over a body live in `ui/clash_words.gd` (`WORDS`), the lean phrases in
+`actors/weakness_readout.gd` (`lean_text_for`), and `clash_words` in
+`game/tests/fixtures/plain_words.json` lists them all;
+`game/tests/test_plain_words.gd` holds the three alike. The
+opening a player's own dodge or parry leaves is a row of the status strip below.
+
+| Key | Say |
+| --- | --- |
+| `dodge` | Dodged |
+| `block` | Blocked |
+| `counter` | Countered |
+| `turned` | Turned |
+| `stumble` | Stumbled |
+| `chip` | Hurt |
+| `backlash` | Backlash |
+| `lean_dodge` | leans to dodge |
+| `lean_block` | leans to block |
+| `lean_counter` | leans to counter |
+
 ## The status strip
 
 > **PROPOSED**, with the rest of this file: the operator approves these words on
@@ -492,6 +525,7 @@ count. The regeneration names are the words the Names table above already fixes.
 | `rider:heat` | Heat | Heat: %s lowered | A heat blow lowered your %s. |
 | `rider:chill` | Chill | Chill: %s lowered | A chill blow lowered your %s. |
 | `rider:shock` | Shock | Shock: slowed | A shock blow slowed you. |
+| `opening` | Opening | Opening: strike back | Your next strike on the enemy you answered cannot be dodged, blocked or countered. |
 | `streak` | Streak | Streak: %s | Each repeat of %s costs %d%% less. |
 | `chain` | Chain open | Chain open: %s | %s after %s costs less. |
 | `regen:hp` | HP regeneration | HP regeneration begins | Restores HP on each turn you take. |

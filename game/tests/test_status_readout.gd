@@ -327,6 +327,61 @@ func test_two_chains_to_different_verbs_give_two_entries() -> void:
 	assert_array(ids).is_equal(["chain:strike", "chain:block"])
 
 
+# --- The opening (RFC 0020 B4) ------------------------------------------------
+
+
+func test_an_opening_shows_its_turns_left_and_what_to_do_with_it() -> void:
+	assert_array(_keys({"openings": []})).is_empty()
+	assert_array(_keys({"openings": [{"actor_id": "enemy:a", "turns_left": 0}]})).is_empty()
+	var entry := _entry("opening", {"openings": [{"actor_id": "enemy:a", "turns_left": 2}]})
+	assert_str(entry["id"]).is_equal("opening")
+	assert_str(StatusReadout.row_text(entry)).is_equal("Opening, 2 turns left")
+	assert_int(entry["turns"]).is_equal(2)
+	assert_str(entry["begin"]).is_equal("Opening: strike back")
+	assert_str(entry["detail"]).contains("cannot be dodged, blocked or countered")
+
+
+## However many attackers are open, it is one entry, and it lasts as long as the
+## longest of them.
+func test_two_openings_give_one_entry_with_the_longest_turns() -> void:
+	for turns: Array in [[1, 2], [2, 1]]:
+		var openings := [
+			{"actor_id": "enemy:a", "turns_left": turns[0]},
+			{"actor_id": "enemy:b", "turns_left": turns[1]},
+		]
+		assert_array(_keys({"openings": openings})).is_equal(["opening"])
+		assert_int(_entry("opening", {"openings": openings})["turns"]).is_equal(2)
+
+
+## Off the real component, through the view the owner's strip reads.
+func test_the_opening_entry_goes_when_it_is_spent_and_when_it_lapses() -> void:
+	var enemy := TestSupport.add_enemy_to_arena(_arena, "enemy:open", Vector2(40.0, 0.0))
+	enemy.set_physics_process(false)
+	var openings := _player.opening_component
+	openings.record(enemy)
+	assert_array(_live_rows()).is_equal(["Opening, 2 turns left"])
+	assert_bool(openings.spend(enemy)).is_true()
+	assert_array(_live_rows()).is_empty()
+
+	openings.record(enemy)
+	var clock := TimelineClock.new()
+	clock.advance(_player)
+	assert_array(_live_rows()).is_equal(["Opening, 1 turn left"])
+	clock.advance(_player)
+	assert_array(_live_rows()).is_empty()
+
+
+## What a body suffers comes first, what it can use after.
+func test_the_opening_sits_after_the_riders_and_before_the_streak() -> void:
+	_player.stat_modifiers = [_rider("heat")]
+	var view := {
+		"streak_verb": "strike",
+		"streak": 2,
+		"openings": [{"actor_id": "enemy:a", "turns_left": 2}],
+	}
+	assert_array(_keys(view)).is_equal(["rider:heat", "opening", "streak"])
+
+
 # --- Running regen (R2) -------------------------------------------------------
 
 
@@ -607,6 +662,11 @@ func _ids(entries: Array) -> Array:
 	for entry: Dictionary in entries:
 		ids.append(entry["id"])
 	return ids
+
+
+## The strip lines of the player's own live view.
+func _live_rows() -> Array:
+	return StatusReadout.entries(_player, StatusFeed.view_of(_player)).map(StatusReadout.row_text)
 
 
 func _glossary_rows() -> Array:

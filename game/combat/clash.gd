@@ -71,6 +71,9 @@ const STUMBLE := "stumble"
 const CHIP := "chip"
 const BACKLASH := "backlash"
 const RUNGS: Array[String] = [TURNED, STUMBLE, CHIP, BACKLASH]
+## What `Actor.clash_mark` can name: the reactions, then the rungs. The index
+## crosses the wire.
+const MARKS: Array[String] = [DODGE, BLOCK, COUNTER, TURNED, STUMBLE, CHIP, BACKLASH]
 ## The pressure each rung above `TURNED` starts at, inclusive. These, the chip and
 ## the weights are approved starting values, retuned from E1's report.
 const STUMBLE_PRESSURE := 1.2
@@ -89,6 +92,25 @@ const BACKLASH_TAG := "clash_backlash"
 ## `archetype`'s row, or the default, as a copy the caller may edit.
 static func base_rates(archetype: String) -> Dictionary:
 	return BASE_RATES.get(archetype, DEFAULT_BASE_RATES).duplicate()
+
+
+## The reaction a body of `archetype` leans to, which observe names; "" when it
+## leans to none. Off the base rates alone, never the live odds, so it gives away
+## nothing about either body's attributes.
+static func lean_of(archetype: String) -> String:
+	return leading_reaction(base_rates(archetype))
+
+
+## The reaction with the highest rate in `rates`, the first in `REACTIONS` on a tie,
+## or "" when all three are equal.
+static func leading_reaction(rates: Dictionary) -> String:
+	var leading := REACTIONS[0]
+	var all_equal := true
+	for reaction: String in REACTIONS:
+		all_equal = all_equal and is_equal_approx(rates[reaction], rates[REACTIONS[0]])
+		if rates[reaction] > rates[leading]:
+			leading = reaction
+	return "" if all_equal else leading
 
 
 ## One reaction's chance, in [0, `CEILING`]. The factor comes first, so it is
@@ -172,6 +194,7 @@ static func react(attacker: Actor, target: Actor) -> String:
 		guard.resolve_reaction(REACTION_VERBS[drawn], attacker)
 		target.reacted_at_turn = target.turn_count
 		_stamp_reaction(target, drawn)
+		_announce(target, drawn)
 	return drawn
 
 
@@ -230,6 +253,7 @@ static func land_rung(striker: Actor, countering: Actor, total: float) -> String
 	var rung := rung_for(total)
 	var turns := Arena.containing(countering).turn_controller
 	turns.clash_rung_landed.emit(striker.actor_id, rung)
+	_announce(striker, rung)
 	match rung:
 		STUMBLE:
 			_stumble(striker, turns)
@@ -297,6 +321,11 @@ static func _notices(target: Actor, striker: Actor) -> bool:
 	else:
 		radius = target.movement_component.movement_params.perception_range
 	return target.edge_distance_to(striker) <= radius * striker.perception_multiplier()
+
+
+## Leaves `mark` on `body` for every peer to name (`HitFeedbackComponent`).
+static func _announce(body: Actor, mark: String) -> void:
+	body.clash_mark = Vector2i(body.clash_mark.x + 1, MARKS.find(mark))
 
 
 ## The breadcrumb a chosen dodge or parry leaves, so every peer draws the drawn

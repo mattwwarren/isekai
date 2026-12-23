@@ -49,6 +49,7 @@ const GROWN := {
 		".:downed_by",
 		"BodyComponent:current",
 		"BodyComponent:body_params:max_body",
+		".:clash_mark",
 	],
 	ENEMY_SCENE:
 	[
@@ -57,6 +58,7 @@ const GROWN := {
 		".:stat_modifiers",
 		"BodyComponent:current",
 		"BodyComponent:body_params:max_body",
+		".:clash_mark",
 	],
 }
 const RUMOR_LENGTH := 160

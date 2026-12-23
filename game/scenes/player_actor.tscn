@@ -227,6 +227,9 @@ properties/54/replication_mode = 2
 properties/55/path = NodePath(".:fire_preview")
 properties/55/spawn = true
 properties/55/replication_mode = 2
+properties/56/path = NodePath(".:clash_mark")
+properties/56/spawn = true
+properties/56/replication_mode = 2
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

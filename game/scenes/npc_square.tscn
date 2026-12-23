@@ -142,6 +142,9 @@ properties/37/replication_mode = 1
 properties/38/path = NodePath("BodyComponent:current")
 properties/38/spawn = true
 properties/38/replication_mode = 2
+properties/39/path = NodePath(".:clash_mark")
+properties/39/spawn = true
+properties/39/replication_mode = 2
 
 [node name="NPCSquare" type="CharacterBody2D" unique_id=465637882]
 script = ExtResource("1_npc01")

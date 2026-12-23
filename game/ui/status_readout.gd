@@ -13,7 +13,8 @@ extends RefCounted
 ## never a number (D-NUMERIC), plus the early cue "Tiring" below woozy; each
 ## names its cause, a failed red roll, and how to recover (#1171). Every word
 ## here is a row of the glossary's "The status strip" table (D-PLAIN), which
-## the suite reads back against `NAMES`.
+## the suite reads back against `NAMES`. An opening (RFC 0020 B4) comes from the view
+## alone: `OpeningComponent` is authority-only.
 ## Aura and convert act at fire time or inside one resolution, so they have no
 ## entry: there is no standing state with turns left to show.
 
@@ -94,6 +95,13 @@ const NAMES := {
 		"begin": "Shock: slowed",
 		"detail": "A shock blow slowed you.",
 	},
+	"opening":
+	{
+		"name": "Opening",
+		"begin": "Opening: strike back",
+		"detail":
+		"Your next strike on the enemy you answered cannot be dodged, blocked or countered.",
+	},
 	"streak":
 	{
 		"name": "Streak",
@@ -151,7 +159,8 @@ const COMPACT_MIN_LINES := 2
 
 
 ## Every entry, in strip order: break, backlash, exhaustion (deepest first),
-## riders, streak, chain, regen, scar. Each is `{key, id, name, tail, detail,
+## riders, opening, streak, chain, regen, scar: what the body suffers, then what it
+## can use, then the rest. Each is `{key, id, name, tail, detail,
 ## begin, hue, turns}`; `id` is what the callout diff compares and `turns` is the
 ## remaining turns of a timed entry (0 for a state with none).
 static func entries(actor: Actor, view: Dictionary) -> Array[Dictionary]:
@@ -162,6 +171,7 @@ static func entries(actor: Actor, view: Dictionary) -> Array[Dictionary]:
 	_append_backlash(rows, actor, turns_taken)
 	_append_exhaustion(rows, actor)
 	_append_riders(rows, actor, turns_taken)
+	_append_opening(rows, view)
 	var verb := str(view.get("streak_verb", ""))
 	var streak := int(view.get("streak", 0))
 	if not verb.is_empty() and streak >= 1:
@@ -377,6 +387,19 @@ static func _append_riders(rows: Array[Dictionary], actor: Actor, turns_taken: i
 		var row := _row(key, key, turns_left_text(left), slots, slots)
 		row["turns"] = left
 		rows.append(row)
+
+
+## One entry however many attackers are open (RFC 0020 B4), lasting as long as the
+## longest of them. It names no attacker: which one is open is the player's to recall.
+static func _append_opening(rows: Array[Dictionary], view: Dictionary) -> void:
+	var turns := 0
+	for opening: Dictionary in view.get("openings", []):
+		turns = maxi(turns, int(opening.get("turns_left", 0)))
+	if turns < 1:
+		return
+	var row := _row("opening", "opening", turns_left_text(turns))
+	row["turns"] = turns
+	rows.append(row)
 
 
 ## One entry for `key`, with its `detail` and `begin` filled from the slots.

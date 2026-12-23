@@ -98,6 +98,39 @@ func test_chip_is_four_hp_and_a_stumble() -> void:
 	assert_array(_player.stat_modifiers).is_empty()
 
 
+## The mark every peer names the rung from (RFC 0020 B4).
+func test_each_rung_marks_the_striker() -> void:
+	var cases := {
+		0.0: Clash.TURNED,
+		Clash.STUMBLE_PRESSURE: Clash.STUMBLE,
+		Clash.CHIP_PRESSURE: Clash.CHIP,
+		Clash.BACKLASH_PRESSURE: Clash.BACKLASH,
+	}
+	for total: float in cases:
+		_stand_up(1)
+		Clash.land_rung(_player, _husks[0], total)
+		var expected := Vector2i(1, Clash.MARKS.find(cases[total]))
+		assert_vector(_player.clash_mark).override_failure_message(cases[total]).is_equal(expected)
+		assert_vector(_husks[0].clash_mark).is_equal(Vector2i.ZERO)
+
+
+func test_a_chip_that_downs_the_striker_is_still_marked() -> void:
+	_player.hp = Clash.CHIP_DAMAGE
+	Clash.land_rung(_player, _husks[0], Clash.CHIP_PRESSURE)
+	assert_bool(_player.is_downed).is_true()
+	assert_vector(_player.clash_mark).is_equal(Vector2i(1, Clash.MARKS.find(Clash.CHIP)))
+
+
+## A counter names both bodies: the reaction on the one that drew it, the rung on
+## the one it cost.
+func test_a_counter_marks_both_bodies() -> void:
+	_countered_strike()
+	assert_vector(_husks[0].clash_mark).is_equal(Vector2i(1, Clash.MARKS.find(Clash.COUNTER)))
+	assert_vector(_player.clash_mark).is_equal(Vector2i(1, Clash.MARKS.find(Clash.STUMBLE)))
+	for joiner: EnemySquare in _husks.slice(1):
+		assert_vector(joiner.clash_mark).is_equal(Vector2i.ZERO)
+
+
 ## Joining is presence, not an action: the strike moves nothing on the joiners.
 func test_a_joining_body_pays_nothing_and_emits_nothing() -> void:
 	var before := _joiner_state()

@@ -284,6 +284,7 @@ func test_a_guest_reads_its_opening_through_the_feed() -> void:
 	)
 	assert_array(view["openings"]).is_equal([{"actor_id": opponent.actor_id, "turns_left": 2}])
 	assert_array(client_actor.opening_component.open_rows()).is_empty()
+	assert_array(_rows(client_actor)).contains(["Opening, 2 turns left"])
 
 	# D-AUTH: the guest's own copy refuses the write and keeps nothing.
 	client_actor.opening_component.record(client_actor)
@@ -294,6 +295,7 @@ func test_a_guest_reads_its_opening_through_the_feed() -> void:
 		func(v: Dictionary) -> bool: return (v["openings"] as Array).is_empty()
 	)
 	assert_array(view["openings"]).is_empty()
+	assert_array(_rows(client_actor)).not_contains(["Opening, 2 turns left"])
 
 
 # --- Remaining turns and exhaustion on a guest -----------------------------------
