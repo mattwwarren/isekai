@@ -1,6 +1,6 @@
 # RFC 0021 — The point pool
 
-**Status:** draft — design approved by the operator in the 2026-12-22 dialogue; not filed. Building starts after RFC 0020's C1 merges.
+**Status:** filed under [v0.18.0](https://github.com/mattwwarren/isekai/milestone/19). The operator approved the design on 2026-12-22. RFC 0020's C1 (#1228) merged in #1273.
 
 ## Summary
 
@@ -365,3 +365,10 @@ starting value and tuning, not contract.
 - **Drives:** `sprint-buildout` on this RFC, then dispatch by wave.
 - **Gates:** RFC 0020's C1 (#1228) merges before any dispatch; the buildout's approve step; the operator merges every pull request; the operator turns on `ISEKAI_FLOOR_POINTS` after confirming every installed game has B1, B2 and B4; E1 needs the operator's playtest; C1 touches `ARCHITECTURE.md`.
 - **Terminal state:** C1 merged, with `ISEKAI_FLOOR_POINTS` on or its remaining blocker named by issue number.
+
+Issues: #1277–#1292 under [milestone v0.18.0](https://github.com/mattwwarren/isekai/milestone/19).
+
+- Epics I–IV are #1277, #1278, #1279 and #1280.
+- Sprint 1 covers S1 #1281, T1 #1282, T2 #1283, A1 #1284, B1 #1285, A2 #1286, B2 #1287 and T3 #1288.
+- Sprint 2 covers B3 #1289, B4 #1290, E1 #1291 and C1 #1292.
+- The milestone also includes #1274 (stumble after soothing) and #611 (overlapping hostiles).
