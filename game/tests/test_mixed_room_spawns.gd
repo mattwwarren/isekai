@@ -80,6 +80,9 @@ func test_a_physically_full_room_still_stands_every_body() -> void:
 	var expected := _ids(counts)
 	expected.sort()
 	assert_array(ids).is_equal(expected)
+	var rect: Rect2 = _arena.floor_state.room_rects[CROWD_ROOM_ID]
+	for body: EnemySquare in FloorFixtures.enemies_in_room(_arena, CROWD_ROOM_ID):
+		assert_bool(rect.has_point(body.global_position)).is_true()
 
 
 ## The miniboss shares the placement, so it also finds room when its 52 px stand
