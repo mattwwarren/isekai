@@ -584,6 +584,24 @@ def spawn_attributes_on(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def floor_points_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No floor spends a point pool unless a test opts in (RFC 0021 A1).
+
+    ``spawn_attributes_off``'s reason: ``settings`` reads the process
+    environment and a local ``.env``, so ``ISEKAI_FLOOR_POINTS=true`` exported
+    would otherwise move every golden digest. The shipped default itself is
+    asserted by ``test_config.py``.
+    """
+    monkeypatch.setattr(settings, "floor_points", False)
+
+
+@pytest.fixture
+def floor_points_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Turn the point pool on for one test; instantiates after the autouse ``floor_points_off`` and wins over it."""
+    monkeypatch.setattr(settings, "floor_points", True)
+
+
+@pytest.fixture(autouse=True)
 def typed_effects_off(monkeypatch: pytest.MonkeyPatch) -> None:
     """No prompt offers the model a ``damage_type`` unless a test opts in (RFC 0012 A3).
 
