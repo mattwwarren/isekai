@@ -782,12 +782,21 @@ so a timed attribute modifier moves the odds. The pairs are a contract table of
 their own with golden vectors both runtimes read, not rows of the damage
 opposition table. Base rates are per archetype, with a default for a body with
 no row, and they, the factor and the ceiling (0.9) are tuning held in both
-runtimes (D-SPLIT). E1 retuned none of them.
+runtimes (D-SPLIT). E1 retuned none of them. A rare or unique ordinary body's
+row is its archetype's with the leading reaction times 4 and the other two
+times 2; the flat fallback has no leader, so all three are doubled (starting
+values). Every row still sums to at most 0.5, special bodies keep their own
+rows, and the gap math, the ceiling and the parity of the two runtimes are
+unchanged.
 See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
 Carried as shipped, 2026-12-23 (#1228): PR #1232, PR #1261 and PR #1266;
 [the E1 bot report](docs/playtests/2026-12-22-1224-clash-pace.md). The operator
 playtest (2026-12-23, #1224, in the same report) asked for no change to any of
 them.
+Recorded directly, 2026-12-23: the rare and unique rows are
+[RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
+D-RARE (not carried here; #1292), and had not shipped when recorded (B1,
+#1285). Evidence: #1306.
 
 ### D-REACT — A reaction is not a decision
 It resolves on its own path, never through the verb resolver: it spends no turn,
