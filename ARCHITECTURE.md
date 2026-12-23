@@ -782,12 +782,21 @@ so a timed attribute modifier moves the odds. The pairs are a contract table of
 their own with golden vectors both runtimes read, not rows of the damage
 opposition table. Base rates are per archetype, with a default for a body with
 no row, and they, the factor and the ceiling (0.9) are tuning held in both
-runtimes (D-SPLIT). E1 retuned none of them.
+runtimes (D-SPLIT). E1 retuned none of them. A rare or unique ordinary body's
+row is its archetype's with the leading reaction times 4 and the other two
+times 2; the flat fallback has no leader, so all three are doubled (starting
+values). Every row still sums to at most 0.5, special bodies keep their own
+rows, and the gap math, the ceiling and the parity of the two runtimes are
+unchanged.
 See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
 Carried as shipped, 2026-12-23 (#1228): PR #1232, PR #1261 and PR #1266;
 [the E1 bot report](docs/playtests/2026-12-22-1224-clash-pace.md). The operator
 playtest (2026-12-23, #1224, in the same report) asked for no change to any of
 them.
+Recorded directly, 2026-12-23: the rare and unique rows are
+[RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
+D-RARE (not carried here; #1292), and had not shipped when recorded (B1,
+#1285). Evidence: #1306.
 
 ### D-REACT — A reaction is not a decision
 It resolves on its own path, never through the verb resolver: it spends no turn,
@@ -841,7 +850,10 @@ ordinary bodies count their points (D-PRESSURE) instead of their number: between
 equals 3 points in reach stumble the striker, 4 chip it and 6 draw a backlash,
 so one rare can reach stumble alone and one heavy cannot. A drawn counter uses
 the ladder in place of the fixed parry stagger; a player's chosen parry keeps
-that stagger on the attacker.
+that stagger on the attacker. A big blow is the one exception: the chosen
+parry and its opening stand, but the one-action stumble the striker takes after
+the blow resolves replaces the parry stagger, so the two never stack. An
+ordinary parry is unchanged.
 See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
 Carried as shipped, 2026-12-23 (#1228): PR #1245 and PR #1254;
 [the E1 bot report](docs/playtests/2026-12-22-1224-clash-pace.md), which saw
@@ -850,6 +862,10 @@ Recorded directly, 2026-12-23: the count by points is
 [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
 D-POINTPRESS (not carried here; #1292), and had not shipped when recorded (B1,
 #1285). The thresholds do not move. Evidence: plan review for #1285 (#1299).
+Recorded directly, 2026-12-23: the big-blow exception is
+[RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
+D-BIGBLOW (not carried here; #1292), and had not shipped when recorded (B2,
+#1287). Evidence: #1306.
 
 ### D-OPENING — A chosen answer that works leaves an opening
 A player whose chosen dodge avoided a blow, or whose chosen block parried one,
@@ -1080,13 +1096,18 @@ here and in the RFC because a decision id names a principle, not the ticket
 that settled it.
 
 ### D-FODDER — Ordinary hostiles start weaker than the player
-A floor document's spawn entry carries `hp_max` and `strike_power`. Hostiles on
-floors zero to four ship at 10 HP, at or below one plain player strike (12) at
-equal attributes, so one clean strike fells one and a blocked strike does not.
-They stand three to a room, strike 9 on telegraph tier zero, and the curves
-reach the player's starting 100 HP and strike 12 near floor ten and exceed them
-after. The player's own starting numbers do not change, and the oracle's curves
-and the offline mirror move together (D-SPLIT). Floor numbers follow D-CADENCE.
+A floor document's spawn entry carries `hp_max` and `strike_power`. In legacy
+generation, hostiles on floors zero to four ship at 10 HP, at or below one plain
+player strike (12) at equal attributes, so one clean strike fells one and a
+blocked strike does not; they stand three to a room, and the HP curve reaches
+the player's starting 100 HP near floor ten and exceeds it after. In both kinds
+of floor, hostiles on floors zero to four start at strike 9 on telegraph tier
+zero, and the depth-based strike curve reaches the player's strike 12 near floor
+ten and exceeds it after; a ranked body's bought spends modify its resolved
+spawn values on top. On a ranked floor the body's rank and the floor's expected
+strike set its HP, and the encounter's composition sets the head-count. The
+player's own starting numbers do not change, and the oracle's curves and the
+offline mirror move together (D-SPLIT). Floor numbers follow D-CADENCE.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 Recorded directly, 2026-12-21:
 [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions)'s D-ONEHIT, shipped
@@ -1096,6 +1117,12 @@ HP and strike 12 near floor ten and exceed them after." E1 changed neither the
 HP nor the head-count
 ([bot report](docs/playtests/2026-12-22-1224-clash-pace.md)), and the operator's
 playtest (2026-12-23, #1224) asked for no change to either.
+Recorded directly, 2026-12-23: the split between legacy and ranked floors is
+[RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposals
+D-RANK, D-ENCOUNTER and D-SPEND (not carried here; #1292). The oracle writes
+ranked floors behind `ISEKAI_FLOOR_POINTS`, default off (#1284); when recorded,
+the game did not yet apply rank (B1, #1285) and the offline mirror did not
+generate ranked floors (B3, #1289). Evidence: #1306.
 
 ### D-CADENCE — Bosses every ten floors, minibosses on the fives
 Boss entries and boss rooms exist only on floors divisible by ten, never on
@@ -1112,13 +1139,19 @@ Recorded directly, 2026-11-13, amending RFC 0004's D-CADENCE: a boss floor's
 `spawns` holds no entry with `actor_kind` `hostile`, so the boss is the floor's
 only hostile body. On a floor five modulo ten where a miniboss event rolls, no
 `actor_kind` `hostile` spawn is placed in the room named by that event's
-`room`, and every other chamber keeps its spawn; where none rolls, the floor is
-an ordinary floor. Both rules bind the oracle's floor generation and the
+`room`, and, in legacy generation, every other chamber keeps its spawn; ranked
+placement may leave a chamber empty; where none rolls, the floor is an ordinary
+floor. Both rules bind the oracle's floor generation and the
 offline mirror alike. Neutral and friendly spawns (`actor_kind` `neutral` or
 `friendly`, such as a persona's body or the social event's firepit guide) are
 unaffected. Evidence: operator direction during the v0.12.0 economy playtest
 (#989), "boss-only on boss floors. I'm ok with fodder in miniboss floors, but
 miniboss room should be unoccupied". Implementation: #1043.
+Recorded directly, 2026-12-23: the empty chamber under ranked placement is
+[RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
+D-FLOORPOINTS (not carried here; #1292). The oracle's ranked placement was
+merged behind its setting, default off (#1284), and the offline mirror's had not
+shipped when recorded (B3, #1289). Evidence: #1306.
 
 ### D-BRAVEST — The miniboss on the fives is a named body with one figure, and besting it yields the figure
 The floor document's miniboss, which D-CADENCE places on floors that are five
