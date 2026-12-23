@@ -103,6 +103,12 @@ class PromptInput:
     says whose voice is teaching it. Defaults to ``None`` so a prompt with no
     teacher carries no teaching section.
     """
+    refusal: str | None = None
+    """Why the first answer to this prompt was refused, set only for the bravest rite's one further ask (D-BRAVEST).
+
+    Defaults to ``None`` so every other prompt, a rite's first ask included,
+    carries no refusal section and keeps its hash.
+    """
 
 
 @dataclass(frozen=True)
@@ -284,6 +290,8 @@ def build_prompt(prompt_input: PromptInput) -> str:
         sections.append(_section("The skill it is fusing with", _second_parent_section(prompt_input.second_parent)))
     if prompt_input.teacher_text is not None:
         sections.append(_section("Who is teaching you", _teacher_section(prompt_input.teacher_text)))
+    if prompt_input.refusal is not None:
+        sections.append(_section("Why your last answer was refused", _refusal_section(prompt_input.refusal)))
     return chat_prompt(system=system, user="\n\n".join(sections) + "\n", response_schema=skill_output_schema())
 
 
@@ -392,6 +400,19 @@ def _teacher_section(teacher_text: str) -> str:
         "You did not work this out alone. Somebody on this floor gave in to you and showed you "
         "how they do it. Invent the skill they taught, in something like their register.\n"
         f"{_as_json({'text': teacher_text})}"
+    )
+
+
+def _refusal_section(reason: str) -> str:
+    """One instruction sentence and the gate's own reason, as a JSON string value.
+
+    The reason can quote what the model wrote, so it gets the teacher's line's
+    treatment: ``json.dumps`` escapes every newline and no heading can be forged.
+    """
+    return (
+        "The skill you last gave for this pattern was refused for the reason below, "
+        "so invent a new one that does not repeat the fault.\n"
+        f"{_as_json({'reason': reason})}"
     )
 
 

@@ -1,0 +1,4 @@
+{
+  "_provenance": "hand-authored 2026-12-22 for #1255, not a model capture: it satisfies skill_output_schema() and the validator refuses it as budget_unreachable at every tier (six auras at their neutral still over-spend)",
+  "response": "{\"name\": \"Six Lamps\", \"flavor\": \"Every lamp on the stair leans toward you, and none of them gives anything up.\", \"effects\": [{\"form\": \"aura\", \"radius\": 64.0, \"disposition_delta\": 0.0, \"when\": null}, {\"form\": \"aura\", \"radius\": 64.0, \"disposition_delta\": 0.0, \"when\": null}, {\"form\": \"aura\", \"radius\": 64.0, \"disposition_delta\": 0.0, \"when\": null}, {\"form\": \"aura\", \"radius\": 64.0, \"disposition_delta\": 0.0, \"when\": null}, {\"form\": \"aura\", \"radius\": 64.0, \"disposition_delta\": 0.0, \"when\": null}, {\"form\": \"aura\", \"radius\": 64.0, \"disposition_delta\": 0.0, \"when\": null}], \"costs\": {\"mana\": 3.0}, \"decay_class\": \"normal\"}"
+}

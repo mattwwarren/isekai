@@ -16,9 +16,11 @@ and would otherwise be readable from neither:
   rather than inside it, so the retried question gets its own full transport
   budget and ``complete_with_retry`` stays the transport-only, session-less
   function its unit tests pin.
-- **A validation or balance refusal** is never retried, here or anywhere: it is
-  a decision about a document the model did produce, and asking again gets the
-  same illegal answer.
+- **A validation or balance refusal** is never retried here: it is a decision
+  about a document the model did produce, and asking the same question again gets
+  the same illegal answer. The bravest's rite is the one exception (D-BRAVEST):
+  ``service._ask_model`` asks once more with a different prompt, one that says why
+  the first answer was refused, through the transport loop alone.
 
 ``RecordingModelClient`` implements ``ModelClient`` itself, so it is passed
 *into* the transport loop as the client and records each attempt from inside
