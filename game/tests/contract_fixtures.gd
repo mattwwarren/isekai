@@ -88,6 +88,36 @@ static func load_doc(suite: GdUnitTestSuite, path: String) -> Dictionary:
 	return parsed
 
 
+## The path of the one golden fixture `file_name` of `doc_type`; `kind` is `valid`
+## or `invalid`.
+static func fixture_path(doc_type: String, kind: String, file_name: String) -> String:
+	return "%s/fixtures/%s/%s/%s" % [ContractLoader.contract_dir(), doc_type, kind, file_name]
+
+
+## Asserts one invalid fixture is refused with exactly `expected`, in order, where
+## `assert_named_fixtures` asks only that it is refused at all.
+static func assert_refused(
+	suite: GdUnitTestSuite, doc_type: String, file_name: String, expected: Array
+) -> void:
+	var doc := load_doc(suite, fixture_path(doc_type, "invalid", file_name))
+	var errors: Array = ContractLoader.validate(doc_type, doc)
+	(
+		suite
+		. assert_array(errors)
+		. override_failure_message("%s: got %s" % [file_name, errors])
+		. is_equal(expected)
+	)
+
+
+## The valid floor fixture `file_name` with one top-level key set to `value`.
+static func floor_with(
+	suite: GdUnitTestSuite, key: String, value: Variant, file_name: String = "04_no_boss.json"
+) -> Dictionary:
+	var floor_doc := load_doc(suite, fixture_path("floor", "valid", file_name))
+	floor_doc[key] = value
+	return floor_doc
+
+
 ## Asserts a flat vectors directory under the dev tree holds exactly
 ## `file_name`: a missing or stray file fails here rather than shrinking the
 ## suite, and a fallback to the bundled `res://contract`, which has no such

@@ -69,24 +69,30 @@ func test_a_shape_bound_broken_names_its_own_code() -> void:
 		["13_shape_duration_above_clamp.json", DURATION_MESSAGE],
 		["14_shape_duration_below_clamp.json", DURATION_MESSAGE],
 	]:
-		_assert_refused("effect", case[0], [case[1]])
+		ContractFixtures.assert_refused(self, "effect", case[0], [case[1]])
 
 
 func test_a_malformed_shape_is_refused_naming_the_key() -> void:
-	_assert_refused(
+	ContractFixtures.assert_refused(
+		self,
 		"effect",
 		"15_shape_unknown_damage_type.json",
 		["effect.damage_type: magic is not a legal value"]
 	)
-	_assert_refused(
+	ContractFixtures.assert_refused(
+		self,
 		"effect",
 		"16_shape_damage_type_null.json",
 		["effect.damage_type: <null> is not a legal value"]
 	)
-	_assert_refused("effect", "17_shape_missing_verb.json", ["effect: missing required key verb"])
-	_assert_refused("effect", "18_shape_extra_key.json", ["effect: unexpected key when"])
-	_assert_refused(
-		"effect", "20_shape_radius_fractional.json", ["effect.radius: expected an integer"]
+	ContractFixtures.assert_refused(
+		self, "effect", "17_shape_missing_verb.json", ["effect: missing required key verb"]
+	)
+	ContractFixtures.assert_refused(
+		self, "effect", "18_shape_extra_key.json", ["effect: unexpected key when"]
+	)
+	ContractFixtures.assert_refused(
+		self, "effect", "20_shape_radius_fractional.json", ["effect.radius: expected an integer"]
 	)
 
 
@@ -141,43 +147,62 @@ func test_a_shape_at_either_end_of_each_range_is_accepted_and_one_past_is_refuse
 
 
 func test_a_floor_block_off_its_scale_names_its_own_code() -> void:
-	_assert_refused("floor", "33_ambient_intensity_above_scale.json", [AMBIENT_MESSAGE])
-	_assert_refused("floor", "34_ambient_intensity_zero.json", [AMBIENT_MESSAGE])
-	_assert_refused("floor", "35_resilience_above_scale.json", [RESILIENCE_MESSAGE])
-	_assert_refused("floor", "36_resilience_negative.json", [RESILIENCE_MESSAGE])
+	ContractFixtures.assert_refused(
+		self, "floor", "33_ambient_intensity_above_scale.json", [AMBIENT_MESSAGE]
+	)
+	ContractFixtures.assert_refused(
+		self, "floor", "34_ambient_intensity_zero.json", [AMBIENT_MESSAGE]
+	)
+	ContractFixtures.assert_refused(
+		self, "floor", "35_resilience_above_scale.json", [RESILIENCE_MESSAGE]
+	)
+	ContractFixtures.assert_refused(
+		self, "floor", "36_resilience_negative.json", [RESILIENCE_MESSAGE]
+	)
 
 
 func test_a_malformed_floor_block_is_refused_naming_the_key() -> void:
-	_assert_refused("floor", "28_ambient_null.json", ["floor.ambient: expected an object"])
-	_assert_refused("floor", "29_resilience_null.json", ["floor.resilience: expected an integer"])
-	_assert_refused(
+	ContractFixtures.assert_refused(
+		self, "floor", "28_ambient_null.json", ["floor.ambient: expected an object"]
+	)
+	ContractFixtures.assert_refused(
+		self, "floor", "29_resilience_null.json", ["floor.resilience: expected an integer"]
+	)
+	ContractFixtures.assert_refused(
+		self,
 		"floor",
 		"30_ambient_missing_intensity.json",
 		["floor.ambient: missing required key intensity"]
 	)
-	_assert_refused(
+	ContractFixtures.assert_refused(
+		self,
 		"floor",
 		"31_ambient_missing_damage_type.json",
 		["floor.ambient: missing required key damage_type"]
 	)
-	_assert_refused(
+	ContractFixtures.assert_refused(
+		self,
 		"floor",
 		"32_ambient_unknown_damage_type.json",
 		["floor.ambient.damage_type: magic is not a legal value"]
 	)
-	_assert_refused(
-		"floor",
-		"37_ambient_empty_object.json",
-		[
-			"floor.ambient: missing required key damage_type",
-			"floor.ambient: missing required key intensity",
-		]
+	(
+		ContractFixtures
+		. assert_refused(
+			self,
+			"floor",
+			"37_ambient_empty_object.json",
+			[
+				"floor.ambient: missing required key damage_type",
+				"floor.ambient: missing required key intensity",
+			]
+		)
 	)
-	_assert_refused(
-		"floor", "38_ambient_unknown_key.json", ["floor.ambient: unexpected key radius"]
+	ContractFixtures.assert_refused(
+		self, "floor", "38_ambient_unknown_key.json", ["floor.ambient: unexpected key radius"]
 	)
-	_assert_refused(
-		"floor", "39_resilience_not_whole.json", ["floor.resilience: expected an integer"]
+	ContractFixtures.assert_refused(
+		self, "floor", "39_resilience_not_whole.json", ["floor.resilience: expected an integer"]
 	)
 
 
@@ -185,21 +210,32 @@ func test_a_floor_block_at_either_end_of_its_scale_is_accepted_and_one_past_is_r
 	var low := ContractFloorChecks.WORLD_INTENSITY_MIN
 	var high := ContractFloorChecks.WORLD_SCALE_MAX
 	for intensity: int in [low, high]:
-		_assert_accepted("floor", _floor_with("ambient", _ambient("shock", intensity)), "ambient")
+		_assert_accepted(
+			"floor",
+			ContractFixtures.floor_with(self, "ambient", _ambient("shock", intensity)),
+			"ambient"
+		)
 	for intensity: int in [low - 1, high + 1]:
 		(
 			assert_array(
 				ContractLoader.validate(
-					"floor", _floor_with("ambient", _ambient("shock", intensity))
+					"floor",
+					ContractFixtures.floor_with(self, "ambient", _ambient("shock", intensity))
 				)
 			)
 			. is_equal([AMBIENT_MESSAGE])
 		)
 	for resilience: int in [ContractFloorChecks.WORLD_SCALE_MIN, high]:
-		_assert_accepted("floor", _floor_with("resilience", resilience), "resilience")
+		_assert_accepted(
+			"floor", ContractFixtures.floor_with(self, "resilience", resilience), "resilience"
+		)
 	for resilience: int in [ContractFloorChecks.WORLD_SCALE_MIN - 1, high + 1]:
 		(
-			assert_array(ContractLoader.validate("floor", _floor_with("resilience", resilience)))
+			assert_array(
+				ContractLoader.validate(
+					"floor", ContractFixtures.floor_with(self, "resilience", resilience)
+				)
+			)
 			. is_equal([RESILIENCE_MESSAGE])
 		)
 
@@ -239,7 +275,7 @@ func test_an_invalid_world_shaped_frame_is_refused_naming_the_key() -> void:
 			]
 		],
 	]:
-		_assert_refused("link_message", case[0], case[1])
+		ContractFixtures.assert_refused(self, "link_message", case[0], case[1])
 
 
 ## The bare doc type validates the payload alone, so a later `submit_*` can judge
@@ -271,7 +307,11 @@ func test_every_damage_type_is_accepted_on_each_carrier() -> void:
 		var shape := _doc("effect", "valid", SHAPE)
 		shape["damage_type"] = value
 		_assert_accepted("effect", shape, "shape %s" % value)
-		_assert_accepted("floor", _floor_with("ambient", _ambient(value, 40)), "ambient %s" % value)
+		_assert_accepted(
+			"floor",
+			ContractFixtures.floor_with(self, "ambient", _ambient(value, 40)),
+			"ambient %s" % value
+		)
 		var frame := _doc("link_message", "valid", FRAME)
 		frame["payload"]["damage_type"] = value
 		_assert_accepted("link_message", frame, "world_shaped %s" % value)
@@ -301,38 +341,50 @@ func test_the_game_constants_are_the_schema_bounds() -> void:
 
 
 func test_a_defeat_share_off_its_range_names_its_own_code() -> void:
-	_assert_refused("floor", "44_pool_on_defeat_body_above_one.json", [DEFEAT_MESSAGE_BODY])
-	_assert_refused("floor", "45_pool_on_defeat_mana_below_zero.json", [DEFEAT_MESSAGE_MANA])
+	ContractFixtures.assert_refused(
+		self, "floor", "44_pool_on_defeat_body_above_one.json", [DEFEAT_MESSAGE_BODY]
+	)
+	ContractFixtures.assert_refused(
+		self, "floor", "45_pool_on_defeat_mana_below_zero.json", [DEFEAT_MESSAGE_MANA]
+	)
 
 
 func test_a_malformed_pool_on_defeat_is_refused_naming_the_key() -> void:
-	_assert_refused(
+	ContractFixtures.assert_refused(
+		self,
 		"floor",
 		"46_pool_on_defeat_unknown_key.json",
 		["floor.pool_on_defeat: unexpected key spirit"]
 	)
-	_assert_refused(
-		"floor", "47_pool_on_defeat_null.json", ["floor.pool_on_defeat: expected an object"]
+	ContractFixtures.assert_refused(
+		self, "floor", "47_pool_on_defeat_null.json", ["floor.pool_on_defeat: expected an object"]
 	)
-	_assert_refused(
+	ContractFixtures.assert_refused(
+		self,
 		"floor",
 		"48_pool_on_defeat_null_share.json",
 		["floor.pool_on_defeat.mana: expected a number"]
 	)
-	_assert_refused(
-		"floor",
-		"49_pool_on_defeat_empty_object.json",
-		[
-			"floor.pool_on_defeat: missing required key body",
-			"floor.pool_on_defeat: missing required key mana",
-		]
+	(
+		ContractFixtures
+		. assert_refused(
+			self,
+			"floor",
+			"49_pool_on_defeat_empty_object.json",
+			[
+				"floor.pool_on_defeat: missing required key body",
+				"floor.pool_on_defeat: missing required key mana",
+			]
+		)
 	)
-	_assert_refused(
+	ContractFixtures.assert_refused(
+		self,
 		"floor",
 		"50_pool_on_defeat_string_share.json",
 		["floor.pool_on_defeat.body: expected a number"]
 	)
-	_assert_refused(
+	ContractFixtures.assert_refused(
+		self,
 		"floor",
 		"51_pool_on_defeat_boolean_share.json",
 		["floor.pool_on_defeat.body: expected a number"]
@@ -343,15 +395,25 @@ func test_a_defeat_share_at_either_end_is_accepted_and_one_past_is_refused() -> 
 	var field := ContractFloorChecks.POOL_ON_DEFEAT_FIELD
 	for share: Variant in [0, 1, 0.5]:
 		_assert_accepted(
-			"floor", _floor_with(field, _shares(share, share)), "share %s" % str(share)
+			"floor",
+			ContractFixtures.floor_with(self, field, _shares(share, share)),
+			"share %s" % str(share)
 		)
 	for share: Variant in [-0.01, 1.01]:
 		(
-			assert_array(ContractLoader.validate("floor", _floor_with(field, _shares(share, 0.5))))
+			assert_array(
+				ContractLoader.validate(
+					"floor", ContractFixtures.floor_with(self, field, _shares(share, 0.5))
+				)
+			)
 			. is_equal([DEFEAT_MESSAGE_BODY])
 		)
 		(
-			assert_array(ContractLoader.validate("floor", _floor_with(field, _shares(0.5, share))))
+			assert_array(
+				ContractLoader.validate(
+					"floor", ContractFixtures.floor_with(self, field, _shares(0.5, share))
+				)
+			)
 			. is_equal([DEFEAT_MESSAGE_MANA])
 		)
 
@@ -376,31 +438,14 @@ func _assert_accepted(doc_type: String, doc: Dictionary, label: String) -> void:
 	assert_array(errors).override_failure_message("%s: %s" % [label, errors]).is_empty()
 
 
-func _assert_refused(doc_type: String, file_name: String, expected: Array) -> void:
-	var errors := ContractLoader.validate(doc_type, _doc(doc_type, "invalid", file_name))
-	assert_array(errors).override_failure_message("%s: got %s" % [file_name, errors]).is_equal(
-		expected
-	)
-
-
 func _doc(doc_type: String, kind: String, file_name: String) -> Dictionary:
-	return ContractFixtures.load_doc(self, _path(doc_type, kind, file_name))
-
-
-func _path(doc_type: String, kind: String, file_name: String) -> String:
-	return "%s/fixtures/%s/%s/%s" % [ContractLoader.contract_dir(), doc_type, kind, file_name]
+	return ContractFixtures.load_doc(self, ContractFixtures.fixture_path(doc_type, kind, file_name))
 
 
 func _shape_with(key: String, value: int) -> Dictionary:
 	var shape := _doc("effect", "valid", "15_shape_shock.json")
 	shape[key] = value
 	return shape
-
-
-func _floor_with(key: String, value: Variant) -> Dictionary:
-	var floor_doc := _doc("floor", "valid", "04_no_boss.json")
-	floor_doc[key] = value
-	return floor_doc
 
 
 func _ambient(damage_type: String, intensity: int) -> Dictionary:

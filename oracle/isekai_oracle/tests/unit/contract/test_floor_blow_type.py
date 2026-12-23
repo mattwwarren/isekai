@@ -21,7 +21,7 @@ from pydantic import JsonValue, ValidationError
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import DamageType
 from isekai_oracle.contract.floor import BLOW_TYPE_FIELD, Floor
-from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, refusal
+from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, object_entries, refusal
 
 NO_BOSS = "04_no_boss.json"
 WITH_BLOCKS = "09_hostile_attributes_and_resist.json"
@@ -35,17 +35,10 @@ NEW_INVALID = {UNKNOWN, NULL, ON_PERSONA, ON_BOSS}
 NULL_MESSAGE = f"Value error, {BLOW_TYPE_FIELD} must be omitted, not null: absent means an untyped blow"
 
 
-def _entries(document: JsonValue, key: str) -> list[dict[str, JsonValue]]:
-    assert isinstance(document, dict)
-    entries = document[key]
-    assert isinstance(entries, list)
-    return [entry for entry in entries if isinstance(entry, dict)]
-
-
 def _with_spawn_key(name: str, index: int, value: JsonValue) -> dict[str, JsonValue]:
     """A deep copy of a valid floor with ``blow_type`` set on one spawn."""
     document = copy.deepcopy(doc_fixture("floor", "valid", name))
-    _entries(document, "spawns")[index][BLOW_TYPE_FIELD] = value
+    object_entries(document, "spawns")[index][BLOW_TYPE_FIELD] = value
     return document
 
 
@@ -70,13 +63,15 @@ def test_the_each_of_five_fixture_is_valid_on_both_sides_and_round_trips() -> No
     assert check.pydantic_valid, check.detail
     dumped = validate.round_trip("floor", document)
     assert dumped == document
-    assert [spawn[BLOW_TYPE_FIELD] for spawn in _entries(dumped, "spawns")] == [member.value for member in DamageType]
+    assert [spawn[BLOW_TYPE_FIELD] for spawn in object_entries(dumped, "spawns")] == [
+        member.value for member in DamageType
+    ]
 
 
 def test_a_neutral_spawn_may_carry_the_key() -> None:
     """A neutral spawn is still a spawn: the key is inert there and no conditional rule refuses it."""
     document = doc_fixture("floor", "valid", WITH_BLOCKS)
-    assert _entries(document, "spawns")[1]["actor_kind"] == "neutral"
+    assert object_entries(document, "spawns")[1]["actor_kind"] == "neutral"
     typed = _with_spawn_key(WITH_BLOCKS, 1, "heat")
 
     check = validate.check_document("floor", typed)
@@ -121,7 +116,7 @@ def test_a_spawn_without_the_key_dumps_without_it(name: str) -> None:
     dumped = validate.round_trip("floor", document)
 
     assert dumped == document
-    assert all(BLOW_TYPE_FIELD not in spawn for spawn in _entries(dumped, "spawns"))
+    assert all(BLOW_TYPE_FIELD not in spawn for spawn in object_entries(dumped, "spawns"))
 
 
 def test_no_other_fixture_mentions_the_key() -> None:
