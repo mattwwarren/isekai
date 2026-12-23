@@ -10,8 +10,7 @@ const ClashWords = preload("res://ui/clash_words.gd")
 const FIXTURE_FORMAT := "%s/fixtures/floor/valid/01_basic.json"
 const HOSTILE_ID := TestSupport.ROOM_ONE_HOSTILE_ID
 const GAP_PX := 20.0
-const SEED_LIMIT := 5000
-const ROOMY_HP := 1.0e6
+const ROOMY_HP := ClashSupport.ROOMY_HP
 ## mark -> its word, spelled out: a reworded screen edits this on purpose.
 const SAID := {
 	Clash.DODGE: "Dodged",
@@ -198,7 +197,8 @@ func test_a_guest_sees_a_reaction_on_a_hostile_and_a_rung_on_itself() -> void:
 	TestSupport.place_at_edge_gap(server_hostile, server_player, GAP_PX)
 
 	_net.server_arena.clash_enabled = true
-	assert_bool(_seed_a_dodge(server_player, server_hostile)).is_true()
+	var arena := _net.server_arena
+	assert_bool(ClashSupport.seed_for(arena, server_player, server_hostile, Clash.DODGE)).is_true()
 	assert_str(Clash.react(server_player, server_hostile)).is_equal(Clash.DODGE)
 	await _net.pump_until(func() -> bool: return not _said(client_hostile).is_empty())
 	assert_str(_said(client_hostile)).is_equal("Dodged")
@@ -233,14 +233,3 @@ func _assert_rows_above(lower: String, upper: String, rows: int) -> void:
 	assert_array(at.keys()).contains([lower, upper])
 	var step := DamageNumbers.feedback_params.text_row_step_px
 	assert_float(float(at[lower]) - float(at[upper])).is_equal_approx(rows * step, step * 0.45)
-
-
-## Sets the first run seed whose next draw for `hostile` is a dodge.
-func _seed_a_dodge(striker: Actor, hostile: EnemySquare) -> bool:
-	var odds := Clash.chances(hostile.archetype, hostile, striker)
-	for candidate: int in range(1, SEED_LIMIT):
-		_net.server_arena.run_state.run_seed = candidate
-		var rng := striker.verb_controller.resolution_rng("clash", hostile.actor_id)
-		if Clash.draw(odds, rng) == Clash.DODGE:
-			return true
-	return false
