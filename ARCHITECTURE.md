@@ -781,10 +781,11 @@ verb's cost once as a flat body-pool charge (block's too, though a held block
 drains at that rate) and emits that verb's Event from itself with no fired ids,
 and the verb enters its recent-verb history. A reaction the body cannot pay for
 is not drawn and its share falls to `none`; D-RED's roll past empty stays a rule
-about decisions. A body reacts at most once between two verbs it resolves, so
-one that resolves none does not regain its reaction. A staggered or stumbled
-body, a broken body (D-SOCIAL), a body under a shock's delay (D-ELEMENT) and a
-body that has not noticed the striker (D-NOTICE) do not react.
+about decisions. A body reacts at most once between two turn actions it resolves
+(D-TURN), so one that resolves none, or only other verbs, does not regain its
+reaction. A staggered or stumbled body, a broken body (D-SOCIAL), a body under a
+shock's delay (D-ELEMENT) and a body that has not noticed the striker (D-NOTICE)
+do not react.
 See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
 Carried as shipped, 2026-12-23 (#1228): PR #1237 and PR #1266.
 
