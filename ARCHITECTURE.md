@@ -1096,13 +1096,18 @@ here and in the RFC because a decision id names a principle, not the ticket
 that settled it.
 
 ### D-FODDER — Ordinary hostiles start weaker than the player
-A floor document's spawn entry carries `hp_max` and `strike_power`. Hostiles on
-floors zero to four ship at 10 HP, at or below one plain player strike (12) at
-equal attributes, so one clean strike fells one and a blocked strike does not.
-They stand three to a room, strike 9 on telegraph tier zero, and the curves
-reach the player's starting 100 HP and strike 12 near floor ten and exceed them
-after. The player's own starting numbers do not change, and the oracle's curves
-and the offline mirror move together (D-SPLIT). Floor numbers follow D-CADENCE.
+A floor document's spawn entry carries `hp_max` and `strike_power`. In legacy
+generation, hostiles on floors zero to four ship at 10 HP, at or below one plain
+player strike (12) at equal attributes, so one clean strike fells one and a
+blocked strike does not; they stand three to a room, and the HP curve reaches
+the player's starting 100 HP near floor ten and exceeds it after. In both kinds
+of floor, hostiles on floors zero to four start at strike 9 on telegraph tier
+zero, and the depth-based strike curve reaches the player's strike 12 near floor
+ten and exceeds it after; a ranked body's bought spends modify its resolved
+spawn values on top. On a ranked floor the body's rank and the floor's expected
+strike set its HP, and the encounter's composition sets the head-count. The
+player's own starting numbers do not change, and the oracle's curves and the
+offline mirror move together (D-SPLIT). Floor numbers follow D-CADENCE.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 Recorded directly, 2026-12-21:
 [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions)'s D-ONEHIT, shipped
@@ -1112,6 +1117,12 @@ HP and strike 12 near floor ten and exceed them after." E1 changed neither the
 HP nor the head-count
 ([bot report](docs/playtests/2026-12-22-1224-clash-pace.md)), and the operator's
 playtest (2026-12-23, #1224) asked for no change to either.
+Recorded directly, 2026-12-23: the split between legacy and ranked floors is
+[RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposals
+D-RANK, D-ENCOUNTER and D-SPEND (not carried here; #1292). The oracle writes
+ranked floors behind `ISEKAI_FLOOR_POINTS`, default off (#1284); when recorded,
+the game did not yet apply rank (B1, #1285) and the offline mirror did not
+generate ranked floors (B3, #1289). Evidence: #1306.
 
 ### D-CADENCE — Bosses every ten floors, minibosses on the fives
 Boss entries and boss rooms exist only on floors divisible by ten, never on
