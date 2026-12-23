@@ -2258,8 +2258,8 @@ yet.
 
 - D-POOLS (proposal, RFC 0015): every actor has a body pool and a mana pool.
   Each of the Thirteen costs body in combat; mana pays only for infusion, a
-  fired skill's `costs.mana`, restoration and shape. Neither pool regenerates
-  in combat. A red roll is rolled against the pool the verb was short in. This
+  fired skill's `costs.mana`, restoration and shape. Mana does not regenerate
+  in combat; body refills slowly (D-BODYFILL). A red roll is rolled against the pool the verb was short in. This
   supersedes D-MANA's single pool.
 - D-GROWPOOL (proposal, RFC 0015): the dexterity bonus that feeds `mana_max`
   moves to `body_max`, and mana spent in combat and survived feeds `mana_max`.
@@ -2428,8 +2428,18 @@ The schema has no cross-field rule. That `pressure` rides only with a counter is
 the authority's rule, as `infused_type` equalling `damage_type` is.
 
 All three are `resolution_condition_field`s: legal in a motif `where`, refused in
-an effect `when` (`condition_resolution_field_in_when`). No game build stamps
-them yet; B5 (#1227) does.
+an effect `when` (`condition_resolution_field_in_when`).
+
+The game stamps them on the striker's Event as the strike resolves (B5, #1227):
+
+- `met_by` on every strike a reaction was drawn for, `none` when the draw came up
+  empty.
+- `pressure` beside a `met_by` of `counter`, whatever the counter then cost.
+- `opening` when the blow spent one, with a `met_by` of `none`: nothing is drawn
+  against an opened body.
+- None of the three otherwise: a strike that never reached the body, a strike on a
+  player, and a body that could not react (staggered, broken, shocked, unaware,
+  already spent or unable to pay). The reacting body's own Event never carries them.
 
 The models see none of them. `UNEXPOSED_WHERE_FIELDS` leaves them out of the
 mining excerpt, and `skill_output_schema` leaves the `MetBy` definition out of
@@ -2616,9 +2626,8 @@ holds none of them.
 
 Its accessors are `isekai_oracle.contract.clash.clash_table()` and
 `ContractLoader.clash_table()`. The first is read by the sim's twin,
-`isekai_oracle.balance.clash` (A2, #1226). The second has no production caller
-yet: the game's `Clash` keeps its own `PAIRS` until B5 (#1227), with the game's
-suite holding the two equal.
+`isekai_oracle.balance.clash` (A2, #1226), and the second by the game's `Clash`
+(B5, #1227).
 
 **The vectors.** `fixtures/clash_vectors/01_vectors.json` is a flat directory
 with no schema, and its keys are declared here:

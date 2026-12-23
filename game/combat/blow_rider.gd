@@ -7,7 +7,8 @@ extends RefCounted
 ## chill its `dex`, by `base_delta * strength`, for the target's next three own turns
 ## (D-TICKS). Shock is a delay: it pushes a hostile's `next_at` later by
 ## `DELAY_BASE_TICKS * strength` ticks, once per landed blow, and writes no
-## modifier. Which kind a type names is the contract's
+## modifier. The delayed body does not react to a strike until the clock reaches that
+## `next_at` (`GuardedBody.is_shocked`, RFC 0020 B5). Which kind a type names is the contract's
 ## (`ContractLoader.rider_table`, common.json `$defs/rider`); how big it is and
 ## how long it lasts are tuning, held here as constants.
 ##
@@ -18,8 +19,9 @@ extends RefCounted
 ## the authority's alone (a replica is a no-op in each). Emits no Event and logs
 ## nothing. It reads no wall clock and no random stream; the delay reads the run
 ## clock tick through `Arena.now_tick_of` (D-WALL, D-TICKS, D-CLOCK). A replay of
-## a floor with no typed cells and no typed landed strike is byte-identical, and
-## one with a landed shock differs only in the delayed hostile's Event ticks.
+## a floor with no typed cells and no typed landed strike is byte-identical. One with
+## a landed shock differs in the delayed hostile's Event ticks and in the reactions
+## it is not drawn for, and so in whatever those would have cost and changed.
 ##
 ## `ATTR_MAGNITUDES` and `DELAY_BASE_TICKS` mirror
 ## `contract/fixtures/rider_vectors/01_vectors.json`'s `magnitudes` header, and a
@@ -138,11 +140,14 @@ static func _attach_attr(target: Actor, damage_type: String, rider: Dictionary) 
 
 ## Pushes a hostile's `next_at` from the later of its schedule and now, by the
 ## delay, never past `now + SHOCK_MAX_PENDING_TICKS` and never earlier than it
-## already was. Only the authority's hostiles: a player takes no delay (#959), an
+## already was, and leaves it shocked until then, even where the cap makes the push a
+## no-op. Only the authority's hostiles: a player takes no delay (#959), an
 ## NPC's `next_at` has no reader, and a replica's is the authority's to set.
 static func _attach_delay(target: Actor, rider: Dictionary) -> void:
 	if not (target is EnemySquare) or ActorAttributes.is_replica(target):
 		return
 	var now := Arena.now_tick_of(target)
 	var pushed := maxi(target.next_at, now) + int(rider["ticks"])
-	target.next_at = maxi(target.next_at, mini(pushed, now + SHOCK_MAX_PENDING_TICKS))
+	var hostile := target as EnemySquare
+	hostile.next_at = maxi(hostile.next_at, mini(pushed, now + SHOCK_MAX_PENDING_TICKS))
+	hostile.shocked_until_tick = hostile.next_at

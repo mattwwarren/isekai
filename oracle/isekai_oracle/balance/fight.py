@@ -7,8 +7,10 @@ proposal D-POOLS, not yet in ARCHITECTURE.md): every verb's cost charges the
 body, and mana is charged only by a fired skill's pour
 (``stats.Arena.skill_mana_cost``, 0.0 in every production arena). A red is
 rolled against the pool the verb was short in, body first, and reads that
-pool's deficit; one exhaustion answers both. Neither pool regenerates
-(proposal D-POOLS).
+pool's deficit; one exhaustion answers both. The body refills by
+``stats.BODY_REGEN_PER_SECOND`` at the end of every round, a wait or a backlash
+round included, through the red and up to its maximum (D-BODYFILL); mana does
+not regenerate (D-MANA).
 A strike that lands may be answered (RFC 0020 A2, proposal D-CLASH, not yet in
 ARCHITECTURE.md): the enemy dodges, blocks or counters it, at most once between
 its own attacks, on one draw against ``clash``'s odds (``_meet_strike``). A
@@ -357,7 +359,8 @@ def resolve_round(
 ) -> RoundState:
     if state.backlash_rounds > 0:
         after = replace(state, backlash_rounds=state.backlash_rounds - 1)
-        return _apply_attack(after, arena, roll, attempt=_Attempt(None, resolved=False), telegraphed=telegraphed)
+        after = _apply_attack(after, arena, roll, attempt=_Attempt(None, resolved=False), telegraphed=telegraphed)
+        return _refill_body(after, arena)
 
     woozy = False
     resolved = True
@@ -372,7 +375,10 @@ def resolve_round(
         else:
             after, woozy, resolved = _attempt_red(state, arena, roll, verb=verb, pool=short)
     attack_arena = _woozy_arena(arena) if woozy else arena
-    return _apply_attack(after, attack_arena, roll, attempt=_Attempt(verb, resolved=resolved), telegraphed=telegraphed)
+    after = _apply_attack(
+        after, attack_arena, roll, attempt=_Attempt(verb, resolved=resolved), telegraphed=telegraphed
+    )
+    return _refill_body(after, arena)
 
 
 def round_context(state: RoundState, arena: stats.Arena) -> modeled.RoundContext:
@@ -567,6 +573,12 @@ def _spend(state: RoundState, arena: stats.Arena, verb: Verb) -> RoundState:
         body=state.body - arena.stats.get(stats.verb_cost_key(verb), 0.0),
         mana=state.mana - arena.skill_mana_cost,
     )
+
+
+def _refill_body(state: RoundState, arena: stats.Arena) -> RoundState:
+    """One round's slow refill of the body, capped at its maximum (D-BODYFILL)."""
+    refill = stats.BODY_REGEN_PER_SECOND * stats.ROUND_MS / 1000
+    return replace(state, body=min(arena.stats[stats.BODY_MAX], state.body + refill))
 
 
 def _short_pool(state: RoundState, cost: float, pour: float) -> RedPool | None:

@@ -16,11 +16,17 @@ SEED = 20260906
 TRIALS = 1000
 TOLERANCE = 0.03
 
-EXPECTED_WIN_RATES = (0.698, 0.449, 0.217, 0.121)
+EXPECTED_WIN_RATES = (0.967, 0.75, 0.436, 0.218)
 """Re-measured for RFC 0020 A2 (#1226): the enemy may dodge, block or counter a strike
-that lands, at 0.05 each, and a dodge that resolves opens the next strike (it was 0.822,
-0.603, 0.372, 0.167 before). Every tier left the tolerance. ``stats.ENEMY_BASE_POWER`` is
-not retuned, and the new values are not yet adjudicated by the operator on #12.
+that lands, at 0.05 each, and a dodge that resolves opens the next strike (it was 0.988,
+0.841, 0.572, 0.276 before). Only tier 0 stayed within the tolerance.
+``stats.ENEMY_BASE_POWER`` is not retuned, and the new values are not yet adjudicated by
+the operator on #12.
+
+Re-measured for #1258 (D-BODYFILL): every round now refills the body by one turn at
+6 per second, so dodge_strike runs short of body far less often (it was 0.822, 0.603,
+0.372, 0.167 before). Not yet re-adjudicated by the operator on #12.
+``stats.ENEMY_BASE_POWER`` is not retuned.
 
 Re-measured for #1171 (D-EXHAUST, as reworded by #1177): a landed enemy attack no
 longer adds exhaustion, so the player's exhaustion climbs on failed red rolls alone (it

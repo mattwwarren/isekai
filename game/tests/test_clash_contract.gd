@@ -3,9 +3,9 @@ extends GdUnitTestSuite
 ## The game's half of the clash table and its vectors (RFC 0020 S2; D-ODDS is that
 ## RFC's proposal, not yet in ARCHITECTURE.md). `common.json`'s `$defs/clash` is a
 ## `const` no document validates against, so it is pinned here and in the oracle's
-## `test_clash_table.py`. `Clash` keeps its own constants until B5 (#1227) reads the
-## table, so this suite is what holds the two together until then. Read from the dev
-## tree: `scripts/sync-game-contract.sh` does not bundle the vectors directory.
+## `test_clash_table.py`. `Clash` reads its pairs from the table (B5), which the
+## vector rows prove by driving real bodies through it. Read from the dev tree:
+## `scripts/sync-game-contract.sh` does not bundle the vectors directory.
 ## The seeded draws stay in `tests/fixtures/clash_vectors.json`, which the oracle
 ## cannot share: they are Godot's generator's.
 
@@ -36,14 +36,28 @@ func test_a_loader_outside_the_tree_loads_the_table_on_first_read() -> void:
 	assert_dict(loader.clash_table()).is_not_empty()
 
 
-func test_the_games_pairs_are_the_tables() -> void:
-	var table := ContractLoader.clash_table()
-	assert_array(Clash.PAIRS.keys()).contains_exactly_in_any_order(table.keys())
-	for reaction: String in table:
-		var row: Dictionary = table[reaction]
-		assert_array(Clash.PAIRS[reaction]).override_failure_message(reaction).is_equal(
-			[row["target"], row["striker"]]
-		)
+## The bodies hold every attribute a row names, so `Clash` has to look up the right
+## pair itself: `target_pairs` and `striker_pairs` miss on a swapped one.
+func test_real_bodies_match_every_chance_row() -> void:
+	var striker: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(striker)
+	var target: EnemySquare = auto_free(TestSupport.make_enemy())
+	add_child(target)
+	var vectors := ContractFixtures.clash_vectors(self)
+	var rows: Array = vectors["chance_cases"]
+	assert_array(rows).is_not_empty()
+	for row: Dictionary in rows:
+		var held: Dictionary = row["target"]
+		ClashSupport.set_target(target, held["dex"], held["con"], held["str"])
+		ClashSupport.set_striker(striker, row["striker"]["dex"], row["striker"]["str"])
+		var odds := Clash.chances_with(row["base_rates"], target, striker)
+		assert_array(odds.keys()).contains_exactly_in_any_order(row["expect"].keys())
+		for outcome: String in row["expect"]:
+			(
+				assert_float(float(odds[outcome]))
+				. override_failure_message("%s %s: %s; %s" % [row["id"], outcome, odds, RETUNE])
+				. is_equal_approx(float(row["expect"][outcome]), float(vectors["tolerance"]))
+			)
 
 
 func test_the_directory_holds_exactly_the_one_file() -> void:

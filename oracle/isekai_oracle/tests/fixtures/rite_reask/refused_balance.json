@@ -1,0 +1,4 @@
+{
+  "_provenance": "hand-authored 2026-12-22 for #1255, not a model capture: valid, and the real balance gate refuses it as balance_harmful at every tier",
+  "response": "{\"name\": \"Heavy Step\", \"flavor\": \"You leave the ground slower than you used to, and it costs you more to do it.\", \"effects\": [{\"target\": \"verb.dodge.cost\", \"op\": \"add\", \"value\": 6.0, \"when\": null, \"duration\": \"instant\"}], \"costs\": {\"mana\": 3.0}, \"decay_class\": \"normal\"}"
+}

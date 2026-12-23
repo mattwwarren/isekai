@@ -53,11 +53,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.floor import Floor, Persona
+from isekai_oracle.contract.common import FloorEventKind
+from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
 from isekai_oracle.contract.rotation import RotationMove
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import PreviousRun
-from isekai_oracle.floors import curves, rotation_moves, stat_block, turn
+from isekai_oracle.floors import curves, fill, rotation_moves, stat_block, turn
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_remembered_floor_document
 from isekai_oracle.floors.keyed_rng import keyed_random
@@ -477,10 +478,17 @@ async def _enqueue_floor_name_in_savepoint(session: AsyncSession, key: _FloorKey
 
 async def _enqueue_floor_name_job(session: AsyncSession, key: _FloorKey, subject: str) -> list[UUID]:
     """One ``queued`` floor-name job for the floor document ``subject``, a no-op if it is already queued."""
+    return await _enqueue_document_job(session, key, GenerationJobKind.FLOOR_NAME, subject)
+
+
+async def _enqueue_document_job(
+    session: AsyncSession, key: _FloorKey, kind: GenerationJobKind, subject: str
+) -> list[UUID]:
+    """One ``queued`` job of ``kind`` for the floor document ``subject``; empty when the key already has one."""
     result = await session.execute(
         pg_insert(GenerationJob)
         .values(
-            kind=GenerationJobKind.FLOOR_NAME,
+            kind=kind,
             world=key.world,
             rotation=key.rotation,
             floor=key.floor,
@@ -550,7 +558,21 @@ def _cached(record: FloorRecord, seed: int) -> Floor:
 
 
 async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> None:
-    """Entering floor N generates floor N+1 of the current rotation, at most once, never raising.
+    """Entering floor N generates floor N+1, and near floor five prepares its taunt; never raising.
+
+    The taunt's line (D-TAUNT) is asked for on entering floor four, which is
+    when floor five is generated, so the model has two floors of headroom
+    before anybody can best its bravest (#1256). Entering floor five asks
+    again, which reaches a floor stored before this existed; the job's unique
+    key makes the second ask a no-op. Live mode only, like every generation job.
+    """
+    await _generate_next_floor(session, world, floor)
+    if floor in (curves.TAUNT_FLOOR - 1, curves.TAUNT_FLOOR) and turn.model_jobs_on():
+        await _ensure_taunt_line(session, world)
+
+
+async def _generate_next_floor(session: AsyncSession, world: str, floor: int) -> None:
+    """Generate floor N+1 of the current rotation, at most once, never raising.
 
     A floor the oracle cannot build must not take the fight down with it: the
     game is mid-descent and has nothing useful to do with the exception, so it
@@ -592,3 +614,50 @@ async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> Non
             },
             exc_info=True,
         )
+
+
+def named_bravest(document: Floor) -> FloorEvent | None:
+    """The bravest a floor holds (D-BRAVEST): its named miniboss event, or ``None``, as most floor fives have."""
+    return next(
+        (event for event in document.events if event.kind is FloorEventKind.MINIBOSS and event.name is not None), None
+    )
+
+
+async def _ensure_taunt_line(session: AsyncSession, world: str) -> None:
+    """Enqueue the current rotation's ``taunt_line`` job once floor five is stored and holds a bravest (#1256).
+
+    Gated on the bravest here, although the job's handler refuses such a floor
+    too: a floor five without one is the ordinary case, and a job for it would
+    end ``rejected`` and log a fallback for nothing wrong. A failure is logged
+    as ``taunt_line_job_enqueue_failed`` and swallowed, for
+    ``_generate_next_floor``'s reason; the taunt is then asked for on demand.
+    """
+    rotation: int | None = None
+    try:
+        rotation = await turn.current_rotation(session, world)
+        key = _FloorKey(world, curves.TAUNT_FLOOR, rotation)
+        document = await fill.read_floor(session, world, key.floor, rotation=rotation)
+        if document is None or named_bravest(document) is None:
+            return
+        job_ids = await _enqueue_taunt_line_job(session, key, document.id)
+        await session.commit()
+    except Exception as exc:
+        # Rolled back for the caller's sake, as in ``_generate_next_floor``.
+        await session.rollback()
+        LOGGER.warning(
+            "taunt_line_job_enqueue_failed",
+            extra={
+                **get_logging_context(),
+                "world": world,
+                "floor": curves.TAUNT_FLOOR,
+                "rotation": rotation,
+                "error_type": type(exc).__name__,
+            },
+        )
+        return
+    _schedule_committed(job_ids, "taunt_line_job_schedule_failed", key.log_fields())
+
+
+async def _enqueue_taunt_line_job(session: AsyncSession, key: _FloorKey, subject: str) -> list[UUID]:
+    """One ``queued`` taunt-line job for the floor document ``subject``, a no-op if it already has one."""
+    return await _enqueue_document_job(session, key, GenerationJobKind.TAUNT_LINE, subject)

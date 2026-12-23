@@ -40,38 +40,47 @@ NAMED_MOVES: frozenset[tuple[str, int]] = frozenset(
     {
         # balance_accepted -> balance_dominant. Each carries a small verb.strike.power buff
         # (mul 1.05 to 1.15, or add 2 to 3: one strike fewer to the kill) judged at the normal
-        # band: on the gentler body economy that buff swings dodge_strike's win rate further.
-        # At head (RFC 0020 A2) their deltas are 0.163 to 0.203 at tier 1 and 0.163 to 0.170
-        # at tier 2, over the normal ceiling of 0.15.
+        # band: on the gentler body economy that buff swings dodge_strike's win rate further
+        # (measured for RFC 0015 A1). At head (RFC 0020 A2 over #1258) their deltas are 0.153 at
+        # tier 1 and 0.177 to 0.193 at tier 2, over the normal ceiling of 0.15.
         ("effect/02_simple_mul_conditional", 1),
         ("effect/02_simple_mul_conditional", 2),
-        ("effect/09_simple_typed", 1),
-        ("effect/10_when_every_event_field", 1),
+        ("effect/10_when_every_event_field", 2),
         ("effect/11_when_world_fields", 1),
         ("effect/11_when_world_fields", 2),
         ("effect/18_simple_duration_turns", 1),
         ("effect/18_simple_duration_turns", 2),
         ("effect/19_simple_duration_turns_at_contract_max", 1),
         ("effect/19_simple_duration_turns_at_contract_max", 2),
+        ("sweep/A-1/capture", 2),
         ("sweep/A-2/capture", 2),
         ("sweep/A-3/capture", 2),
-        ("sweep/B-2/rerun-1024", 1),
-        # balance_accepted -> balance_harmful, delta -0.027 against a floor of -0.02 (RFC 0020
-        # A2). It is a GOLDEN_N reading: at the grant gate's 1000 trials the delta is 0.024 and
-        # the row is balance_accepted.
-        ("invention/by_motif/dodge_burst", 1),
-        # Dropped for RFC 0020 A2, balance_accepted again, their frozen code: effect/09 tier 2
-        # (0.120), effect/10 tier 2 (0.133), eed7 tier 2 (0.140), A-1 tier 2 (0.117), B-2 tier 2
-        # (0.120) and B-3 tier 2 (0.120).
+        # balance_dominant -> balance_accepted. #1258 (D-BODYFILL): every round refills the body,
+        # so the tier 1 baseline wins more and leaves a small strike buff less to add (0.123 at
+        # head).
+        ("sweep/A-1/capture", 1),
+        # Dropped for RFC 0020 A2, their frozen code again: effect/09_simple_typed and
+        # sweep/B-2/rerun-1024 at tier 2 (balance_accepted, both 0.103), and sweep/A-2 (0.163) and
+        # sweep/A-3 (0.153) at tier 1 (balance_dominant), which #1258 had moved.
+        # Dropped for #1258, balance_accepted, their frozen code: tier 1 of effect/09, effect/10
+        # and sweep/B-2/rerun-1024, and both rows #1171 had named,
+        # ("invention/eed7c30ebd3e3b25", 2) and ("sweep/B-3/capture", 2).
+        # Dropped for #1171: ("invention/by_motif/dodge_burst", 1) was balance_accepted ->
+        # balance_harmful under RFC 0015 A1 (delta -0.043); with the hits-taken channel
+        # gone it is balance_accepted again (0.080 at head), its frozen code.
     }
 )
 """``(id, tier)`` rows whose verdict code differs from the frozen golden, each named in the PR.
 
-The two-pool sim (RFC 0015 A1) moved the first group, and #1171 and #1181 moved
-others that have since returned to their frozen code. The clash (RFC 0020 A2, #1226)
-returned six rows and moved one: the enemy answers some strikes, so a small strike
-buff swings the win rate less at tier 2. These are rerun at ``GOLDEN_N`` trials, not
-the grant gate's 1000, at which the clash changed no row's code.
+The two-pool sim (RFC 0015 A1) moved the first group; removing the hits-taken
+exhaustion channel (#1171) moved the second and returned one RFC 0015 A1 move, and
+the slow ceiling of 0.25 (#1181) returned three of the second group's five to their
+frozen code. The in-fight body refill (#1258) returned nine rows to their frozen code,
+the second group's last two among them, and moved the three ``sweep/A-*`` tier 1 rows.
+The clash (RFC 0020 A2, #1226) lowered the baseline: it returned two of those three and
+two tier 2 rows to their frozen code, and moved four ``effect/*`` tier 1 rows out again.
+These are rerun at ``GOLDEN_N`` trials, not the grant gate's 1000, at which the clash
+changed two codes: ``effect/09`` and ``sweep/B-2`` at tier 2, dominant to accepted.
 
 Measured from the finished implementation against the frozen golden. ``ENEMY_BASE_POWER``
 is not retuned here; RFC 0015's E1 tuning ticket owns that.

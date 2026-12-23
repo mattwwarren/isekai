@@ -15,8 +15,14 @@ extends RefCounted
 ## Twice the gap is exactly 1.0 between equals, so a base rate is the chance
 ## between equals.
 ##
-## The oracle's twin is `oracle/isekai_oracle/balance/clash.py` (D-SPLIT), which reads
-## `PAIRS` from the contract's clash table. A retune of the odds edits both sides.
+## The attributes each chance is read off are the contract's
+## (`ContractLoader.clash_table`, S2); the numbers here are tuning. The oracle's
+## twin is `oracle/isekai_oracle/balance/clash.py` (D-SPLIT), which reads the same
+## table. A retune of the odds edits both sides.
+##
+## What a strike met is recorded as it resolves and stamped on its Event (B5,
+## D-CLASHFIELDS): the caller passes `react` and `answer_counter` one record, which
+## rides on the effective VerbSpec as `VerbPayment`'s plan does.
 
 const NONE := "none"
 const DODGE := VerbParams.DODGE
@@ -37,13 +43,6 @@ const GAP_FACTOR := 2.0
 ## The most any one reaction's chance can be. No row below reaches it; it guards
 ## a retune.
 const CEILING := 0.9
-
-## reaction -> [the target's attribute, the striker's attribute]
-const PAIRS := {
-	DODGE: [ActorAttributes.DEX, ActorAttributes.DEX],
-	BLOCK: [ActorAttributes.CON, ActorAttributes.STR],
-	COUNTER: [ActorAttributes.STR, ActorAttributes.DEX],
-}
 
 ## Each archetype's chances between equals. Starting values, retuned from E1's
 ## report. A row sums to at most 0.5: the gap at most doubles it, so the chances
@@ -87,6 +86,8 @@ const BODY_WEIGHT := 1.0
 const BOSS_WEIGHT := 5.0
 ## The backlash pick's own stream, so it moves no reaction or red roll draw.
 const BACKLASH_TAG := "clash_backlash"
+## Where the effective VerbSpec carries this resolution's record.
+const META_KEY := "clash_record"
 
 
 ## `archetype`'s row, or the default, as a copy the caller may edit.
@@ -127,15 +128,20 @@ static func chance(base_rate: float, target_value: float, striker_value: float) 
 ## `{dodge, block, counter, none}` for `striker`'s blow on `target`, summing to
 ## 1.0. Attributes are read live, so a timed modifier moves the odds.
 static func chances(archetype: String, target: Actor, striker: Actor) -> Dictionary:
-	var rates := base_rates(archetype)
+	return chances_with(base_rates(archetype), target, striker)
+
+
+## `chances` from explicit base `rates`: the seam the golden vectors drive.
+static func chances_with(rates: Dictionary, target: Actor, striker: Actor) -> Dictionary:
+	var table := ContractLoader.clash_table()
 	var odds := {}
 	var total := 0.0
 	for reaction: String in REACTIONS:
-		var pair: Array = PAIRS[reaction]
+		var pair: Dictionary = table[reaction]
 		var odd := chance(
 			float(rates[reaction]),
-			ActorAttributes.effective(target, pair[0]),
-			ActorAttributes.effective(striker, pair[1])
+			ActorAttributes.effective(target, str(pair["target"])),
+			ActorAttributes.effective(striker, str(pair["striker"]))
 		)
 		odds[reaction] = odd
 		total += odd
@@ -167,13 +173,19 @@ static func draw(odds: Dictionary, rng: RandomNumberGenerator) -> String:
 ## blow: it opens no i-frames and holds no block. A player is never drawn for; it
 ## answers by decision (D-CLASH). Runs on the authority, like the strike it
 ## answers (D-AUTH).
-static func react(attacker: Actor, target: Actor) -> String:
+##
+## `record` takes what the blow met: `met_by` for every draw, `none` included, and
+## `opening` beside a `met_by` of `none` when the blow spent one. A body that was not
+## drawn for leaves it empty.
+static func react(attacker: Actor, target: Actor, record: Dictionary = {}) -> String:
 	var arena := Arena.containing(target)
 	if arena == null or not arena.clash_enabled or arena.run_state == null:
 		return NONE
 	# An opening is spent by any strike that reaches the body, so it is asked
 	# before whether the body could have reacted at all.
 	if spend_opening(attacker, target):
+		record[ContractConditionChecks.EVENT_CTX_MET_BY_FIELD] = NONE
+		record[ContractConditionChecks.EVENT_CTX_OPENING_FIELD] = true
 		return NONE
 	if target is PlayerActor or not _may_react(attacker, target):
 		return NONE
@@ -190,6 +202,7 @@ static func react(attacker: Actor, target: Actor) -> String:
 		return NONE
 	# Salted with the target, so one striker's draws against two bodies differ.
 	var drawn := draw(odds, attacker.verb_controller.resolution_rng("clash", target.actor_id))
+	record[ContractConditionChecks.EVENT_CTX_MET_BY_FIELD] = drawn
 	if drawn != NONE:
 		guard.resolve_reaction(REACTION_VERBS[drawn], attacker)
 		target.reacted_at_turn = target.turn_count
@@ -218,8 +231,18 @@ static func note_chosen_block(attacker: Actor, target: Actor) -> void:
 ## `target` drew a counter to `attacker`'s blow: the pressure on the attacker picks
 ## what that costs (D-LADDER). Reached only from an authority-resolved strike
 ## (D-AUTH). A player's chosen parry never comes here; it keeps its fixed stagger.
-static func answer_counter(attacker: Actor, target: Actor) -> void:
-	land_rung(attacker, target, pressure(attacker, target))
+## `record` takes the pressure, whichever rung it reaches.
+static func answer_counter(attacker: Actor, target: Actor, record: Dictionary = {}) -> void:
+	var total := pressure(attacker, target)
+	record[ContractConditionChecks.EVENT_CTX_PRESSURE_FIELD] = total
+	land_rung(attacker, target, total)
+
+
+## Writes this resolution's record onto its Event's `ctx`. A no-op for a verb that
+## never reached a clash, whose spec carries none.
+static func stamp(ctx: Dictionary, effective: VerbSpec) -> void:
+	if effective.has_meta(META_KEY):
+		ctx.merge(effective.get_meta(META_KEY))
 
 
 ## How hard `striker` is pressed when `countering` counters it (D-PRESSURE): the gap
@@ -300,12 +323,13 @@ static func _press_of(body: Actor, striker: Actor) -> float:
 	)
 
 
-## D-REACT's eligibility: standing, unbroken, not already spent since the body's
-## last decision, and aware of the striker.
+## D-REACT's eligibility: standing, unbroken, not under a shock's delay, not already
+## spent since the body's last decision, and aware of the striker.
 static func _may_react(attacker: Actor, target: Actor) -> bool:
 	return (
 		not target.is_staggered()
 		and not target.is_will_broken()
+		and not target.is_shocked()
 		and target.reacted_at_turn != target.turn_count
 		and _notices(target, attacker)
 	)

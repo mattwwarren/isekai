@@ -7,11 +7,20 @@ in one insert, and the insert is the whole "once per body per run" rule: the
 oracle has no run, so ``taunt_job``'s partial unique index lets a body hold one
 unarmed taunt, and a ``death`` or ``returned`` for that body re-arms it.
 
+The line is usually written before either frame arrives (#1256): entering floor
+four or five enqueues a ``taunt_line`` generation job, whose prompt is
+``taunt_subject``'s, the same one a job here asks. When that line is ready the
+row is inserted already ``granted`` and marked due before the frame is
+answered, so the reply to the besting itself carries it. When it is not (still
+queued, running, refused or failed, or recorded mode, which prepares none) the
+job below asks on demand.
+
 The job itself is ``backfill_service``'s state machine against its own table --
 claimed out of ``queued``, one model call with retries under the shared
-semaphore, one terminal compare-and-swap -- and for the same reasons. A granted
-line is stored on the row and marked due on the link, so a connected game gets
-it pushed once on its next frame; ``hello`` resends it from the row after that.
+semaphore, one terminal compare-and-swap -- and for the same reasons. A line
+granted that way is stored on the row and marked due on the link, so a
+connected game gets it pushed once on its next frame. However it was granted,
+``hello`` resends it from the row after that.
 
 Work runs in a task with a session of its own: a job failing must not roll back
 the link frame that reported the besting.
@@ -32,19 +41,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.floor import Floor
 from isekai_oracle.contract.link_death import DeathPayload
 from isekai_oracle.contract.link_session import Taunt
 from isekai_oracle.core.config import AUX_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social
-from isekai_oracle.floors import curves, roster
+from isekai_oracle.floors import curves, roster, turn
 from isekai_oracle.floors import fill as floor_fill
+from isekai_oracle.floors.service import named_bravest
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import TAUNT_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
 from isekai_oracle.invention.parse import parse_text_reply
 from isekai_oracle.invention.prompt import TauntPromptInput, build_taunt_prompt
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
+from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.models.taunt_job import TauntJob
@@ -52,8 +64,7 @@ from isekai_oracle.services import backfill_service, ingested_event_service, job
 
 LOGGER = logging.getLogger(__name__)
 
-TAUNT_FLOOR = 5
-"""The literal cadence floor, not every miniboss floor: no deeper bravest triggers one (D-TAUNT)."""
+TAUNT_FLOOR = curves.TAUNT_FLOOR
 
 _JOB_RUNNER = job_runner.BackgroundJobs()
 
@@ -90,7 +101,7 @@ async def schedule_taunt_for_besting(session: AsyncSession, world: str, event: E
 async def _schedule_taunt(
     session: AsyncSession, world: str, floor: int, bravest_actor: str, owner: str
 ) -> UUID | None:
-    """Insert one queued job and start it, unless the owner already holds an unarmed taunt.
+    """Insert the owner's taunt, unless it already holds an unarmed one: granted if a line is ready, else a job.
 
     ``ON CONFLICT DO NOTHING`` against the partial unique index rather than a
     read-then-write: two frames reporting one besting -- a resend, or a death
@@ -101,6 +112,8 @@ async def _schedule_taunt(
     if bravest_event_id is None or floor != TAUNT_FLOOR:
         return None
 
+    prepared = await _prepared_line(session, world, floor, bravest_event_id)
+    line: dict[str, Any] = {"status": JobStatus.QUEUED} if prepared is None else prepared.columns()
     result = await session.execute(
         insert(TauntJob)
         .values(
@@ -109,8 +122,8 @@ async def _schedule_taunt(
             actor=owner,
             bravest_actor=bravest_actor,
             bravest_event_id=bravest_event_id,
-            status=JobStatus.QUEUED,
             attempts=0,
+            **line,
         )
         .on_conflict_do_nothing(index_elements=["actor"], index_where=col(TauntJob.rearmed_at).is_(None))
         .returning(col(TauntJob.id))
@@ -121,8 +134,115 @@ async def _schedule_taunt(
     await session.commit()
     if job_id is None:
         return None
-    _schedule(job_id)
+    if prepared is None:
+        _schedule(job_id)
+        return job_id
+    link_service.mark_actor_taunt_due(owner)
+    LOGGER.info(
+        "taunt_released_prepared",
+        extra=_taunt_job_context(job_id, world, floor, owner, bravest_actor)
+        | {"generation_job_id": str(prepared.source_job_id)},
+    )
     return job_id
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class _PreparedLine:
+    """A granted ``taunt_line`` job's result, as the taunt row that releases it stores it."""
+
+    source_job_id: UUID
+    text: str
+    boss_name: str
+    boss_archetype: str
+    prompt_hash: str | None
+
+    def columns(self) -> dict[str, Any]:
+        return {
+            "status": JobStatus.GRANTED,
+            "text": self.text,
+            "boss_name": self.boss_name,
+            "boss_archetype": self.boss_archetype,
+            "prompt_hash": self.prompt_hash,
+            "response_json": {"text": self.text, "generation_job_id": str(self.source_job_id)},
+        }
+
+
+async def _prepared_line(session: AsyncSession, world: str, floor: int, bravest_event_id: str) -> _PreparedLine | None:
+    """The line already written for the bravest that fell, or ``None`` when the taunt must be asked for (#1256).
+
+    Matched on the current rotation's own document, so a line from before the
+    wheel turned is never released, and only for the bravest that document
+    names. Runs on the frame path before anything about this besting is
+    written, so any failure is logged as ``taunt_prepared_lookup_failed``,
+    rolled back and answered with ``None``: the on-demand job still runs.
+    """
+    try:
+        rotation = await turn.current_rotation(session, world)
+        document = await floor_fill.read_floor(session, world, floor, rotation=rotation)
+        bravest = None if document is None else named_bravest(document)
+        if document is None or bravest is None or bravest.id != bravest_event_id:
+            return None
+        job: GenerationJob | None = (
+            await session.execute(
+                select(GenerationJob).where(
+                    col(GenerationJob.world) == world,
+                    col(GenerationJob.rotation) == rotation,
+                    col(GenerationJob.kind) == GenerationJobKind.TAUNT_LINE,
+                    col(GenerationJob.subject) == document.id,
+                    col(GenerationJob.status) == JobStatus.GRANTED,
+                )
+            )
+        ).scalar_one_or_none()
+        if job is None or job.text is None or job.response_json is None:
+            return None
+        return _PreparedLine(
+            source_job_id=job.id,
+            text=job.text,
+            boss_name=job.response_json["boss_name"],
+            boss_archetype=job.response_json["boss_archetype"],
+            prompt_hash=job.prompt_hash,
+        )
+    except Exception as exc:
+        await session.rollback()
+        LOGGER.warning(
+            "taunt_prepared_lookup_failed",
+            extra={**get_logging_context(), "world": world, "floor": floor, "error_type": type(exc).__name__},
+        )
+        return None
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class TauntSubject:
+    """What one taunt is asked with, and who speaks it: the same for every body that bests this bravest."""
+
+    prompt: str
+    boss_name: str
+    boss_archetype: str
+
+
+def taunt_subject(document: Floor, bravest_event_id: str) -> TauntSubject | None:
+    """The taunt the boss below ``document`` owes for ``bravest_event_id``, or ``None`` if it names no such bravest.
+
+    The one prompt both the prepared line and the on-demand job ask. It names
+    no killer, which is what lets the line be written before there is one.
+    """
+    bravest = document.event(bravest_event_id)
+    boss_floor = curves.boss_floor_below(document.floor)
+    if bravest is None or bravest.name is None or boss_floor is None:
+        return None
+    # The seed the floor was built from, so the boss named here is the one
+    # floor five's own rumor already names (floors/document.py).
+    boss_name, boss_archetype = roster.boss_identity(document.seed, boss_floor)
+    prompt = build_taunt_prompt(
+        TauntPromptInput(
+            bravest_name=bravest.name,
+            room_kind=backfill_service.room_kind(document, bravest.room),
+            boss_name=boss_name,
+            boss_archetype=boss_archetype,
+            world_flavor=settings.world_flavor,
+        )
+    )
+    return TauntSubject(prompt, boss_name, boss_archetype)
 
 
 async def rearm_taunt(
@@ -259,25 +379,13 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     identity = _taunt_job_context(job_id, world, floor, actor, bravest_actor)
     context = identity | {"attempts": 0}
     document = await floor_fill.read_floor(session, world, floor)
-    bravest = None if document is None else document.event(bravest_event_id)
-    boss_floor = curves.boss_floor_below(floor)
-    if document is None or bravest is None or bravest.name is None or boss_floor is None:
+    subject = None if document is None else taunt_subject(document, bravest_event_id)
+    if subject is None:
         reason = "the floor no longer names this bravest"
         await _finish(session, _Terminal(job_id, JobStatus.REJECTED, error=reason), context | {"reason": reason})
         return
 
-    # The seed the floor was built from, so the boss named here is the one
-    # floor five's own rumor already names (floors/document.py).
-    boss_name, boss_archetype = roster.boss_identity(document.seed, boss_floor)
-    prompt = build_taunt_prompt(
-        TauntPromptInput(
-            bravest_name=bravest.name,
-            room_kind=backfill_service.room_kind(document, bravest.room),
-            boss_name=boss_name,
-            boss_archetype=boss_archetype,
-            world_flavor=settings.world_flavor,
-        )
-    )
+    prompt, boss_name, boss_archetype = subject.prompt, subject.boss_name, subject.boss_archetype
     prompt_hash = invention_service.compute_prompt_hash(prompt)
     await session.execute(update(TauntJob).where(col(TauntJob.id) == job_id).values(prompt_hash=prompt_hash))
     # Ends this task's transaction before the retry loop, for backfill's reason:
@@ -356,6 +464,8 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     )
     if granted:
         link_service.mark_actor_taunt_due(actor)
+        # The link only ever replies, so this line waits for the owner's next event or hello.
+        LOGGER.info("taunt_held", extra=context | {"reason": "waiting_for_next_frame"})
 
 
 def _reason(exc: Exception) -> str:

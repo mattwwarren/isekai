@@ -374,6 +374,7 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	if target != null and target.will_break_until_ms > break_deadline_before:
 		ctx["social_break"] = target.will_break_state
 	VerbPayment.stamp(ctx, effective)
+	Clash.stamp(ctx, effective)
 	var event := _event(verb, outcome, target, ctx, fired_skill_ids)
 	_actor.verb_momentum_component.settle(verb, event)
 	StrikeSwing.stamp(

@@ -549,6 +549,7 @@ func test_a_shock_strike_delays_a_hostile_once_and_adds_no_modifier() -> void:
 	assert_float(_enemy.hp).is_less(HP)
 	assert_int(_enemy.next_at).is_equal(123 + 350)
 	assert_array(_enemy.stat_modifiers).is_empty()
+	assert_bool(_enemy.is_shocked()).is_true()
 
 
 ## Full resistance makes the strength 0, so `deal` never calls `attach`: the
@@ -722,6 +723,7 @@ func test_a_replica_hostile_is_not_delayed() -> void:
 	StrikeSwing.deal(replica, 1.0, "k", "", SHOCK, 1.0)
 
 	assert_int(replica.next_at).is_equal(50)
+	assert_int(replica.shocked_until_tick).is_equal(0)
 	(side["root"] as Node).remove_child(replica)
 	_free_replica_side(side)
 

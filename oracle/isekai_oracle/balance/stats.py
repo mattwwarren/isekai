@@ -17,9 +17,9 @@ mana params; the telegraph table mirrors
 independent on purpose, so these are a deliberate copy, not a shared file --
 retuning either side means retuning both.
 
-Neither pool regenerates in combat (proposal D-POOLS, RFC 0015, not yet in
-ARCHITECTURE.md; D-MANA's "mana never regenerates" for mana) -- meditation is the
-only refill, and that lives outside this stat-level sim entirely. The body pool
+The body refills slowly in a fight, ``BODY_REGEN_PER_SECOND`` over each round's
+``ROUND_MS`` (D-BODYFILL in ARCHITECTURE.md). Mana does not regenerate in combat
+(D-MANA) -- its refills live outside this stat-level sim entirely. The body pool
 (RFC 0015 A1) pays for every verb; mana pays only for a fired skill's pour
 (``Arena.skill_mana_cost``). ``BODY_MAX``'s 150 mirrors the game's future body
 params file (D-SPLIT parity; B1 mirrors 150).
@@ -49,8 +49,18 @@ from isekai_oracle.contract.common import ATTRIBUTES, Condition, DamageType, Eff
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 from isekai_oracle.contract.floor import ATTRIBUTE_NEUTRAL
 
-ROUND_MS = 500
-"""How much game time one simulated round stands for."""
+ROUND_MS = 700
+"""How much game time one simulated round stands for: one turn at speed 1.0 (D-COOLDOWN's 700 ms).
+
+Mirrors ``BASE_INTERVAL_TICKS`` in ``game/combat/timeline_clock.gd`` (D-SPLIT).
+"""
+
+BODY_REGEN_PER_SECOND = 6.0
+"""How fast a body refills in a fight (D-BODYFILL): tuning, not contract.
+
+Mirrors ``in_combat_regen_per_second`` in ``game/resources/body_params.gd``
+(D-SPLIT). Not a ``PLAYER_STATS`` key, because no Effect can target it.
+"""
 
 HP_MAX: Final[str] = "resource.hp.max"
 MANA_MAX: Final[str] = "resource.mana.max"

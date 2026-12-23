@@ -7,15 +7,16 @@ without a real database.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Sequence
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import ActorKind, RoomKind
+from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import POOL_ON_DEFEAT_FIELD, Floor, FloorEvent, Persona
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, stat_block, writers
@@ -28,10 +29,16 @@ from isekai_oracle.floors.service import (
     GenerationOptions,
     generate_floor,
     on_floor_entered,
+    register_generation_job_scheduler,
     seed_for_world,
 )
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.generation_job import GenerationJobKind
+from isekai_oracle.models.invention_job import JobStatus
+from isekai_oracle.services import generation_job_service, taunt_service
 from isekai_oracle.tests.helpers import capture_logs, logged_events
+from isekai_oracle.tests.helpers.invention import StubClient, generation_jobs_of_kind
+from isekai_oracle.tests.helpers.logs import logged_named, logged_number, logged_text
 from isekai_oracle.tests.helpers.stat_blocks import (
     ATTRIBUTES_KEY,
     RESIST_KEY,
@@ -39,7 +46,13 @@ from isekai_oracle.tests.helpers.stat_blocks import (
     attribute_envelope,
     blockless,
 )
-from isekai_oracle.tests.integration.support.floors import LegacyFloorFactory, _record_count, _stored_document
+from isekai_oracle.tests.integration.support.floors import (
+    LegacyFloorFactory,
+    _record_count,
+    _stored_document,
+    floor_with_bravest,
+)
+from isekai_oracle.tests.integration.support.invention import persona_response
 from isekai_oracle.tests.integration.support.statements import ForUpdateCounter
 
 WORLD = "world-1"
@@ -193,6 +206,154 @@ class TestOnFloorEntered:
         assert "floor_generation_failed" in logged_events(records)
         failure_record = next(r for r in records if r.getMessage() == "floor_generation_failed")
         assert getattr(failure_record, "stage", None) == "read"
+
+
+TAUNT_WORLD = "taunt-line-world"
+
+
+class TestTheTauntLineIsPrepared:
+    """#1256: entering floor four or five asks for the taunt early, once, and only for a floor with a bravest."""
+
+    @pytest.fixture(autouse=True)
+    def live_mode(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+
+    @pytest.mark.asyncio
+    async def test_entering_four_enqueues_one_job_and_entering_five_adds_none(self, session: AsyncSession) -> None:
+        document = await floor_with_bravest(session, TAUNT_WORLD)
+
+        await on_floor_entered(session, TAUNT_WORLD, 4)
+        await on_floor_entered(session, TAUNT_WORLD, 5)
+
+        [job] = await generation_jobs_of_kind(session, TAUNT_WORLD, GenerationJobKind.TAUNT_LINE)
+        assert (job.floor, job.rotation, job.subject) == (5, 0, document.id)
+        assert (job.status, job.attempts) == (JobStatus.QUEUED, 0)
+
+    @pytest.mark.asyncio
+    async def test_entering_four_prepares_the_floor_it_has_just_generated(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The line is asked for on the entry that generates floor five, not only on a later one."""
+        monkeypatch.setattr(events, "generate_events", _one_miniboss)
+
+        await on_floor_entered(session, TAUNT_WORLD, 4)
+
+        assert await _record_count(session, TAUNT_WORLD, 5) == 1
+        assert len(await generation_jobs_of_kind(session, TAUNT_WORLD, GenerationJobKind.TAUNT_LINE)) == 1
+
+    @pytest.mark.asyncio
+    async def test_entering_five_alone_enqueues_one_for_a_stored_floor(self, session: AsyncSession) -> None:
+        await floor_with_bravest(session, TAUNT_WORLD)
+
+        await on_floor_entered(session, TAUNT_WORLD, 5)
+
+        assert len(await generation_jobs_of_kind(session, TAUNT_WORLD, GenerationJobKind.TAUNT_LINE)) == 1
+
+    @pytest.mark.asyncio
+    async def test_the_committed_job_is_started_and_writes_its_line(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        await floor_with_bravest(session, TAUNT_WORLD)
+        serve_persona(taunt_service, persona_response("I heard the one above me fall."))
+        started: list[UUID] = []
+
+        def start(job_ids: Sequence[UUID]) -> None:
+            started.extend(job_ids)
+            generation_job_service.schedule_jobs(job_ids)
+
+        # Entered with floor five and six stored, so nothing but the taunt line is enqueued.
+        await generate_floor(
+            session, TAUNT_WORLD, 6, seed_for_world(TAUNT_WORLD), GenerationOptions(persona_jobs=False)
+        )
+        register_generation_job_scheduler(start)
+        await on_floor_entered(session, TAUNT_WORLD, 5)
+        await generation_job_service.drain_jobs()
+
+        [job] = await generation_jobs_of_kind(session, TAUNT_WORLD, GenerationJobKind.TAUNT_LINE)
+        assert started == [job.id]
+        assert (job.status, job.text) == (JobStatus.GRANTED, "I heard the one above me fall.")
+
+    @pytest.mark.asyncio
+    async def test_a_floor_five_with_no_bravest_enqueues_none(self, session: AsyncSession) -> None:
+        document = await floor_with_bravest(session, TAUNT_WORLD)
+        record = (await session.execute(select(FloorRecord).where(col(FloorRecord.id).is_not(None)))).scalars().one()
+        record.document = document.model_copy(update={"events": []}).model_dump(mode="json")
+        await session.commit()
+
+        with capture_logs(service.LOGGER) as records:
+            await on_floor_entered(session, TAUNT_WORLD, 4)
+
+        assert await generation_jobs_of_kind(session, TAUNT_WORLD, GenerationJobKind.TAUNT_LINE) == []
+        assert records == []
+
+    @pytest.mark.asyncio
+    async def test_the_bravest_is_the_named_miniboss_and_nothing_else(self, session: AsyncSession) -> None:
+        """Fill-on-read names a legacy miniboss, so only a document read some other way holds an unnamed one."""
+        document = await floor_with_bravest(session, TAUNT_WORLD)
+        [bravest] = document.events
+        unnamed = bravest.model_copy(update={"id": "event:5:8", "name": None})
+        shop = bravest.model_copy(update={"id": "event:5:9", "kind": FloorEventKind.SHOP})
+
+        def held(*floor_events: FloorEvent) -> FloorEvent | None:
+            return service.named_bravest(document.model_copy(update={"events": list(floor_events)}))
+
+        assert held(unnamed, shop, bravest) == bravest
+        assert held(unnamed, shop) is None
+
+    @pytest.mark.asyncio
+    async def test_a_floor_five_that_is_not_stored_enqueues_none(self, session: AsyncSession) -> None:
+        with capture_logs(service.LOGGER) as records:
+            await on_floor_entered(session, TAUNT_WORLD, 5)
+
+        assert await generation_jobs_of_kind(session, TAUNT_WORLD, GenerationJobKind.TAUNT_LINE) == []
+        assert records == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("entered", [3, 6])
+    async def test_any_other_floor_enqueues_none(self, session: AsyncSession, entered: int) -> None:
+        await floor_with_bravest(session, TAUNT_WORLD)
+
+        await on_floor_entered(session, TAUNT_WORLD, entered)
+
+        assert await generation_jobs_of_kind(session, TAUNT_WORLD, GenerationJobKind.TAUNT_LINE) == []
+
+    @pytest.mark.asyncio
+    async def test_recorded_mode_enqueues_none(self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "recorded")
+        await floor_with_bravest(session, TAUNT_WORLD)
+
+        await on_floor_entered(session, TAUNT_WORLD, 4)
+
+        assert await generation_jobs_of_kind(session, TAUNT_WORLD, GenerationJobKind.TAUNT_LINE) == []
+
+    @pytest.mark.asyncio
+    async def test_a_failing_insert_is_logged_and_leaves_the_session_usable(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await floor_with_bravest(session, TAUNT_WORLD)
+
+        async def refused(broken: AsyncSession, *_args: object) -> list[UUID]:
+            await broken.execute(text("SELECT 1 / 0"))
+            return []
+
+        monkeypatch.setattr(service, "_enqueue_taunt_line_job", refused)
+        with capture_logs(service.LOGGER) as records:
+            await on_floor_entered(session, TAUNT_WORLD, 4)
+
+        [failed] = logged_named(records, "taunt_line_job_enqueue_failed")
+        assert logged_text(failed, "world") == TAUNT_WORLD
+        assert logged_number(failed, "floor") == 5
+        assert logged_number(failed, "rotation") == 0
+        assert logged_text(failed, "error_type") == "DBAPIError"
+        assert await _record_count(session, TAUNT_WORLD, 5) == 1
+
+
+def _one_miniboss(floor: int, _seed: int, graph: layout.Layout, stairs_room: str) -> list[FloorEvent]:
+    """``generate_events`` with its kind roll fixed: one unnamed miniboss, which generation then names."""
+    room = next(room for room in graph.rooms if room.kind is RoomKind.CHAMBER and room.id != stairs_room)
+    return [
+        FloorEvent(id=f"event:{floor}:0", room=room.id, kind=FloorEventKind.MINIBOSS, title="A Name", text="It waits.")
+    ]
 
 
 class TestReadFloor:

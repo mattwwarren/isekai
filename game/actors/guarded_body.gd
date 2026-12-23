@@ -2,11 +2,12 @@ class_name GuardedBody
 extends CharacterBody2D
 
 ## The half of a body that answers "can this attack land right now": the
-## two stagger deadlines, the block flag, and two turn-scoped flags beside them.
-## `stagger` is on the run clock and `stumble` on the body's own turns; D-WALL
-## allows both, and `is_staggered` reads both. A dodge and a fresh block press have no
-## window at all (D-WINDOW): each answers every attack that lands before the
-## body's own next decision, which `VerbController._resolve` closes.
+## two stagger deadlines, the shock deadline, the block flag, and two turn-scoped
+## flags beside them. `stagger` and the shock are on the run clock and `stumble` on
+## the body's own turns; D-WALL allows both, and `is_staggered` reads the two stagger
+## deadlines. A shock stops a body reacting, never deciding (`Clash`). A dodge and a
+## fresh block press have no window at all (D-WINDOW): each answers every attack that
+## lands before the body's own next decision, which `VerbController._resolve` closes.
 ##
 ## Split out from `Actor` because B2 gave that class a second, unrelated clock
 ## — the social one (observation windows, break states) — and one class holding
@@ -22,6 +23,9 @@ var stagger_until_tick := 0
 ## The `turns_taken` this body stumbles until (RFC 0020 B2). Authority-only and not
 ## replicated, like `stagger_until_tick`.
 var stumbled_until_turn := 0
+## The tick a landed shock's delayed action is due at (`BlowRider`, RFC 0020 B5).
+## Authority-only and not replicated, like `stagger_until_tick`.
+var shocked_until_tick := 0
 var blocking := false
 ## The `turn_count` this body last reacted to a strike at (`Clash.react`), or -1
 ## before it ever has. A body reacts once between two of its own decisions, and
@@ -97,6 +101,12 @@ func stagger_remaining_ms() -> int:
 
 func is_staggered() -> bool:
 	return stagger_remaining_ms() > 0 or _turns_elapsed() < stumbled_until_turn
+
+
+## Whether a shock's delay is still running. It ends as the clock reaches the action
+## it pushed back.
+func is_shocked() -> bool:
+	return Arena.now_tick_of(self) < shocked_until_tick
 
 
 func is_blocking() -> bool:
