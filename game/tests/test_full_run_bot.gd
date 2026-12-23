@@ -382,3 +382,137 @@ func test_presented_events_keeps_only_the_events_the_game_presents() -> void:
 		var presented := FullRunPolicy.presented_events(generated)
 		for event: Dictionary in generated.get("events", []):
 			assert_bool(presented.has(event)).is_equal(RunEventTrigger.is_presented(event))
+
+
+## One decision of the opt-in defence, with every verb usable unless `overrides` says so.
+func _defence(memory: Dictionary, overrides := {}) -> String:
+	return FullRunPolicy.defence_verb(
+		memory,
+		bool(overrides.get("opening", false)),
+		bool(overrides.get("tell", true)),
+		bool(overrides.get("can_dodge", true)),
+		bool(overrides.get("can_block", true))
+	)
+
+
+## #1282: dodge and block take turns, and between two answers the bot gets one decision
+## of its own, so defending never stops the run.
+func test_the_defence_alternates_and_never_answers_twice_running() -> void:
+	var memory := {}
+	var verbs: Array = []
+	for _decision: int in 6:
+		verbs.append(_defence(memory))
+	assert_array(verbs).is_equal(["dodge", "", "block", "", "dodge", ""])
+
+
+func test_a_held_opening_is_struck_before_a_tell_is_answered() -> void:
+	var memory := {}
+	assert_str(_defence(memory, {"opening": true})).is_equal("strike")
+	assert_str(_defence(memory)).is_equal("dodge")
+	assert_str(_defence(memory, {"opening": true})).is_equal("strike")
+	# The strike was the decision between two answers.
+	assert_str(_defence(memory)).is_equal("block")
+
+
+func test_an_unusable_answer_falls_to_the_other_and_the_turn_passes_on() -> void:
+	var memory := {}
+	assert_str(_defence(memory, {"can_dodge": false})).is_equal("block")
+	assert_str(_defence(memory)).is_empty()
+	assert_str(_defence(memory)).is_equal("dodge")
+	assert_str(_defence(memory)).is_empty()
+	assert_str(_defence(memory, {"can_block": false})).is_equal("dodge")
+
+
+func test_with_no_tell_or_no_usable_answer_the_defence_stands_aside() -> void:
+	var memory := {}
+	assert_str(_defence(memory, {"tell": false})).is_empty()
+	assert_str(_defence(memory, {"can_dodge": false, "can_block": false})).is_empty()
+	# Neither was an answer, so the next tell is still answered, dodge first.
+	assert_str(_defence(memory)).is_equal("dodge")
+
+
+## A player and one hostile in strike reach, on an arena with the clock on.
+func _stand_fight() -> Dictionary:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var fight := TestSupport.make_combat_arena(arena)
+	auto_free(fight["player"])
+	auto_free(fight["enemy"])
+	fight["arena"] = arena
+	return fight
+
+
+func test_only_a_standing_hostiles_pending_blow_at_this_body_is_a_tell() -> void:
+	var fight := _stand_fight()
+	var arena: Arena = fight["arena"]
+	var player: PlayerActor = fight["player"]
+	var enemy: EnemySquare = fight["enemy"]
+	var other: PlayerActor = auto_free(TestSupport.make_player("player:other"))
+	arena.actors.add_child(other, true)
+	other.global_position = Vector2(40.0, 40.0)
+	assert_bool(FullRunTargets.pending_tell(arena, player)).is_false()
+
+	assert_bool(enemy.prepare_turn_attack(other)).is_true()
+	assert_bool(FullRunTargets.pending_tell(arena, player)).is_false()
+	enemy.cancel_turn_attack()
+
+	assert_bool(enemy.prepare_turn_attack(player)).is_true()
+	assert_bool(FullRunTargets.pending_tell(arena, player)).is_true()
+	# Dead or soothed, its blow never lands.
+	enemy.disposition = 1.0
+	assert_bool(FullRunTargets.pending_tell(arena, player)).is_false()
+	enemy.disposition = -1.0
+	enemy.hp = 0.0
+	assert_bool(FullRunTargets.pending_tell(arena, player)).is_false()
+	enemy.hp = 1.0
+	enemy.cancel_turn_attack()
+	# The real-time wind-up alone is not the turn clock's tell.
+	enemy.begin_telegraph(0, player)
+	assert_bool(FullRunTargets.pending_tell(arena, player)).is_false()
+
+
+func test_the_oldest_opening_on_a_standing_hostile_in_reach_is_the_one_struck() -> void:
+	var fight := _stand_fight()
+	var arena: Arena = fight["arena"]
+	var player: PlayerActor = fight["player"]
+	var first: EnemySquare = fight["enemy"]
+	var second: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(arena, "enemy:second", Vector2(-40.0, 0.0))
+	)
+	second.set_physics_process(false)
+	assert_object(FullRunTargets.open_hostile_in_reach(arena, player)).is_null()
+
+	player.opening_component.record(first)
+	player.opening_component.record(second)
+	assert_object(FullRunTargets.open_hostile_in_reach(arena, player)).is_same(first)
+	first.global_position = Vector2(2000.0, 0.0)
+	assert_object(FullRunTargets.open_hostile_in_reach(arena, player)).is_same(second)
+	second.disposition = 1.0
+	assert_object(FullRunTargets.open_hostile_in_reach(arena, player)).is_null()
+	second.disposition = -1.0
+	second.hp = 0.0
+	assert_object(FullRunTargets.open_hostile_in_reach(arena, player)).is_null()
+
+
+func test_a_verb_can_answer_only_when_it_is_ready_and_paid_for() -> void:
+	var player: PlayerActor = _stand_fight()["player"]
+	var body := player.body_component
+	for verb: String in [VerbParams.STRIKE, VerbParams.DODGE, VerbParams.BLOCK]:
+		assert_bool(FullRunTargets.can_answer(player, verb)).is_true()
+		player.cooldowns[verb] = player.turn_count + 1
+		assert_bool(FullRunTargets.can_answer(player, verb)).is_false()
+		player.cooldowns.clear()
+
+	# Dodge costs 22 and a block parries on 10: between them only the block is paid for,
+	# and an opening is struck whatever the pool holds.
+	body.current = 15.0
+	assert_bool(FullRunTargets.can_answer(player, VerbParams.DODGE)).is_false()
+	assert_bool(FullRunTargets.can_answer(player, VerbParams.BLOCK)).is_true()
+	body.current = 0.0
+	assert_bool(FullRunTargets.can_answer(player, VerbParams.BLOCK)).is_false()
+	assert_bool(FullRunTargets.can_answer(player, VerbParams.STRIKE)).is_true()
+
+	body.reset()
+	player.stagger(1000)
+	for verb: String in [VerbParams.STRIKE, VerbParams.DODGE, VerbParams.BLOCK]:
+		assert_bool(FullRunTargets.can_answer(player, verb)).is_false()

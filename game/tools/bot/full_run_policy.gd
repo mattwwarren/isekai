@@ -3,7 +3,8 @@ extends RefCounted
 
 ## The full-run bot's pure policy: which rooms a floor walk visits, the room
 ## route between two of them, the step toward a point, which floor events the bot
-## can meet, and which offered choice the bot takes. Stateless and static, and
+## can meet, which offered choice the bot takes, and how it defends when asked to.
+## Stateless and static, and
 ## unit-tested directly by `test_full_run_bot.gd`. Moved out of
 ## `FullRunBot` (#813), which sat near gdlint's `max-file-lines` ceiling; the bot
 ## that drives a body along these answers stays there.
@@ -215,6 +216,32 @@ static func _bfs(adjacency: Dictionary, start_id: String, goal_id: String) -> Ar
 		result.push_front(cursor)
 		cursor = String(previous[cursor])
 	return result
+
+
+## The opt-in defence's choice for one decision (#1282): the verb to press, or "" to
+## leave the decision to the ordinary fight. An opening is struck first. Otherwise a tell
+## is answered with dodge and block by turns, dodge first, falling to the other when one
+## is not usable, and never on two decisions running, so the fight still moves on.
+## `memory` is the caller's, `{answered, next}`, empty at the start; it is updated here.
+## No clock and no RNG, so the same battle gives the same choices (D-WALL).
+static func defence_verb(
+	memory: Dictionary, opening: bool, tell: bool, can_dodge: bool, can_block: bool
+) -> String:
+	var answered: bool = memory.get("answered", false)
+	memory["answered"] = false
+	if opening:
+		return VerbParams.STRIKE
+	if answered or not tell:
+		return ""
+	var usable := {VerbParams.DODGE: can_dodge, VerbParams.BLOCK: can_block}
+	var other := {VerbParams.DODGE: VerbParams.BLOCK, VerbParams.BLOCK: VerbParams.DODGE}
+	var turn: String = memory.get("next", VerbParams.DODGE)
+	for verb: String in [turn, other[turn]]:
+		if usable[verb]:
+			memory["answered"] = true
+			memory["next"] = other[verb]
+			return verb
+	return ""
 
 
 ## One `FULL_RUN_VERB` stdout line for a verb event, with the player's bars as

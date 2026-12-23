@@ -19,7 +19,8 @@ extends Node
 ##
 ## `FULL_RUN_RESULT` ends with a `pace` object (`FullRunPace`): per floor, the
 ## fights, turns, presses, skills fired, strikes by outcome and hostiles, with
-## their ratios and the pools at each fight's end. It is measured, never gated.
+## their ratios, the pools at each fight's end and what each fight cost the body
+## (RFC 0021 T1). It is measured, never gated.
 ## `ledger_path` (`--bot-ledger=`) seeds the body's ledger from a recorded export
 ## first (`FullRunLedger`), and is refused with `ledger:oracle-active` while the
 ## oracle link is live.
@@ -139,6 +140,10 @@ var last_result: Dictionary = {}
 ## `--bot-ledger=<path>` (#1025): a recorded oracle export to seed the body's
 ## skill ledger from before the run. Empty, the default, is off.
 var ledger_path := ""
+## `--bot-defend` (RFC 0021 T1, #1282): answer tells with dodge and block and strike the
+## openings they earn (`FullRunPolicy.defence_verb`). False, the default, is the strike-only
+## policy, and nothing of the defence runs.
+var defend := false
 
 var _rng := RandomNumberGenerator.new()
 var _frame := 0
@@ -168,6 +173,8 @@ var _finished := false
 ## The seeding refusal or failure `_ready` found, or "" (#1025). Set, the bot
 ## finishes failed on its first tick, before it acts.
 var _ledger_error := ""
+## `FullRunPolicy.defence_verb`'s memory between decisions.
+var _defence: Dictionary = {}
 var _pace := FullRunPace.new()
 var _pace_turns: TurnBasedCombat = null
 var _floor_clear_grace := 0
@@ -280,7 +287,7 @@ func _attach_pace(arena: Arena) -> void:
 	if arena == null or arena.turn_controller == _pace_turns:
 		return
 	_arena = arena
-	_pace.attach(arena.turn_controller, Callable(self, "_floor_now"), actor)
+	_pace.attach(arena.turn_controller, Callable(self, "_floor_now"), actor, arena.run_state)
 	_pace_turns = arena.turn_controller
 
 
@@ -671,6 +678,8 @@ func _set_route_to(target_room: String) -> void:
 
 
 func _fight(enemy: EnemySquare) -> void:
+	if defend and _defend():
+		return
 	var incoming := FullRunTargets.imminent_enemy(_arena, actor)
 	if incoming != null:
 		_release_movement()
@@ -682,6 +691,23 @@ func _fight(enemy: EnemySquare) -> void:
 		actor.request_battle_action("strike", enemy)
 		return
 	_drive_to(enemy.global_position)
+
+
+## One decision of the opt-in defence. True when it took the decision.
+func _defend() -> bool:
+	var opened := FullRunTargets.open_hostile_in_reach(_arena, actor)
+	var verb := FullRunPolicy.defence_verb(
+		_defence,
+		opened != null and FullRunTargets.can_answer(actor, VerbParams.STRIKE),
+		FullRunTargets.pending_tell(_arena, actor),
+		FullRunTargets.can_answer(actor, VerbParams.DODGE),
+		FullRunTargets.can_answer(actor, VerbParams.BLOCK)
+	)
+	if verb.is_empty():
+		return false
+	_release_movement()
+	actor.request_battle_action(verb, opened if verb == VerbParams.STRIKE else null)
+	return true
 
 
 ## RFC 0015 B6: an entry-only menu has no candidate to take, and the bot never

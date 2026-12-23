@@ -22,7 +22,12 @@ const _CLASH_FIELDS := [
 	"rung_chip",
 	"rung_backlash",
 	"hostiles",
+	"downings",
+	"dodges",
+	"blocks",
+	"openings_spent",
 ]
+const _COST_FIELDS := ["hp_lost", "hp_healed", "heal_wasted", "body_spent", "body_refunded"]
 
 var _fixture_path := _FIXTURE % ContractLoader.contract_dir()
 
@@ -51,14 +56,21 @@ func after_test() -> void:
 ## `lines` is the preview line (`line_with_why`) the body would read at each PLAYER phase.
 ## `durable` gives the body a roomy hp ceiling: a bot with no firing skill is otherwise downed
 ## and dies on the held-skill keep-or-lose panel, which the bot never answers, so it would stall.
+## `defend` and `clash` are the opt-in defence and the clash it earns openings in (#1282).
 func _run(
-	ledger_path: String = "", seed_doc: Dictionary = {}, armed_ids: Variant = null, durable := false
+	ledger_path: String = "",
+	seed_doc: Dictionary = {},
+	armed_ids: Variant = null,
+	durable := false,
+	defend := false,
+	clash := false
 ) -> Dictionary:
 	EventSink.clear()
 	SkillLedger.clear()
 	var arena: Arena = TestSupport.make_arena()
 	add_child(arena)
 	arena.turn_controller.enabled = true
+	arena.clash_enabled = clash
 	arena.run_state.start_run(1)
 	arena.floor_loader.configure("", "world-1", "", 1)
 	arena.build_floor(TestSupport.make_floor_doc(_fixture_path))
@@ -85,12 +97,15 @@ func _run(
 	# press filter, so the report's `presses` can be checked against them.
 	var presses_seen := [0]
 	var strikes_hit := [0]
+	var answers: Array = []
 	var count_press := func(event: Dictionary) -> void:
 		if (
 			str(event.get("actor", "")) == player.actor_id
 			and TurnBasedCombat.TURN_ACTIONS.has(str(event.get("verb", "")))
 		):
 			presses_seen[0] += 1
+			if str(event.get("verb", "")) in [VerbParams.DODGE, VerbParams.BLOCK]:
+				answers.append([event["verb"], event["outcome"]])
 			if (
 				str(event.get("verb", "")) == VerbParams.STRIKE
 				and str(event.get("outcome", "")) == "success"
@@ -112,6 +127,7 @@ func _run(
 	bot.floors_to_clear = 1
 	bot.quit_on_finish = false
 	bot.ledger_path = ledger_path
+	bot.defend = defend
 	add_child(bot)
 
 	for _tick in _MAX_PHYSICS_TICKS:
@@ -125,6 +141,7 @@ func _run(
 		"enemy_turns": enemy_turns[0],
 		"presses_seen": presses_seen[0],
 		"strikes_hit": strikes_hit[0],
+		"answers": answers,
 		"player_id": player.actor_id,
 		"turn_index": arena.turn_controller.turn_index,
 		"lines": lines,
@@ -382,3 +399,72 @@ func test_the_bot_reads_an_event_with_no_target_without_a_script_error() -> void
 	var event := {"actor": "e:1", "verb": "dodge", "outcome": "success", "target": null}
 	await assert_error(func() -> void: EventSink.event_submitted.emit(event)).is_success()
 	EventSink.clear()
+
+
+## #1282: with the switch off the bot chooses no dodge and no block, so a default run
+## makes the decisions it always made.
+func test_without_defend_the_bot_never_dodges_blocks_or_spends_an_opening() -> void:
+	var run: Dictionary = await _run("", {}, null, true, false, true)
+	var pace: Dictionary = run["result"]["pace"]
+
+	assert_int(_sum(pace, "presses")).is_greater(0)
+	assert_array(run["answers"]).is_empty()
+	for field: String in ["dodges", "blocks", "openings_spent"]:
+		assert_int(_sum(pace, field)).is_equal(0)
+
+
+## #1282, end to end with the clash on: the bot dodges, blocks and spends an opening it
+## earned, still clears the floor, and the counts match the run's own Events.
+func test_with_defend_the_bot_dodges_blocks_spends_an_opening_and_still_passes() -> void:
+	var run: Dictionary = await _run("", {}, null, true, true, true)
+	var pace: Dictionary = run["result"]["pace"]
+
+	assert_str(str(run["result"]["status"])).is_equal("passed")
+	assert_array(run["answers"]).contains([["dodge", "success"], ["block", "success"]])
+	assert_int(_sum(pace, "openings_spent")).is_greater(0)
+	assert_int(_sum(pace, "dodges") + _sum(pace, "blocks")).is_equal(run["answers"].size())
+	assert_float(_cost(pace, "body_spent")).is_greater(0.0)
+	assert_float(_cost(pace, "hp_lost")).is_greater(0.0)
+
+
+func test_the_cost_report_is_byte_stable_with_defend_on_and_off() -> void:
+	for defend: bool in [true, false]:
+		var first: Dictionary = await _run("", {}, null, true, defend, true)
+		var second: Dictionary = await _run("", {}, null, true, defend, true)
+		assert_str(JSON.stringify(first["result"]["pace"])).is_equal(
+			JSON.stringify(second["result"]["pace"])
+		)
+
+
+## Each floor is the sum of its fights, and its samples are theirs in order.
+func test_every_floor_adds_up_to_its_fights_costs_and_samples() -> void:
+	var run: Dictionary = await _run("", {}, null, true, true, true)
+	var pace: Dictionary = run["result"]["pace"]
+
+	assert_dict(pace).is_not_empty()
+	var sampled := 0
+	for key: String in pace:
+		var samples: Array = []
+		for end: Dictionary in pace[key]["ends"]:
+			samples.append_array(end["plain_strikes"])
+		assert_array(pace[key]["plain_strikes"]).is_equal(samples)
+		sampled += samples.size()
+		for field: String in _CLASH_FIELDS:
+			var count := 0
+			for end: Dictionary in pace[key]["ends"]:
+				count += int(end[field])
+			assert_int(int(pace[key][field])).is_equal(count)
+		for field: String in _COST_FIELDS:
+			var total := 0.0
+			for end: Dictionary in pace[key]["ends"]:
+				total += float(end[field])
+			assert_float(float(pace[key][field])).is_equal_approx(total, 0.002)
+	assert_int(sampled).is_greater(0)
+	assert_int(sampled).is_less_equal(_sum(pace, "strikes_landed"))
+
+
+func _cost(report: Dictionary, field: String) -> float:
+	var total := 0.0
+	for key: String in report:
+		total += float(report[key][field])
+	return total
