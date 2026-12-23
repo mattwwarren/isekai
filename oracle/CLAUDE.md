@@ -160,7 +160,8 @@ are no tenants. The template's `core/tenants`, `api/organizations` and
   allowlist or dry run in a migration is a data-safety control, not a tenant
   scope.
 - A setting that changes generated floors, `ISEKAI_SPAWN_ATTRIBUTES` and
-  `ISEKAI_FLOOR_POINTS` above all, is a per-process deployment switch, not a per-tenant rollout.
+  `ISEKAI_FLOOR_POINTS` above all, is a per-process deployment switch, not a
+  per-tenant rollout.
 - Per-tenant gating, tenant allowlists and tenant-scoped shadow modes are not
   applicable. A finding that asks for one is settled by citing this section.
   Dry runs, audit rows and rollback paths that do not depend on a tenant still
