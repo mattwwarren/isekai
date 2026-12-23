@@ -24,8 +24,10 @@ extends Node
 ## answer a modal, so a line meant for one is consumed and dropped, and the body
 ## is never frozen by it.
 ##
-## Nothing here logs, audits or reports: the card and the gate are its only
-## effects, and every miss is the silent no-op `Arena._on_vitals_received` makes.
+## Every line's fate prints once, as a `card_log_line` (#1256): sent, held, shown,
+## dropped or not sent, for whom, on which floor and why, so a card that showed
+## late can be read back from the log. What the card says is never printed, and a
+## resend the gate refuses is silent. Nothing here audits or reports.
 
 enum Presentation { DROP, HOLD, OPEN }
 
@@ -60,12 +62,16 @@ func _process(_delta: float) -> void:
 		var player: PlayerActor = null
 		if arena != null:
 			player = arena.actor_for_id(actor_id) as PlayerActor
-		if (
-			player == null
-			or card_suppressed
-			or (bool(entry["gated"]) and not arena.run_state._has_shown_taunt(actor_id))
-		):
+		var drop := ""
+		if player == null:
+			drop = "no_body"
+		elif card_suppressed:
+			drop = "suppressed"
+		elif bool(entry["gated"]) and not arena.run_state._has_shown_taunt(actor_id):
+			drop = "gate_cleared"
+		if not drop.is_empty():
 			_held.erase(actor_id)
+			_log_card("dropped", actor_id, drop)
 			continue
 		var presentation := _classify(player)
 		if presentation == Presentation.HOLD:
@@ -73,6 +79,8 @@ func _process(_delta: float) -> void:
 		_held.erase(actor_id)
 		if presentation == Presentation.OPEN:
 			_open_card(player, String(entry["line"]))
+		else:
+			_log_card("dropped", actor_id, "dead")
 
 
 ## Delivers `boss_name`'s line to the body `actor_id` names, once per run. True
@@ -89,17 +97,21 @@ func show_taunt_for(actor_id: String, boss_name: String, text: String) -> bool:
 		return false
 	var player := arena.actor_for_id(actor_id) as PlayerActor
 	if player == null:
+		_log_card("not_sent", actor_id, "no_body")
 		return false
 	var line := "%s\n\n%s" % [boss_name, text]
 	var peer_id := player.owner_peer_id
 	# A dead body's line is consumed wherever its owner is: its run just ended.
-	if _classify(player) != Presentation.DROP:
-		if peer_id == multiplayer.get_unique_id():
-			_deliver_local(player, line)
-		elif run_state._peer_is_connected(peer_id):
-			_present_taunt_card.rpc_id(peer_id, peer_id, line)
-		else:
-			return false
+	if _classify(player) == Presentation.DROP:
+		_log_card("dropped", actor_id, "dead")
+	elif peer_id == multiplayer.get_unique_id():
+		_deliver_local(player, line)
+	elif run_state._peer_is_connected(peer_id):
+		_present_taunt_card.rpc_id(peer_id, peer_id, line)
+		_log_card("sent", actor_id)
+	else:
+		_log_card("not_sent", actor_id, "owner_not_connected")
+		return false
 	run_state._mark_taunt_shown(actor_id)
 	return true
 
@@ -115,26 +127,33 @@ func _on_taunt_received(actor_id: String, taunt: Dictionary) -> void:
 func _classify(player: PlayerActor) -> Presentation:
 	if player.is_dead or player.is_game_over:
 		return Presentation.DROP
+	return Presentation.OPEN if _hold_reason(player).is_empty() else Presentation.HOLD
+
+
+## What a living `player`'s card is waiting for, or empty when nothing is.
+func _hold_reason(player: PlayerActor) -> String:
+	if player.is_downed:
+		return "downed"
+	if player._death_beat_holding:
+		return "death_beat"
+	if player.is_other_modal_open():
+		return "modal"
 	var arena := _arena()
-	if (
-		player.is_downed
-		or player._death_beat_holding
-		or player.is_other_modal_open()
-		or (arena != null and not arena.is_floor_loaded())
-	):
-		return Presentation.HOLD
-	return Presentation.OPEN
+	if arena != null and not arena.is_floor_loaded():
+		return "floor_loading"
+	return ""
 
 
 ## A line for a body this process owns. Suppressed, it is dropped here — the
 ## caller has already consumed its gate — so nothing is held and nothing freezes.
 func _deliver_local(player: PlayerActor, line: String) -> void:
 	if card_suppressed:
+		_log_card("dropped", player.actor_id, "suppressed")
 		return
 	if _classify(player) == Presentation.OPEN:
 		_open_card(player, line)
 		return
-	_held[player.actor_id] = {"line": line, "gated": true}
+	_hold(player, line, true)
 
 
 ## The owner's half of a remote delivery. It classifies its own body — only it
@@ -144,22 +163,50 @@ func _deliver_local(player: PlayerActor, line: String) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _present_taunt_card(target_peer_id: int, line: String) -> void:
 	var arena := _arena()
-	if arena == null or target_peer_id != multiplayer.get_unique_id() or card_suppressed:
+	if arena == null or target_peer_id != multiplayer.get_unique_id():
 		return
 	var player := arena.actor_for_peer(target_peer_id)
 	if player == null:
+		_log_card("dropped", "peer:%d" % target_peer_id, "no_body")
+		return
+	if card_suppressed:
+		_log_card("dropped", player.actor_id, "suppressed")
 		return
 	match _classify(player):
 		Presentation.OPEN:
 			_open_card(player, line)
 		Presentation.HOLD:
-			_held[player.actor_id] = {"line": line, "gated": false}
+			_hold(player, line, false)
+		Presentation.DROP:
+			_log_card("dropped", player.actor_id, "dead")
+
+
+## Printed here, where the line starts waiting, and never per frame it waits.
+func _hold(player: PlayerActor, line: String, gated: bool) -> void:
+	_held[player.actor_id] = {"line": line, "gated": gated}
+	_log_card("held", player.actor_id, _hold_reason(player))
 
 
 func _open_card(player: PlayerActor, line: String) -> void:
 	var card := player._taunt_card()
-	if card != null:
-		card.play_one(line)
+	if card == null:
+		_log_card("dropped", player.actor_id, "no_card")
+		return
+	card.play_one(line)
+	_log_card("shown", player.actor_id)
+
+
+func _log_card(state: String, actor_id: String, reason: String = "") -> void:
+	print(card_log_line(state, actor_id, Arena.floor_index_of(self), reason))
+
+
+## One fate of one card. `floor_index` is the floor this process stands on as it
+## happens, not the floor the line was earned on, which is always five.
+static func card_log_line(
+	state: String, actor_id: String, floor_index: int, reason: String = ""
+) -> String:
+	var line := "taunt_card: state=%s actor=%s floor=%d" % [state, actor_id, floor_index]
+	return line if reason.is_empty() else "%s reason=%s" % [line, reason]
 
 
 func _arena() -> Arena:

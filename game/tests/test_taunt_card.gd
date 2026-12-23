@@ -653,6 +653,39 @@ func test_a_long_line_wraps_inside_the_frame() -> void:
 	assert_float(label.position.x + label.size.x).is_less(intro.size.x)
 
 
+## A late card is diagnosed from the log (#1256): each line says what became of
+## the card, for whom, on which floor and why, and never what the card said.
+func test_the_card_log_line_names_the_state_actor_floor_and_reason() -> void:
+	assert_str(RunTaunt.card_log_line("held", ACTOR, 5, "modal")).is_equal(
+		"taunt_card: state=held actor=%s floor=5 reason=modal" % ACTOR
+	)
+	assert_str(RunTaunt.card_log_line("shown", ACTOR, 6)).is_equal(
+		"taunt_card: state=shown actor=%s floor=6" % ACTOR
+	)
+
+
+func test_the_hold_reason_names_what_the_card_is_waiting_for() -> void:
+	var taunt := _arena.run_taunt
+	assert_str(taunt._hold_reason(_player)).is_empty()
+
+	_arena._floor_loaded = false
+	assert_str(taunt._hold_reason(_player)).is_equal("floor_loading")
+	_arena._floor_loaded = true
+
+	_player.screens.build_screen().visible = true
+	assert_str(taunt._hold_reason(_player)).is_equal("modal")
+	_player.screens.build_screen().visible = false
+
+	_player._death_beat_holding = true
+	assert_str(taunt._hold_reason(_player)).is_equal("death_beat")
+	_player._death_beat_holding = false
+
+	_player.is_downed = true
+	assert_str(taunt._hold_reason(_player)).is_equal("downed")
+	_player.is_downed = false
+	assert_str(taunt._hold_reason(_player)).is_empty()
+
+
 ## Assumption 5, end to end: the live push through the link opens one card
 ## naming the boss, and the reconnect resend of the same still-armed taunt shows
 ## nothing — the reason the gate exists.
