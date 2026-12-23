@@ -54,6 +54,14 @@ const DURATION_FORMS := [
 	[{"turns": 1}, " for 1 turn"],
 	[{"turns": 4}, " for 4 turns"],
 ]
+## The motif fixtures that read `met_by`, `pressure` and `opening` (RFC 0020 S2,
+## #1225). Those fields are `where`-only and no screen renders a `where`, so
+## ConditionText has no phrase for them, and one leaf without a phrase sends the
+## whole compound to the fallback. Named in full, so no other fixture is excused.
+const CLASH_MOTIF_FIXTURES: Array[String] = [
+	"05_context_every_where_field.json",
+	"11_context_clash.json",
+]
 
 
 ## One simple `mul` effect on `verb.strike.power`, as the matrix varies it.
@@ -176,8 +184,9 @@ func test_every_motif_pattern_where_renders_plainly() -> void:
 		assert_str(text).is_not_empty()
 		_assert_clean(text)
 		# 08 is `red ne <red_roll object>`: a roll object is no plain reading, so it
-		# falls back by design (ConditionText._red_phrase).
-		if path.get_file().begins_with("08_"):
+		# falls back by design (ConditionText._red_phrase). The clash fixtures fall
+		# back too (see CLASH_MOTIF_FIXTURES).
+		if path.get_file().begins_with("08_") or path.get_file() in CLASH_MOTIF_FIXTURES:
 			assert_str(text).is_equal(ConditionText.WORDS["fallback"])
 		else:
 			assert_str(text).not_contains(ConditionText.WORDS["fallback"])
