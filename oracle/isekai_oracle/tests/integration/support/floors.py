@@ -186,7 +186,7 @@ PREPARED_TAUNT_HASH = "prepared-taunt-hash"
 
 
 async def seed_taunt_line(
-    session: AsyncSession, document: Floor, text: str, status: JobStatus = JobStatus.GRANTED, **overrides: object
+    session: AsyncSession, document: Floor, text: str, /, status: JobStatus = JobStatus.GRANTED, **overrides: object
 ) -> UUID:
     """The ``taunt_line`` job of floor five's ``document`` (#1256), as its handler leaves it at ``status``.
 

@@ -287,6 +287,20 @@ class TestTheTauntLineIsPrepared:
         assert records == []
 
     @pytest.mark.asyncio
+    async def test_the_bravest_is_the_named_miniboss_and_nothing_else(self, session: AsyncSession) -> None:
+        """Fill-on-read names a legacy miniboss, so only a document read some other way holds an unnamed one."""
+        document = await floor_with_bravest(session, TAUNT_WORLD)
+        [bravest] = document.events
+        unnamed = bravest.model_copy(update={"id": "event:5:8", "name": None})
+        shop = bravest.model_copy(update={"id": "event:5:9", "kind": FloorEventKind.SHOP})
+
+        def held(*floor_events: FloorEvent) -> FloorEvent | None:
+            return service.named_bravest(document.model_copy(update={"events": list(floor_events)}))
+
+        assert held(unnamed, shop, bravest) == bravest
+        assert held(unnamed, shop) is None
+
+    @pytest.mark.asyncio
     async def test_a_floor_five_that_is_not_stored_enqueues_none(self, session: AsyncSession) -> None:
         with capture_logs(service.LOGGER) as records:
             await on_floor_entered(session, TAUNT_WORLD, 5)

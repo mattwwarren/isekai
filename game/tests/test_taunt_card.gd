@@ -22,6 +22,7 @@ var _player: PlayerActor
 var _net: NetLoopback = null
 var _client_body: PlayerActor = null
 var _guest: PlayerActor = null
+var _log: TestSupport.LogCapture = null
 
 
 func before_test() -> void:
@@ -42,6 +43,8 @@ func before_test() -> void:
 ## `queue_free`, which runs only on an idle frame, so two frames are spent here
 ## for the reason `test_first_loan.gd` spends them.
 func after_test() -> void:
+	TestSupport.stop_log_capture(_log)
+	_log = null
 	if _net != null:
 		_net.teardown()
 	_net = null
@@ -250,6 +253,27 @@ func test_a_locally_held_taunt_is_dropped_if_its_gate_is_cleared_while_held() ->
 	_arena.run_taunt._process(0.0)
 
 	assert_bool(_player._is_taunt_card_open()).is_false()
+	assert_bool(_arena.run_taunt._held.is_empty()).is_true()
+
+
+func test_a_held_taunt_is_dropped_if_its_body_leaves() -> void:
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
+	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
+
+	_arena.actors.remove_child(_player)
+	_arena.run_taunt._process(0.0)
+	_arena.actors.add_child(_player, true)
+
+	assert_bool(_arena.run_taunt._held.is_empty()).is_true()
+
+
+func test_a_held_taunt_is_dropped_if_the_card_is_suppressed_while_held() -> void:
+	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
+	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
+
+	_arena.run_taunt.card_suppressed = true
+	_arena.run_taunt._process(0.0)
+
 	assert_bool(_arena.run_taunt._held.is_empty()).is_true()
 
 
@@ -661,6 +685,30 @@ func test_the_card_log_line_names_the_state_actor_floor_and_reason() -> void:
 	)
 	assert_str(RunTaunt.card_log_line("shown", ACTOR, 6)).is_equal(
 		"taunt_card: state=shown actor=%s floor=6" % ACTOR
+	)
+
+
+## Read off the engine's own log, so a card that stops printing fails here. The
+## line waits several frames and prints once, and its text is in none of them.
+func test_a_held_then_shown_card_prints_each_fate_once_and_never_its_text() -> void:
+	_log = TestSupport.start_log_capture()
+	_player.is_downed = true
+	_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)
+	_arena.run_taunt._process(0.0)
+	_arena.run_taunt._process(0.0)
+	_player.is_downed = false
+	_arena.run_taunt._process(0.0)
+
+	assert_array(Array(_log.matching(LINE))).is_empty()
+	var floor_index := _arena.floor_index
+	(
+		assert_array(Array(_log.matching("taunt_card:")))
+		. is_equal(
+			[
+				RunTaunt.card_log_line("held", ACTOR, floor_index, "downed"),
+				RunTaunt.card_log_line("shown", ACTOR, floor_index),
+			]
+		)
 	)
 
 
