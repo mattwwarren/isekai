@@ -230,7 +230,7 @@ async def generate_floor(
     won = inserted.scalar_one_or_none() is not None
     key = _FloorKey(world, floor, served)
     if won:
-        _log_build_notes(key, document, moves_note, floor_points=floor_points)
+        _log_build_notes(key, document, moves_note)
     job_ids: list[UUID] = []
     # A multi-row insert needs at least one row; a floor with no persona has no line to ask for.
     if won and document.personas and _persona_jobs_on(chosen):
@@ -328,20 +328,18 @@ class _MovesNote:
         }
 
 
-def _log_build_notes(key: _FloorKey, document: Floor, moves_note: _MovesNote | None, *, floor_points: bool) -> None:
+def _log_build_notes(key: _FloorKey, document: Floor, moves_note: _MovesNote | None) -> None:
     """Say what the winning build did that its document does not: called once, only for the insert that won.
 
     What became of the stored moves, always. Under the point pool (RFC 0021
-    A1), two things more: ``roster_shift_deferred``, a ``roster_mix`` this
-    floor did not take because the pool does not scale until A2 (#1286), which
-    ``rotation_moves_applied`` alone would report as applied; and
-    ``floor_points_unplaced``, the points the floor's rooms had no space for.
+    A1), one thing more: ``floor_points_unplaced``, the points the floor's rooms
+    had no space for, against the pool as the applied ``roster_mix`` scaled it
+    (A2). Moves that were refused or failed to apply shifted nothing.
     """
     if moves_note is not None:
         moves_note.log(key)
-        if floor_points and moves_note.moves.shift:
-            LOGGER.warning("roster_shift_deferred", extra={**key.log_fields(), "shift": moves_note.moves.shift})
-    pool = encounters.floor_pool(key.floor)
+    shift = 0.0 if moves_note is None else moves_note.moves.shift
+    pool = encounters.floor_pool(key.floor, shift)
     if document.point_total is not None and document.point_total < pool:
         LOGGER.warning(
             "floor_points_unplaced",

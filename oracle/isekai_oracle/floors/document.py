@@ -134,16 +134,15 @@ def _hostiles(
     """The floor's hostiles and boss: encounters from its point pool under ``floor_points``, else a pack a chamber.
 
     Under the pool a miniboss room is closed before anything is spent, and
-    ``moves.shift`` is not applied: a ranked body's count is never scaled, and
-    scaling the pool instead is A2's (#1286). ``floors.service`` logs it.
+    ``moves.shift`` scales the pool: a ranked body's count is never scaled.
+    Without it the shift scales each pack's count (D-GROW).
     """
     floor, seed = context.floor, context.seed
     gates = _RosterGates(stat_blocks=context.stat_blocks, answer=moves.answer)
     if context.floor_points:
         rooms = [room.id for room in graph.rooms if room.kind is RoomKind.CHAMBER and room.id not in miniboss_rooms]
-        return encounters.generate_encounters(floor, seed, rooms, **gates), roster.generate_boss(
-            floor, seed, graph, **gates
-        )
+        hostiles = encounters.generate_encounters(floor, seed, rooms, stat_blocks=context.stat_blocks, moves=moves)
+        return hostiles, roster.generate_boss(floor, seed, graph, **gates)
     hostiles, boss = roster.generate_roster(floor, seed, graph, **gates)
     hostiles = roster.vacate_rooms(hostiles, miniboss_rooms)
     if moves.shift:
@@ -177,7 +176,8 @@ def build_remembered_floor_document(
 
     ``moves`` is this floor's view of the rotation grammar's moves (RFC 0010
     A5, ``rotation_moves.floor_moves``), already checked by the caller: its
-    shift scales the hostile roster (``roster.apply_roster_shift``) and each
+    shift scales the hostile roster (``roster.apply_roster_shift``), or the point
+    pool under ``context.floor_points`` (``encounters.floor_pool``), and each
     lineage adds a kin persona after the floor's own, before the bravest is
     named. The kin cap lives in the caller, not here: ``generate_personas``
     does not cap kin, and ``floors.service._build_with_moves`` spends them from
@@ -194,20 +194,21 @@ def build_remembered_floor_document(
     and every persona and her spawn (RFC 0012 A2); off, none of them carries one.
     ``moves.answer``, the world's answer (RFC 0013 A5), applies only with it:
     it tilts the chambers' archetypes and raises the hostiles' and the boss's
-    blocks (``roster.generate_roster``), before any shift scales the counts.
+    blocks (``roster.generate_roster``), before any shift scales the packs' counts.
     Off, it is ignored whole and the floor is the one built without it.
 
     ``context.floor_points`` spends the floor's point pool on ranked encounters
     in place of the packs (RFC 0021 A1, ``encounters``), names its uniques last,
     after everyone else on the floor, and states ``point_total``. Rooms, edges,
-    events, personas, rumors and the boss are the ones built with it off. A
-    known limit until A2 (#1286): ``moves.shift`` is then not applied.
+    events, personas, rumors and the boss are the ones built with it off, and
+    ``moves.shift`` scales the pool before it is spent (A2).
 
     The events are generated before the roster: they draw from their own
     stream and need only the layout and the stairs room, and a miniboss
     event's room is vacated (``roster.vacate_rooms``), so it holds no hostile
-    pack (D-CADENCE as amended by #1043). Vacating happens before any shift,
-    so the shift scales only the packs that exist.
+    pack (D-CADENCE as amended by #1043). Vacating happens before any shift
+    scales the packs, so it scales only the ones that exist; under the point
+    pool the room is left out before the pool is spent.
 
     The rumor pool is built before the personas because a persona holds rumor
     ids drawn from its own floor's pool -- there is nothing else for it to hold.
