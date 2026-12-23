@@ -179,6 +179,14 @@ and then waits on that same, existing job row, and none does:
   back, having taken the same locks in the same order. The passive and upgrade-evolve retire take one
   `skills` row instead of two. No new rank and no cycle.
 
+A bravest's rite that ends `rejected` or `failed` releases its once-per-body claim (#1255):
+`invention.service._terminate` locks its own job row by primary key (`SELECT ... FOR UPDATE`, then the
+compare-and-swap) and then deletes one unranked `ingested_event` row by key
+(`ingested_event_service.release_claim`), in one transaction that takes nothing else. A cycle would need a
+transaction that holds that ledger key and waits on that job row, and none does: the only one that takes
+the key is `teaching_service._claim_bested`, whose transaction then INSERTs a new job row nothing else can
+hold. A claim of the same key that meets the delete waits for it, then wins the key.
+
 The one exception is `offer_service.resolve_offer_choice`'s batch retirement of
 a level-up offer's losing candidates (#141): an unordered `UPDATE ... WHERE id
 IN (...)`. That is safe for a narrower reason than "single table": two batches
