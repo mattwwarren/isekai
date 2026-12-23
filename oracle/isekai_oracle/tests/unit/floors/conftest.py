@@ -38,10 +38,15 @@ def _build(
     source: RecordedPersonaSource,
     seed: int = SEED,
     rotation: int = 0,
-    *,
-    stat_blocks: bool = False,
+    **gates: bool,
 ) -> Floor:
-    return document.build_floor_document(WORLD, floor, seed, source, rotation, stat_blocks=stat_blocks)
+    """``gates`` are the producer gates by keyword, ``stat_blocks`` and ``floor_points``, each off when left out."""
+    stat_blocks = gates.pop("stat_blocks", False)
+    floor_points = gates.pop("floor_points", False)
+    assert not gates, f"unknown gates {sorted(gates)}"
+    return document.build_floor_document(
+        WORLD, floor, seed, source, rotation, stat_blocks=stat_blocks, floor_points=floor_points
+    )
 
 
 def _build_remembered(
@@ -55,9 +60,9 @@ def _build_remembered(
     stat_blocks = cast(bool, options.pop("stat_blocks", False))
     moves = cast(FloorMoves, options.pop("moves", NO_MOVES))
     lost = cast(StoredLost | None, options.pop("lost", None))
-    return document.build_remembered_floor_document(
-        personas.MintContext(floor, seed, rotation, stat_blocks, lost), WORLD, source, previous, moves=moves
-    )
+    floor_points = cast(bool, options.pop("floor_points", False))
+    context = personas.MintContext(floor, seed, rotation, stat_blocks, lost, floor_points=floor_points)
+    return document.build_remembered_floor_document(context, WORLD, source, previous, moves=moves)
 
 
 @pytest.fixture
