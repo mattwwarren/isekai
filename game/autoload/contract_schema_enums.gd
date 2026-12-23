@@ -32,6 +32,8 @@ var _paid_with: Array = []
 var _damage_types: Array = []
 var _opposition: Dictionary = {}
 var _rider: Dictionary = {}
+var _met_by_values: Array = []
+var _clash: Dictionary = {}
 
 
 func verbs() -> Array:
@@ -175,6 +177,8 @@ func _load_vocabulary(schema: Dictionary) -> void:
 	_floor_event_kinds = _schema_enum(schema, "floor_event_kind")
 	_opposition = _schema_const_dict(schema, "opposition")
 	_rider = _schema_const_dict(schema, "rider")
+	_met_by_values = _schema_enum(schema, "met_by")
+	_clash = _schema_const_dict(schema, "clash")
 
 
 func _schema_enum(schema: Dictionary, defs_key: String) -> Array:

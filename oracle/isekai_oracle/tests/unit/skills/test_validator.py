@@ -587,6 +587,9 @@ CONDITION_CODE_CASES: list[tuple[str, dict[str, Any]]] = [
     ("condition_resolution_field_in_when", {"field": "red", "op": "ne", "value": None}),
     ("condition_resolution_field_in_when", {"field": "infused_type", "op": "eq", "value": "heat"}),
     ("condition_resolution_field_in_when", {"field": "streak", "op": "ge", "value": 1}),
+    ("condition_resolution_field_in_when", {"field": "met_by", "op": "eq", "value": "counter"}),
+    ("condition_resolution_field_in_when", {"field": "pressure", "op": "ge", "value": 1.2}),
+    ("condition_resolution_field_in_when", {"field": "opening", "op": "eq", "value": True}),
 ]
 
 

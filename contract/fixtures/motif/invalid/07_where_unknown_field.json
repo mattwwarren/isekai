@@ -1,5 +1,5 @@
 {
-  "_reason": "where names the field \"mood\", which is not one of the fifteen where condition fields in common.json; a condition field is a closed vocabulary (RFC 0012 S3)",
+  "_reason": "where names the field \"mood\", which is not one of the eighteen where condition fields in common.json; a condition field is a closed vocabulary (RFC 0012 S3)",
   "id": "motif:dodge-when-angry",
   "kind": "context",
   "threshold": 5,

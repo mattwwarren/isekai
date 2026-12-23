@@ -1,0 +1,11 @@
+{
+  "_reason": "an opening condition compares against false; opening is true or absent, so no opening is written not (opening eq true) (RFC 0020 S2, D-CLASHFIELDS)",
+  "id": "motif:strike-no-opening",
+  "kind": "context",
+  "threshold": 3,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "strike",
+    "where": { "field": "opening", "op": "eq", "value": false }
+  }
+}

@@ -23,7 +23,8 @@ extends RefCounted
 ## `pool_on_defeat_vectors` the defeat-share vectors (RFC 0015 A3),
 ## `armed_cap_vectors` the armed cap vectors (RFC 0016 S1), and
 ## `skill_xp_vectors`, `held_cap_vectors` and `upgrade_share_vectors` the skill
-## XP, held cap and upgrade share vectors (RFC 0017 S2).
+## XP, held cap and upgrade share vectors (RFC 0017 S2), and `clash_vectors` the
+## clash odds and draw order (RFC 0020 S2).
 ##
 ## `link_message_fixture` reads one link frame by name, `grant_motif_fixture`
 ## the one frame of the flat `grant_motif` directory (#781), and
@@ -53,6 +54,8 @@ const HELD_CAP_VECTORS_DIR := "%s/fixtures/held_cap"
 const HELD_CAP_VECTORS_FILE := "01_vectors.json"
 const UPGRADE_SHARE_VECTORS_DIR := "%s/fixtures/upgrade_share"
 const UPGRADE_SHARE_VECTORS_FILE := "01_vectors.json"
+const CLASH_VECTORS_DIR := "%s/fixtures/clash_vectors"
+const CLASH_VECTORS_FILE := "01_vectors.json"
 ## The grant whose `motif.id` is not its `skill.trigger` (#781): a flat directory
 ## because JSON Schema cannot compare two fields, so no matrix judges it. Read
 ## from the dev tree; the bundled mirror has no such directory.
@@ -369,6 +372,18 @@ static func pool_on_defeat_vectors(suite: GdUnitTestSuite) -> Dictionary:
 					POOL_ON_DEFEAT_VECTORS_FILE
 				]
 			)
+		)
+	)
+	return doc if doc is Dictionary else {}
+
+
+## The clash vectors (RFC 0020 S2, proposal D-ODDS), read the way
+## `gap_curve_vectors` reads its file; a caller reads `["chance_cases"]`,
+## `["pick_cases"]`, `["order"]`, `["factor"]`, `["ceiling"]` and `["tolerance"]`.
+static func clash_vectors(suite: GdUnitTestSuite) -> Dictionary:
+	var doc: Variant = ContractLoader.strip_underscore_keys(
+		load_doc(
+			suite, "%s/%s" % [CLASH_VECTORS_DIR % ContractLoader.contract_dir(), CLASH_VECTORS_FILE]
 		)
 	)
 	return doc if doc is Dictionary else {}

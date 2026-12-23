@@ -145,6 +145,64 @@ func test_a_doc_carrying_all_three_is_accepted() -> void:
 	assert_array(ContractLoader.validate("event", doc)).is_empty()
 
 
+## RFC 0020 S2: ctx.met_by, ctx.pressure and ctx.opening, named so a failure says
+## which field broke rather than only that a fixture changed verdict.
+func test_the_clash_fixtures_are_accepted() -> void:
+	(
+		ContractFixtures
+		. assert_named_fixtures(
+			self,
+			"valid",
+			[
+				"20_clash_counter_pressure.json",
+				"21_clash_opening_spent.json",
+				"22_clash_dodge.json",
+			],
+			true,
+			"event"
+		)
+	)
+
+
+func test_the_clash_fixtures_breaking_their_grammar_are_rejected() -> void:
+	(
+		ContractFixtures
+		. assert_named_fixtures(
+			self,
+			"invalid",
+			[
+				"24_met_by_null.json",
+				"25_met_by_unknown.json",
+				"26_pressure_null.json",
+				"27_pressure_negative.json",
+				"28_pressure_not_number.json",
+				"29_opening_null.json",
+				"30_opening_false.json",
+				"31_opening_not_boolean.json",
+			],
+			false,
+			"event"
+		)
+	)
+
+
+## The message, not only the verdict: an unlisted key is refused too, as unexpected.
+func test_each_broken_clash_field_draws_its_own_message() -> void:
+	var met_by := ContractConditionChecks.EVENT_CTX_MET_BY_FIELD
+	var pressure := ContractConditionChecks.EVENT_CTX_PRESSURE_FIELD
+	var opening := ContractConditionChecks.EVENT_CTX_OPENING_FIELD
+	for row: Array in [
+		[met_by, "parry", "event.ctx.met_by: parry is not a legal value"],
+		[pressure, "1.3", "event.ctx.pressure: expected a number"],
+		[pressure, -0.1, "event.ctx.pressure: outside [0.0, inf]"],
+		[opening, false, "event.ctx.opening: expected true or absent"],
+		[opening, 1, "event.ctx.opening: expected true or absent"],
+	]:
+		var doc := _red_success_doc()
+		doc["ctx"][row[0]] = row[1]
+		assert_array(ContractLoader.validate("event", doc)).is_equal([row[2]])
+
+
 ## _validate_red's rejection branches (D-RED) have no coverage anywhere else:
 ## the fixture sweep above only ever feeds it well-formed `red` objects.
 ## Mutating a captured valid one keeps each case sparse and targeted instead

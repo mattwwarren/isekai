@@ -3,8 +3,9 @@
 A condition leaf names one event-context or world field, an op that field
 holds, and a value of that field's type. A motif's ``where`` is evaluated over a
 recorded event's ``ctx``, so it admits the eleven pre-resolution event fields
-plus ``red`` and ``social_break``; an effect's ``when`` is evaluated before the
-verb resolves, so it admits the eleven plus the three world fields. Five codes
+plus the seven resolution fields (``RESOLUTION_CONDITION_FIELDS``); an effect's
+``when`` is evaluated before the verb resolves, so it admits the eleven plus
+the three world fields. Five codes
 tell the failures apart: an unknown field, a wrong value type (or an op the
 field does not hold), a threshold on ``hp_pct`` that is not a percent (D-PCT,
 RFC 0013 S3), a world field under ``where`` and a resolution field under
@@ -37,6 +38,9 @@ from isekai_oracle.contract.common import (
     EVENT_CONDITION_FIELDS,
     EVENT_CTX_FALLBACK_FIELD,
     EVENT_CTX_INFUSED_TYPE_FIELD,
+    EVENT_CTX_MET_BY_FIELD,
+    EVENT_CTX_OPENING_FIELD,
+    EVENT_CTX_PRESSURE_FIELD,
     EVENT_CTX_STREAK_FIELD,
     RESOLUTION_CONDITION_FIELDS,
     WHEN_CONDITION_FIELDS,
@@ -71,6 +75,7 @@ NUMBER_FIELDS = (
     "floor",
     "opponents_in_reach",
     EVENT_CTX_STREAK_FIELD,
+    EVENT_CTX_PRESSURE_FIELD,
 )
 ORDERED_FIELDS = (*NUMBER_FIELDS, "target_will_pct")
 ORDERING_OPS = ("lt", "le", "gt", "ge")
@@ -88,6 +93,8 @@ EQUALITY_VALUES: dict[str, JsonValue] = {
     "terrain": "heat",
     "last_damage_type": "shock",
     EVENT_CTX_INFUSED_TYPE_FIELD: "heat",
+    EVENT_CTX_MET_BY_FIELD: "dodge",
+    EVENT_CTX_OPENING_FIELD: True,
 }
 """One legal ``eq``/``ne`` value per field; ``in`` wraps it in a list."""
 
@@ -209,14 +216,20 @@ class TestDescriptionsArePinned:
 
         assert "Effect `when`" in description
         assert "world fields" in description
-        assert "`red`, `social_break`, `infused_type` and `streak` are not legal here" in description
+        assert (
+            "`red`, `social_break`, `infused_type`, `streak`, `met_by`, `pressure` and `opening` are not legal here"
+            in description
+        )
 
     def test_where_condition_is_the_motif_where_grammar(self) -> None:
         description = validate.load_schema("common")["$defs"]["where_condition"]["description"]
 
         assert "Motif pattern `where`" in description
         assert "World fields are not legal here" in description
-        assert "`red`, `social_break`, `infused_type` and `streak` are legal here" in description
+        assert (
+            "`red`, `social_break`, `infused_type`, `streak`, `met_by`, `pressure` and `opening` are legal here"
+            in description
+        )
 
     def test_red_roll_mirrors_the_event_ctx_red(self) -> None:
         description = validate.load_schema("common")["$defs"]["red_roll"]["description"]
@@ -267,6 +280,17 @@ WRONG_VALUE_TYPES: list[tuple[str, str, JsonValue]] = [
     ("terrain", "eq", "magic"),
     ("last_damage_type", "eq", None),
     ("terrain", "gt", "heat"),
+    (EVENT_CTX_MET_BY_FIELD, "eq", "parry"),
+    (EVENT_CTX_MET_BY_FIELD, "eq", None),
+    (EVENT_CTX_MET_BY_FIELD, "in", ["dodge", "parry"]),
+    (EVENT_CTX_MET_BY_FIELD, "ge", "dodge"),
+    (EVENT_CTX_PRESSURE_FIELD, "eq", "two"),
+    (EVENT_CTX_PRESSURE_FIELD, "eq", None),
+    (EVENT_CTX_OPENING_FIELD, "eq", False),
+    (EVENT_CTX_OPENING_FIELD, "eq", 1),
+    (EVENT_CTX_OPENING_FIELD, "eq", None),
+    (EVENT_CTX_OPENING_FIELD, "in", [True, False]),
+    (EVENT_CTX_OPENING_FIELD, "gt", True),
 ]
 
 
@@ -566,7 +590,13 @@ def test_a_resolution_where_evaluates_over_what_the_evaluator_is_handed() -> Non
     ctx = make_ctx(
         social_break="yield",
         red={"deficit_pct": 10, "chance": 0.5, "success": True},
-        **{EVENT_CTX_INFUSED_TYPE_FIELD: "heat", EVENT_CTX_STREAK_FIELD: 1},
+        **{
+            EVENT_CTX_INFUSED_TYPE_FIELD: "heat",
+            EVENT_CTX_STREAK_FIELD: 1,
+            EVENT_CTX_MET_BY_FIELD: "counter",
+            EVENT_CTX_PRESSURE_FIELD: 1.3,
+            EVENT_CTX_OPENING_FIELD: True,
+        },
     )
 
     assert set(ctx.model_dump(mode="json")) == WHERE_CONDITION_FIELDS

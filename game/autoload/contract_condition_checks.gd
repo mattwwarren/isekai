@@ -4,8 +4,9 @@ extends RefCounted
 ## Typed condition leaves (RFC 0012 S3): a closed set of fields, the ops each
 ## one holds and the type of value it compares against, in two placements. A
 ## motif's `where` is evaluated over a recorded event's ctx, so it admits the
-## eleven pre-resolution event fields plus the four resolution fields, `red`,
-## `social_break`, `infused_type` and `streak` (RFC 0015 S3); an
+## eleven pre-resolution event fields plus the seven resolution fields, `red`,
+## `social_break`, `infused_type` and `streak` (RFC 0015 S3), and `met_by`,
+## `pressure` and `opening` (RFC 0020 S2); an
 ## effect's `when` is evaluated before the verb resolves, so it admits the
 ## eleven plus the three world fields. Split out of `ContractLoader` the way
 ## `ContractRotationChecks` was: the loader owns the all/any/not tree and
@@ -13,7 +14,7 @@ extends RefCounted
 ##
 ## The per-field rule table is defined here, once, and a test pins its derived
 ## field sets to common.json's three `*_condition_field` enums. The value
-## vocabularies (verbs, target kinds, damage types, break states, ops) are the
+## vocabularies (verbs, target kinds, damage types, break states, reactions, ops) are the
 ## loader's schema-loaded arrays, passed in rather than restated.
 
 const PLACEMENT_WHERE := "where"
@@ -28,11 +29,17 @@ const KIND_LAST_VERBS := "last_verbs"
 const KIND_SOCIAL_BREAK := "social_break"
 const KIND_RED_ROLL := "red_roll"
 const KIND_DAMAGE_TYPE := "damage_type"
+const KIND_MET_BY := "met_by"
+const KIND_TRUE := "true"
 ## EventCtx keys introduced by RFC 0015 S3. Keep validation tables and the
 ## event loader on the same wire identifiers.
 const EVENT_CTX_INFUSED_TYPE_FIELD := "infused_type"
 const EVENT_CTX_FALLBACK_FIELD := "fallback"
 const EVENT_CTX_STREAK_FIELD := "streak"
+## EventCtx keys introduced by RFC 0020 S2 (proposal D-CLASHFIELDS).
+const EVENT_CTX_MET_BY_FIELD := "met_by"
+const EVENT_CTX_PRESSURE_FIELD := "pressure"
+const EVENT_CTX_OPENING_FIELD := "opening"
 ## The smallest non-zero threshold on `hp_pct` (D-PCT, RFC 0013 S3): a
 ## threshold is exactly 0 or at least this, with no upper bound. Restates
 ## common.json's `hp_pct_threshold` and the oracle's `PERCENT_THRESHOLD_MIN`.
@@ -73,6 +80,11 @@ const FIELD_RULES := {
 	EVENT_CTX_INFUSED_TYPE_FIELD:
 	{"placements": [PLACEMENT_WHERE], "kind": KIND_DAMAGE_TYPE, "ordered": false},
 	EVENT_CTX_STREAK_FIELD: {"placements": [PLACEMENT_WHERE], "kind": KIND_NUMBER, "ordered": true},
+	EVENT_CTX_MET_BY_FIELD:
+	{"placements": [PLACEMENT_WHERE], "kind": KIND_MET_BY, "ordered": false},
+	EVENT_CTX_PRESSURE_FIELD:
+	{"placements": [PLACEMENT_WHERE], "kind": KIND_NUMBER, "ordered": true},
+	EVENT_CTX_OPENING_FIELD: {"placements": [PLACEMENT_WHERE], "kind": KIND_TRUE, "ordered": false},
 	"terrain": {"placements": [PLACEMENT_WHEN], "kind": KIND_DAMAGE_TYPE, "ordered": false},
 	"last_damage_type":
 	{"placements": [PLACEMENT_WHEN], "kind": KIND_DAMAGE_TYPE, "ordered": false},
@@ -86,6 +98,8 @@ const KIND_LABELS := {
 	KIND_SOCIAL_BREAK: "a social break state or null",
 	KIND_RED_ROLL: "a red roll or null",
 	KIND_DAMAGE_TYPE: "a damage type",
+	KIND_MET_BY: "a reaction or none",
+	KIND_TRUE: "true",
 }
 
 
@@ -140,7 +154,8 @@ static func _validate_leaf(
 	verbs: Array,
 	target_kinds: Array,
 	social_break_states: Array,
-	damage_types: Array
+	damage_types: Array,
+	met_by_values: Array
 ) -> void:
 	var field: Variant = node["field"]
 	if typeof(field) != TYPE_STRING or not FIELD_RULES.has(field):
@@ -160,6 +175,7 @@ static func _validate_leaf(
 		KIND_LAST_VERBS: verbs,
 		KIND_SOCIAL_BREAK: social_break_states,
 		KIND_DAMAGE_TYPE: damage_types,
+		KIND_MET_BY: met_by_values,
 	}
 	if not _value_holds(kind, op, node["value"], vocabularies):
 		errors.append("%s.value: expected %s for %s" % [where, _label(kind, op), field])
@@ -222,7 +238,7 @@ static func _scalar_holds(kind: String, value: Variant, vocabularies: Dictionary
 					and value <= ContractLoader.PCT_MAX
 				)
 			)
-		KIND_TARGET_KIND, KIND_DAMAGE_TYPE:
+		KIND_TARGET_KIND, KIND_DAMAGE_TYPE, KIND_MET_BY:
 			holds = _member(value, vocabularies[kind])
 		KIND_SOCIAL_BREAK:
 			holds = is_null or _member(value, vocabularies[kind])
@@ -230,6 +246,8 @@ static func _scalar_holds(kind: String, value: Variant, vocabularies: Dictionary
 			holds = _is_verb_triple(value, vocabularies[kind])
 		KIND_RED_ROLL:
 			holds = is_null or _is_red_roll(value)
+		KIND_TRUE:
+			holds = typeof(value) == TYPE_BOOL and value
 	return holds
 
 

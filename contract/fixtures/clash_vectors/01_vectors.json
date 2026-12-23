@@ -1,0 +1,52 @@
+{
+  "_reason": "Golden vectors for the clash odds (RFC 0020 S2; D-ODDS is that RFC's proposal, not yet in ARCHITECTURE.md). The pairs, which attribute of the target meets which of the striker per reaction, are contract in common.json $defs/clash and are not restated here; factor, ceiling and every base rate are tuning. A chance is min(base * factor * gap, ceiling), gap being the gap curve of the target's paired attribute over the striker's, and none is what the three leave of 1. Every expected value is derived by hand from the rows of gap_curve/01_vectors.json and rounded to decimals places, never copied from either reader's output (D-SPLIT). equals cannot tell one pair from another; target_pairs gives the target three different attributes and striker_pairs gives the striker two, so a swapped attribute on either side, or the two sides swapped, misses a row. order is the walk of one sample over the odds: the first reaction whose running total exceeds the sample, else none. pick_cases pin that walk by sample and not by seed, because the two runtimes' generators differ; their odds are binary-exact, so a sample on a boundary is exact too. A retune of factor or ceiling edits this file in the same change as each reader's constant.",
+  "factor": 2.0,
+  "ceiling": 0.9,
+  "order": ["dodge", "block", "counter"],
+  "tolerance": 1e-9,
+  "decimals": 12,
+  "chance_cases": [
+    {
+      "id": "equals",
+      "base_rates": { "dodge": 0.1, "block": 0.2, "counter": 0.15 },
+      "target": { "dex": 50, "con": 50, "str": 50 },
+      "striker": { "dex": 50, "str": 50 },
+      "expect": { "dodge": 0.1, "block": 0.2, "counter": 0.15, "none": 0.55 }
+    },
+    {
+      "id": "target_pairs",
+      "base_rates": { "dodge": 0.1, "block": 0.2, "counter": 0.15 },
+      "target": { "dex": 75, "con": 60, "str": 55 },
+      "striker": { "dex": 50, "str": 50 },
+      "expect": { "dodge": 0.146211715726, "block": 0.239475064045, "counter": 0.164950199194, "none": 0.449363021035 }
+    },
+    {
+      "id": "striker_pairs",
+      "base_rates": { "dodge": 0.1, "block": 0.2, "counter": 0.15 },
+      "target": { "dex": 50, "con": 50, "str": 50 },
+      "striker": { "dex": 60, "str": 75 },
+      "expect": { "dodge": 0.080262467978, "block": 0.107576568548, "counter": 0.120393701966, "none": 0.691767261508 }
+    },
+    {
+      "id": "weak_target",
+      "base_rates": { "dodge": 0.1, "block": 0.2, "counter": 0.15 },
+      "target": { "dex": 50, "con": 50, "str": 50 },
+      "striker": { "dex": 100, "str": 100 },
+      "expect": { "dodge": 0.023840584404, "block": 0.047681168809, "counter": 0.035760876607, "none": 0.89271737018 }
+    },
+    {
+      "id": "ceiling",
+      "base_rates": { "dodge": 0.5, "block": 0.0, "counter": 0.0 },
+      "target": { "dex": 100, "con": 50, "str": 50 },
+      "striker": { "dex": 0, "str": 50 },
+      "expect": { "dodge": 0.9, "block": 0.0, "counter": 0.0, "none": 0.1 }
+    }
+  ],
+  "pick_cases": [
+    { "id": "zero_is_the_first", "odds": { "dodge": 0.25, "block": 0.25, "counter": 0.125 }, "sample": 0.0, "expect": "dodge" },
+    { "id": "a_boundary_is_the_next", "odds": { "dodge": 0.25, "block": 0.25, "counter": 0.125 }, "sample": 0.25, "expect": "block" },
+    { "id": "the_last_reaction", "odds": { "dodge": 0.25, "block": 0.25, "counter": 0.125 }, "sample": 0.5, "expect": "counter" },
+    { "id": "the_remainder_is_none", "odds": { "dodge": 0.25, "block": 0.25, "counter": 0.125 }, "sample": 0.625, "expect": "none" },
+    { "id": "one_is_none", "odds": { "dodge": 0.25, "block": 0.25, "counter": 0.125 }, "sample": 1.0, "expect": "none" }
+  ]
+}

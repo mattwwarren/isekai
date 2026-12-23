@@ -19,6 +19,7 @@ tree's (RFC 0012 B7), and ``strike_typing_vectors`` the typed strike's (RFC
 ``stats.arena_for``. ``strike_opposition_vectors`` loads the strike opposition
 multiplier's (RFC 0013 A2), its arenas built by ``opposed_arena``; a null
 ``target_con`` is an enemy with no attribute block, never a ``con`` of 0.
+``clash_vectors`` loads the clash odds' and draw order's (RFC 0020 S2).
 
 ``refusal`` was lifted out of ``tests/unit/contract/test_floor_stat_block.py``
 the same way, and generalised from its hard-coded ``Floor``: the shape-effect
@@ -630,6 +631,100 @@ def strike_opposition_vectors() -> StrikeOppositionVectors:
         decimals=decimals,
         opposition_cases=tuple(_opposition_case(raw) for raw in raw_opposition_cases),
         combined_cases=tuple(_combined_case(raw) for raw in raw_combined_cases),
+    )
+
+
+CLASH_VECTORS_DIR = validate.FIXTURE_DIR / "clash_vectors"
+CLASH_VECTOR_FILE = "01_vectors.json"
+"""The one vector file by name, not by glob: a missing file is a ``FileNotFoundError``."""
+
+
+@dataclass(frozen=True)
+class ClashChanceCase:
+    """One pair of bodies: the base rates, the attributes the table's pairs read, and the four chances."""
+
+    id: str
+    base_rates: dict[str, float]
+    target: dict[str, float]
+    striker: dict[str, float]
+    expect: dict[str, float]
+
+
+@dataclass(frozen=True)
+class ClashPickCase:
+    """One sample walked over ``odds`` in the declared order, and the outcome it lands on."""
+
+    id: str
+    odds: dict[str, float]
+    sample: float
+    expect: str
+
+
+@dataclass(frozen=True)
+class ClashVectors:
+    """The parity vectors for the clash odds and the draw order (RFC 0020 S2, proposal D-ODDS).
+
+    ``factor`` and ``ceiling`` are tuning each reader asserts its own constant
+    against; ``order`` is the walk; ``tolerance`` is the bound a twin must meet
+    and ``decimals`` how far each expected chance was rounded.
+    """
+
+    factor: float
+    ceiling: float
+    order: tuple[str, ...]
+    tolerance: float
+    decimals: int
+    chance_cases: tuple[ClashChanceCase, ...]
+    pick_cases: tuple[ClashPickCase, ...]
+
+
+def _numbers(value: JsonValue) -> dict[str, float]:
+    assert isinstance(value, dict)
+    return {key: _number(item) for key, item in value.items()}
+
+
+def _clash_chance_case(raw: JsonValue) -> ClashChanceCase:
+    assert isinstance(raw, dict)
+    case_id = raw["id"]
+    assert isinstance(case_id, str)
+    return ClashChanceCase(
+        id=case_id,
+        base_rates=_numbers(raw["base_rates"]),
+        target=_numbers(raw["target"]),
+        striker=_numbers(raw["striker"]),
+        expect=_numbers(raw["expect"]),
+    )
+
+
+def _clash_pick_case(raw: JsonValue) -> ClashPickCase:
+    assert isinstance(raw, dict)
+    case_id = raw["id"]
+    expect = raw["expect"]
+    assert isinstance(case_id, str)
+    assert isinstance(expect, str)
+    return ClashPickCase(id=case_id, odds=_numbers(raw["odds"]), sample=_number(raw["sample"]), expect=expect)
+
+
+def clash_vectors() -> ClashVectors:
+    """The clash odds' and draw order's golden vectors, annotations stripped."""
+    document = validate.strip_underscore_keys(json.loads((CLASH_VECTORS_DIR / CLASH_VECTOR_FILE).read_text()))
+    assert isinstance(document, dict)
+    decimals = document["decimals"]
+    raw_order = document["order"]
+    raw_chance_cases = document["chance_cases"]
+    raw_pick_cases = document["pick_cases"]
+    assert isinstance(decimals, int)
+    assert isinstance(raw_order, list)
+    assert isinstance(raw_chance_cases, list)
+    assert isinstance(raw_pick_cases, list)
+    return ClashVectors(
+        factor=_number(document["factor"]),
+        ceiling=_number(document["ceiling"]),
+        order=tuple(str(reaction) for reaction in raw_order),
+        tolerance=_number(document["tolerance"]),
+        decimals=decimals,
+        chance_cases=tuple(_clash_chance_case(raw) for raw in raw_chance_cases),
+        pick_cases=tuple(_clash_pick_case(raw) for raw in raw_pick_cases),
     )
 
 

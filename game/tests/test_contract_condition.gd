@@ -2,8 +2,9 @@ extends GdUnitTestSuite
 
 # Typed conditions on the game side (RFC 0012 S3): a closed field set with one
 # value type per field, in two placements. A motif's `where` admits the eleven
-# event fields plus the four resolution fields, `red`, `social_break`,
-# `infused_type` and `streak` (RFC 0015 S3); an effect's `when` admits the
+# event fields plus the seven resolution fields, `red`, `social_break`,
+# `infused_type` and `streak` (RFC 0015 S3), `met_by`, `pressure` and `opening`
+# (RFC 0020 S2); an effect's `when` admits the
 # eleven plus the three world fields. `fallback` is a ctx field but no
 # condition field, so it is unknown in both. `ContractConditionChecks` holds the field
 # tables and the leaf check; this suite pins those tables to common.json and
@@ -33,6 +34,9 @@ const MATCHING := {
 	"social_break": "yield",
 	ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD: "heat",
 	ContractConditionChecks.EVENT_CTX_STREAK_FIELD: 2,
+	ContractConditionChecks.EVENT_CTX_MET_BY_FIELD: "dodge",
+	ContractConditionChecks.EVENT_CTX_PRESSURE_FIELD: 1.3,
+	ContractConditionChecks.EVENT_CTX_OPENING_FIELD: true,
 	"terrain": "heat",
 	"last_damage_type": "shock",
 	"opponents_in_reach": 2,
@@ -54,6 +58,9 @@ const MISMATCHING := {
 	"social_break": "shatter",
 	ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD: "magic",
 	ContractConditionChecks.EVENT_CTX_STREAK_FIELD: "two",
+	ContractConditionChecks.EVENT_CTX_MET_BY_FIELD: "parry",
+	ContractConditionChecks.EVENT_CTX_PRESSURE_FIELD: "two",
+	ContractConditionChecks.EVENT_CTX_OPENING_FIELD: false,
 	"terrain": "magic",
 	"last_damage_type": null,
 	"opponents_in_reach": true,
@@ -105,6 +112,9 @@ func test_the_where_fields_are_every_resolved_ctx_key() -> void:
 				"social_break": "yield",
 				ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD: "heat",
 				ContractConditionChecks.EVENT_CTX_STREAK_FIELD: 2,
+				ContractConditionChecks.EVENT_CTX_MET_BY_FIELD: "counter",
+				ContractConditionChecks.EVENT_CTX_PRESSURE_FIELD: 1.3,
+				ContractConditionChecks.EVENT_CTX_OPENING_FIELD: true,
 			}
 		)
 	)
@@ -502,4 +512,45 @@ func test_infused_type_and_streak_are_refused_under_when() -> void:
 					)
 				]
 			)
+		)
+
+
+func test_a_clash_field_refuses_null_and_a_truthy_number_is_no_opening() -> void:
+	for pair: Array in [
+		[ContractConditionChecks.EVENT_CTX_MET_BY_FIELD, null],
+		[ContractConditionChecks.EVENT_CTX_PRESSURE_FIELD, null],
+		[ContractConditionChecks.EVENT_CTX_OPENING_FIELD, null],
+		[ContractConditionChecks.EVENT_CTX_OPENING_FIELD, 1],
+	]:
+		var kind: String = ContractConditionChecks.kind_for_field(pair[0])
+		var leaf := ContractFixtures.leaf(pair[0], "eq", pair[1])
+		(
+			assert_array(ContractLoader.validate("motif", ContractFixtures.motif_with_where(leaf)))
+			. is_equal(
+				[
+					(
+						"%s.value: expected %s for %s"
+						% [MOTIF_WHERE, ContractConditionChecks.KIND_LABELS[kind], pair[0]]
+					)
+				]
+			)
+		)
+
+
+func test_only_pressure_is_ordered_among_the_clash_fields() -> void:
+	for op: String in NUMBER_OPS:
+		var leaf := ContractFixtures.leaf(ContractConditionChecks.EVENT_CTX_PRESSURE_FIELD, op, 1.2)
+		(
+			assert_array(ContractLoader.validate("motif", ContractFixtures.motif_with_where(leaf)))
+			. override_failure_message(op)
+			. is_empty()
+		)
+	for field: String in [
+		ContractConditionChecks.EVENT_CTX_MET_BY_FIELD,
+		ContractConditionChecks.EVENT_CTX_OPENING_FIELD,
+	]:
+		var leaf := ContractFixtures.leaf(field, "ge", MATCHING[field])
+		(
+			assert_array(ContractLoader.validate("motif", ContractFixtures.motif_with_where(leaf)))
+			. is_equal(["%s.op: ge is not legal for %s" % [MOTIF_WHERE, field]])
 		)

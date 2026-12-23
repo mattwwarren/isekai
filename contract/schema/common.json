@@ -104,6 +104,20 @@
         "shock": { "kind": "delay" }
       }
     },
+    "met_by": {
+      "description": "How the struck body met a blow (RFC 0020 S2, proposal D-CLASHFIELDS, not yet in ARCHITECTURE.md): the reaction it drew, or `none`. `counter` is the reaction, not `parry`, the verb whose cost a counter pays.",
+      "type": "string",
+      "enum": ["none", "block", "dodge", "counter"]
+    },
+    "clash": {
+      "description": "The clash table (RFC 0020 proposal D-ODDS, not yet in ARCHITECTURE.md): which attributes a struck body's reaction is read off. It is keyed by the reaction, a `met_by` member other than `none`, and each row names two keys of `floor.json`'s `attribute_block`: `target`, the struck body's attribute, and `striker`, the attribute of the body that struck it. A reaction's chance is a base rate times a factor times the gap curve of the first over the second, held to a ceiling. The pairs are contract; the base rates, the factor and the ceiling are tuning, not contract, and are not values in this table: golden vectors in `fixtures/clash_vectors/` hold the factor, the ceiling and the draw order. A table of its own, not rows of `opposition`, which is damage.",
+      "type": "object",
+      "const": {
+        "dodge": { "target": "dex", "striker": "dex" },
+        "block": { "target": "con", "striker": "str" },
+        "counter": { "target": "str", "striker": "dex" }
+      }
+    },
     "world_scale": {
       "description": "A whole number from 0 to 100, inclusive at both ends, on the same scale as `floor.json`'s `attribute_score` (RFC 0012 proposal). The one shared definition of the world scale: a shape's intensity, a floor's ambient intensity and a floor's resilience all point here, so they cannot diverge.",
       "type": "integer",
@@ -141,9 +155,9 @@
       ]
     },
     "resolution_condition_field": {
-      "description": "The event-context fields populated only once the verb resolves: `red`, `social_break`, and the infusion's `infused_type` and the momentum `streak` (RFC 0015 S3, proposals D-INFUSE and D-MOMENTUM). Legal in a Motif pattern `where` only: an Effect `when` is evaluated before they exist (RFC 0012 S3). `ctx.fallback` is no condition field at all.",
+      "description": "The event-context fields populated only once the verb resolves: `red`, `social_break`, the infusion's `infused_type` and the momentum `streak` (RFC 0015 S3, proposals D-INFUSE and D-MOMENTUM), and the clash's `met_by`, `pressure` and `opening` (RFC 0020 S2, proposal D-CLASHFIELDS). Legal in a Motif pattern `where` only: an Effect `when` is evaluated before they exist (RFC 0012 S3). `ctx.fallback` is no condition field at all.",
       "type": "string",
-      "enum": ["red", "social_break", "infused_type", "streak"]
+      "enum": ["red", "social_break", "infused_type", "streak", "met_by", "pressure", "opening"]
     },
     "world_condition_field": {
       "description": "Fields read off the world rather than the event: a terrain cell's type and the last event's damage type (both `damage_type`, D-TYPE) and how many opponents are in reach. Legal in an Effect `when` only: a Motif pattern `where` is evaluated over a replayed event, which carries no world state (D-READ). Not shown to the model yet (RFC 0012 S3).",
@@ -298,7 +312,7 @@
       ]
     },
     "resolution_condition_leaf": {
-      "description": "One comparison on a `resolution_condition_field`. Any of the four may be absent from an event's ctx, and an absent field matches no op, `ne` included; `red ne null` means a roll happened. `infused_type` compares against a `damage_type`, never null, and `streak` against a number.",
+      "description": "One comparison on a `resolution_condition_field`. Any of the seven may be absent from an event's ctx, and an absent field matches no op, `ne` included; `red ne null` means a roll happened. `infused_type` compares against a `damage_type`, never null, and `streak` against a number. `met_by` compares against a `met_by` member, never null, `pressure` against a number, and `opening` against `true` alone, so an event with no opening is asked for as `not` over `opening eq true`.",
       "oneOf": [
         {
           "type": "object",
@@ -385,6 +399,66 @@
           },
           "required": ["field", "op", "value"],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["met_by"] },
+            "op": { "enum": ["eq", "ne"] },
+            "value": { "$ref": "#/$defs/met_by" }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["met_by"] },
+            "op": { "enum": ["in"] },
+            "value": { "type": "array", "items": { "$ref": "#/$defs/met_by" } }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["pressure"] },
+            "op": { "enum": ["lt", "le", "gt", "ge", "eq", "ne"] },
+            "value": { "type": "number" }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["pressure"] },
+            "op": { "enum": ["in"] },
+            "value": { "type": "array", "items": { "type": "number" } }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["opening"] },
+            "op": { "enum": ["eq", "ne"] },
+            "value": { "type": "boolean", "const": true }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["opening"] },
+            "op": { "enum": ["in"] },
+            "value": { "type": "array", "items": { "type": "boolean", "const": true } }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
         }
       ]
     },
@@ -434,7 +508,7 @@
       ]
     },
     "condition": {
-      "description": "The Effect `when` grammar: a predicate tree over the context a verb is about to resolve in. A leaf reads an `event_condition_field` or one of the world fields (`world_condition_field`); `red`, `social_break`, `infused_type` and `streak` are not legal here, since a `when` is evaluated before the verb resolves. A Motif pattern `where` uses `where_condition` instead (RFC 0012 S3).",
+      "description": "The Effect `when` grammar: a predicate tree over the context a verb is about to resolve in. A leaf reads an `event_condition_field` or one of the world fields (`world_condition_field`); `red`, `social_break`, `infused_type`, `streak`, `met_by`, `pressure` and `opening` are not legal here, since a `when` is evaluated before the verb resolves. A Motif pattern `where` uses `where_condition` instead (RFC 0012 S3).",
       "oneOf": [
         {
           "type": "object",
@@ -471,7 +545,7 @@
       ]
     },
     "where_condition": {
-      "description": "The Motif pattern `where` grammar: a predicate tree over a recorded event's ctx. A leaf reads an `event_condition_field` or a `resolution_condition_field`, so `red`, `social_break`, `infused_type` and `streak` are legal here. World fields are not legal here: a replayed event carries no world state (D-READ). An Effect `when` uses `condition` instead (RFC 0012 S3).",
+      "description": "The Motif pattern `where` grammar: a predicate tree over a recorded event's ctx. A leaf reads an `event_condition_field` or a `resolution_condition_field`, so `red`, `social_break`, `infused_type`, `streak`, `met_by`, `pressure` and `opening` are legal here. World fields are not legal here: a replayed event carries no world state (D-READ). An Effect `when` uses `condition` instead (RFC 0012 S3).",
       "oneOf": [
         {
           "type": "object",
