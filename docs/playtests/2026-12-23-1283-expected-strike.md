@@ -250,15 +250,16 @@ fall.
 
 ## Reproducing
 
-Check out the commit above and save the three scripts below in a scratch
-directory, named by its absolute path. From the repo root:
+This report and its captures do not exist at the commit above. First save the
+three scripts below in a scratch directory outside the tracked tree, named by
+its absolute path. Then check out that commit and, from the repo root:
 
 ```bash
 env XDG_DATA_HOME="$(git rev-parse --path-format=absolute --git-path isekai-godot-data)" \
   godot --headless --path game --import
 python3 -I <scratch>/runner.py <scratch>
 python3 -I <scratch>/aggregate.py <scratch>/repeat1.jsonl <scratch>/repeat2.jsonl
-cd oracle && uv run python - ../docs/playtests/captures/2026-12-23-1283-expected-strike/full_run_results.jsonl < <scratch>/model.py
+cd oracle && uv run python - <scratch>/repeat1.jsonl < <scratch>/model.py
 ```
 
 `repeat1.jsonl` is the committed captures file. The runner gives Godot the same
@@ -489,7 +490,7 @@ if __name__ == "__main__":
 ```python
 """The #1283 growth layers (L0, L1, L2) and deeper floors, from the oracle's own functions.
 
-usage, from oracle/: uv run python - ../docs/playtests/captures/2026-12-23-1283-expected-strike/full_run_results.jsonl < model.py
+usage, from oracle/: uv run python - <scratch>/repeat1.jsonl < <scratch>/model.py
 """
 
 import json
