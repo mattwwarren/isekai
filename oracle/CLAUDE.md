@@ -622,7 +622,7 @@ WHERE jsonb_path_exists(document, '$.spawns[*] ? (exists(@.attributes) || exists
    OR jsonb_path_exists(document, '$.boss ? (exists(@.attributes) || exists(@.resist))');
 ```
 
-The point pool (RFC 0021 A1, #1284; proposals D-FLOORPOINTS, D-ENCOUNTER, D-RANK,
+The point pool (RFC 0021 A1, #1284, and A2, #1286; proposals D-FLOORPOINTS, D-ENCOUNTER, D-RANK,
 D-SPEND and D-POINTWRITER, not yet in ARCHITECTURE.md). With `ISEKAI_FLOOR_POINTS` on
 (default off; see Settings), `floors/encounters.py` places a non-boss floor's
 hostiles in place of `roster.generate_roster`: a pool of `20 + 2 * floor` points,
@@ -648,13 +648,14 @@ at most one encounter a room of at most 4, 6 or 7 points by depth, every body a
   `ISEKAI_SPAWN_ATTRIBUTES` is off, and holds a grunt's `con` within 8 of the
   floor's base, so a grunt falls to one expected strike whatever its archetype,
   jitter, `guard` or the world's answer.
-- A `roster_mix` does nothing to such a floor until A2 (#1286) scales the pool: a
-  ranked count is never scaled. `rotation_moves_applied` still reports the stored
-  shift, beside `roster_shift_deferred`.
+- A `roster_mix` scales the pool (D-GROW): `floor_pool(floor, shift)` takes the
+  floor's summed, clamped shift once, rounded half up, before placement. Caps,
+  rooms and counts are never scaled, so a seed's head-count need not follow the
+  shift's direction. It applies whether or not `ISEKAI_SPAWN_ATTRIBUTES` is on.
 - Logs from `floors.service`, once, for the winning insert:
   `floor_points_unplaced` (WARNING; `world`, `floor`, `rotation`, `pool`,
-  `placed`, `unplaced`), when the rooms cannot hold the pool, and
-  `roster_shift_deferred` (WARNING; `world`, `floor`, `rotation`, `shift`).
+  `placed`, `unplaced`), when the rooms cannot hold the pool. `pool` is the
+  shifted pool, or the floor's own when no move applied.
 - `contract/fixtures/point_pool/01_tables.json` holds the constants for the
   offline generator (B3), tied to this side by
   `tests/unit/floors/test_point_pool_parity.py`.
@@ -894,7 +895,8 @@ process's `ORACLE_OFFER_DEADLINE_S`.
 The rotation grammar (RFC 0010 A5, D-GROW)
 is what the stair grows between rotations, in the contract's
 grammar (`contract/schema/rotation.json`): `roster_mix` shifts one floor's
-hostile head-count within +/-0.25, `add_standing` adds one persona on a
+hostile head-count, or its point pool under `ISEKAI_FLOOR_POINTS`, within
++/-0.25, `add_standing` adds one persona on a
 floor from the decade's remaining headroom, kin to somebody the previous run's
 record shows killed there (a kin move with no headroom is stored, not applied,
 and counted in `kin_dropped`; see the persona allotment under Floors), and

@@ -888,7 +888,7 @@ The points and caps live in three places: `schema/floor.json`, the oracle's
 `ContractFloorChecks`. `test_floor_point_pool.py` and
 `test_contract_floor_points.gd` each tie their side's copy to the schema's.
 
-### What the oracle writes (RFC 0021 A1)
+### What the oracle writes (RFC 0021 A1, A2)
 
 With `ISEKAI_FLOOR_POINTS` on, a newly generated floor spends a pool of points
 on encounters instead of placing one pack in each chamber:
@@ -898,8 +898,9 @@ on encounters instead of placing one pack in each chamber:
   points is spent. A `unique` also carries `name`.
 - An encounter has one room to itself, and a miniboss event's room has none.
 - `point_total` is present on every floor except a boss floor, which has no
-  hostile spawn and omits the key. It is below the pool on a floor too deep for
-  its rooms; the oracle logs the difference as `floor_points_unplaced`.
+  hostile spawn and omits the key. It is below the floor's pool, after any
+  `roster_mix` shift, on a floor too deep for its rooms; the oracle logs the
+  difference as `floor_points_unplaced`.
 - `might` is already in `strike_power` and in `attributes.str`, `guard` in
   `attributes.con`, and `speed` in `speed`. A reader applies the numbers and
   never adds a spend a second time. `big_blow` is in no number: it is only in
@@ -907,8 +908,9 @@ on encounters instead of placing one pack in each chamber:
 - A ranked spawn carries `attributes` even when `ISEKAI_SPAWN_ATTRIBUTES` is
   `false`: its spends are bought onto a neutral block, 50 in each. `resist` and
   `blow_type` still follow `ISEKAI_SPAWN_ATTRIBUTES`.
-- A rotation's `roster_mix` does nothing to such a floor until A2 (#1286) scales
-  the pool with it. The oracle logs `roster_shift_deferred`.
+- A rotation's `roster_mix` scales the floor's pool by `1 + shift`, rounded half
+  up, once, before anything is placed. Encounter caps, rooms and every `count`
+  are unscaled, so the number of bodies need not follow the shift's direction.
 
 ### The point pool parity vectors
 
