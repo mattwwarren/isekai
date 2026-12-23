@@ -289,14 +289,24 @@ class TestTables:
 
 
 class TestDeterminism:
-    @pytest.mark.parametrize("floor", [0, 5, 31])
+    @pytest.mark.parametrize("floor", [0, 3, 5, 15, OVERFLOW_FLOOR])
     def test_equal_inputs_give_equal_encounters(self, floor: int) -> None:
-        rooms = _rooms(floor, 7)
-        first = encounters.generate_encounters(floor, 7, rooms, stat_blocks=True)
+        cases = _sweep(floor, True)
         random.seed(1)
         keyed_random(7, floor, encounters.MIX_KIND, "encounter:other").random()
 
-        assert encounters.generate_encounters(floor, 7, rooms, stat_blocks=True) == first
+        for case in cases:
+            rebuilt = encounters.generate_encounters(floor, case.seed, case.rooms, stat_blocks=True)
+            assert rebuilt == list(case.spawns)
+
+    @pytest.mark.parametrize("floor", [5, 15])
+    def test_the_rebuilt_miniboss_floors_close_rooms(self, floor: int) -> None:
+        chambers = {
+            seed: sum(room.kind is RoomKind.CHAMBER for room in layout.generate_layout(floor, seed).rooms)
+            for seed in SEEDS
+        }
+
+        assert any(len(_rooms(floor, seed)) < count for seed, count in chambers.items())
 
     def test_the_seed_moves_the_encounters(self) -> None:
         rooms = _rooms(3, 7)
