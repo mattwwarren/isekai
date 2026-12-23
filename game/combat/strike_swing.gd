@@ -55,10 +55,12 @@ static func resolve(
 	if not attack.lands_on(target.height_layer):
 		_stamp_strike(attacker, target, false)
 		return "fail"
-	var reaction := Clash.react(attacker, target)
+	var record := {}
+	spec.set_meta(Clash.META_KEY, record)
+	var reaction := Clash.react(attacker, target, record)
 	if reaction == Clash.DODGE or reaction == Clash.COUNTER:
 		if reaction == Clash.COUNTER:
-			Clash.answer_counter(attacker, target)
+			Clash.answer_counter(attacker, target, record)
 		_stamp_strike(attacker, target, false)
 		return "fail"
 	var guard: VerbController = target.verb_controller

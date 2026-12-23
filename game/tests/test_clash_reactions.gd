@@ -60,10 +60,14 @@ func test_a_drawn_counter_turns_the_strike_and_staggers_nobody() -> void:
 	assert_int(_enemy.last_dodge_at_ms).is_equal(0)
 
 
+## Apart from the `none` it names (B5).
 func test_no_reaction_is_the_strike_as_it_was() -> void:
 	assert_bool(ClashSupport.seed_for(_arena, _player, _enemy, Clash.NONE)).is_true()
 	var seed_used := _arena.run_state.run_seed
 	var drawn := _strike_record()
+	var ctx: Dictionary = drawn[2][0]["ctx"]
+	assert_str(ctx[ContractConditionChecks.EVENT_CTX_MET_BY_FIELD]).is_equal(Clash.NONE)
+	ctx.erase(ContractConditionChecks.EVENT_CTX_MET_BY_FIELD)
 
 	_stand_up(false)
 	_arena.run_state.run_seed = seed_used
