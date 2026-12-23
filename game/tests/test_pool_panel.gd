@@ -372,6 +372,13 @@ func test_the_panel_is_clear_of_the_docked_battle_bar() -> void:
 # --- The refusal flash (RFC 0018 H4) ------------------------------------------
 
 
+## The refusal flash lasts `mana_gate_flash_ms` of wall clock, which a loaded host
+## spends inside the settle's three frames. A case asserts the refusal started it,
+## then holds its deadline open while the panel repaints.
+func _hold_refusal_flash_open() -> void:
+	_player.hit_feedback_component._mana_flash_until_ms = Time.get_ticks_msec() + 60_000
+
+
 ## A refused social verb flashes the row of the pool that was short, in that
 ## pool's hue, and no other row. The local body's over-body bars are hidden, so
 ## this row is the only place its own refusal can show.
@@ -390,10 +397,11 @@ func test_a_mana_short_refusal_lights_only_the_mana_row() -> void:
 		"persuade", {"target": fight["enemy"], "infusion": "heat"}
 	)
 	assert_str(event["outcome"]).is_equal("fail")
+	assert_bool(_player.hit_feedback_component.is_pool_flashing("mana")).is_true()
+	_hold_refusal_flash_open()
 	await StatusSupport.settle(self)
 
 	var panel := _panel()
-	assert_bool(_player.hit_feedback_component.is_pool_flashing("mana")).is_true()
 	TestSupport.assert_color(
 		self, panel.bar_track_color(&"mana"), UITokens.POOL_MANA, "the short mana row lights"
 	)
@@ -418,10 +426,11 @@ func test_a_body_short_refusal_lights_only_the_body_row() -> void:
 	assert_bool(TestSupport.pin_failed_red_roll(_arena, _player)).is_true()
 	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": fight["enemy"]})
 	assert_str(event["outcome"]).is_equal("fail")
+	assert_bool(_player.hit_feedback_component.is_pool_flashing("body")).is_true()
+	_hold_refusal_flash_open()
 	await StatusSupport.settle(self)
 
 	var panel := _panel()
-	assert_bool(_player.hit_feedback_component.is_pool_flashing("body")).is_true()
 	TestSupport.assert_color(
 		self, panel.bar_track_color(&"body"), UITokens.POOL_BODY, "the short body row lights"
 	)
