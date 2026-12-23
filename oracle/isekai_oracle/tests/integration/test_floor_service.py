@@ -44,6 +44,7 @@ from isekai_oracle.floors.service import (
     register_generation_job_scheduler,
     seed_for_world,
 )
+from isekai_oracle.floors.store import read_record
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.generation_job import GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
@@ -1442,7 +1443,6 @@ class TestFloorPoints:
     ) -> None:
         world = f"{WORLD}-points-race"
         both_missed = asyncio.Barrier(2)
-        read_record = service.read_record
 
         async def _read_together(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:
             """Hold each miss until the other has missed too, so both calls build a floor."""
