@@ -16,4 +16,11 @@ mkdir -p "${output_dir}"
 "${repo_root}/scripts/export-godot.sh" "Linux" "${output_dir}/isekai-linux.x86_64"
 "${repo_root}/scripts/export-godot.sh" "Windows Desktop" "${output_dir}/isekai-windows.exe"
 
+license_dir="${output_dir}/licenses"
+mkdir -p "${license_dir}"
+cp "${repo_root}/game/assets/fonts/Inter-OFL.txt" "${license_dir}/Inter-OFL.txt"
+cp "${repo_root}/game/assets/fonts/SourceSerif4-OFL.txt" "${license_dir}/SourceSerif4-OFL.txt"
+cp "${repo_root}/game/licenses/godot.txt" "${license_dir}/godot.txt"
+cp "${repo_root}/game/addons/gdUnit4/LICENSE" "${license_dir}/gdUnit4-LICENSE.txt"
+
 printf 'desktop builds written to %s\n' "${output_dir}"
