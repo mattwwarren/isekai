@@ -1,5 +1,5 @@
 {
-  "_reason": "Golden vectors for the shared Condition tree (RFC 0012 B7): each case is a condition, the ctx it is evaluated over and the verdict, hand-derived from the grammar and never copied from either evaluator's output (D-SPLIT). ctx is one flat mapping, absent meaning the key is missing: the oracle evaluator reads it whole, which equals the game's event ctx union its world; the game splits it, world fields to the world and every other key to the event ctx. That split is a game-runtime API, A5 (#694) owns any oracle-side split, and in the game a world leaf reads only the world, never a same-named event key. An absent datum makes its leaf false under every op, ne included, and all/any/not stay plain boolean, so ne and not-eq differ on an absent datum: 'terrain ne heat' is false and 'not terrain eq heat' is true. placement is where (a resolution field: red, social_break, infused_type, streak), when (a world field) or both (event fields only). Malformed actuals (a boolean under a numeric field, where Python's True == 1 and GDScript disagree) are left out on purpose: no typed producer emits them.",
+  "_reason": "Golden vectors for the shared Condition tree (RFC 0012 B7): each case is a condition, the ctx it is evaluated over and the verdict, hand-derived from the grammar and never copied from either evaluator's output (D-SPLIT). ctx is one flat mapping, absent meaning the key is missing: the oracle evaluator reads it whole, which equals the game's event ctx union its world; the game splits it, world fields to the world and every other key to the event ctx. That split is a game-runtime API, A5 (#694) owns any oracle-side split, and in the game a world leaf reads only the world, never a same-named event key. An absent datum makes its leaf false under every op, ne included, and all/any/not stay plain boolean, so ne and not-eq differ on an absent datum: 'terrain ne heat' is false and 'not terrain eq heat' is true. placement is where (a resolution field: red, social_break, infused_type, streak, met_by, pressure, opening), when (a world field) or both (event fields only). Malformed actuals (a boolean under a numeric field, where Python's True == 1 and GDScript disagree) are left out on purpose: no typed producer emits them.",
   "cases": [
     { "id": "hp_pct_eq_true", "placement": "both", "condition": { "field": "hp_pct", "op": "eq", "value": 30 }, "ctx": { "hp_pct": 30 }, "expect": true },
     { "id": "hp_pct_ne_false", "placement": "both", "condition": { "field": "hp_pct", "op": "ne", "value": 30 }, "ctx": { "hp_pct": 30 }, "expect": false },
@@ -158,6 +158,34 @@
     { "id": "streak_absent_not_ne_zero_true", "placement": "where", "condition": { "not": { "field": "streak", "op": "ne", "value": 0 } }, "ctx": { "hp_pct": 30 }, "expect": true },
     { "id": "streak_absent_ge_zero_false", "placement": "where", "condition": { "field": "streak", "op": "ge", "value": 0 }, "ctx": { "hp_pct": 30 }, "expect": false },
     { "id": "infused_streak_all_true", "placement": "where", "condition": { "all": [{ "field": "infused_type", "op": "eq", "value": "heat" }, { "field": "streak", "op": "ge", "value": 2 }, { "field": "hp_pct", "op": "lt", "value": 50 }] }, "ctx": { "infused_type": "heat", "streak": 2, "hp_pct": 30 }, "expect": true },
+
+    { "id": "met_by_eq_true", "placement": "where", "condition": { "field": "met_by", "op": "eq", "value": "counter" }, "ctx": { "met_by": "counter" }, "expect": true },
+    { "id": "met_by_eq_false", "placement": "where", "condition": { "field": "met_by", "op": "eq", "value": "dodge" }, "ctx": { "met_by": "counter" }, "expect": false },
+    { "id": "met_by_ne_true", "placement": "where", "condition": { "field": "met_by", "op": "ne", "value": "dodge" }, "ctx": { "met_by": "counter" }, "expect": true },
+    { "id": "met_by_in_true", "placement": "where", "condition": { "field": "met_by", "op": "in", "value": ["dodge", "counter"] }, "ctx": { "met_by": "counter" }, "expect": true },
+    { "id": "met_by_in_false", "placement": "where", "condition": { "field": "met_by", "op": "in", "value": ["dodge", "block"] }, "ctx": { "met_by": "counter" }, "expect": false },
+    { "id": "met_by_none_is_a_value_eq_true", "placement": "where", "condition": { "field": "met_by", "op": "eq", "value": "none" }, "ctx": { "met_by": "none" }, "expect": true },
+    { "id": "met_by_absent_eq_none_false", "placement": "where", "condition": { "field": "met_by", "op": "eq", "value": "none" }, "ctx": { "hp_pct": 30 }, "expect": false },
+    { "id": "met_by_absent_ne_false", "placement": "where", "condition": { "field": "met_by", "op": "ne", "value": "counter" }, "ctx": { "hp_pct": 30 }, "expect": false },
+
+    { "id": "pressure_eq_true", "placement": "where", "condition": { "field": "pressure", "op": "eq", "value": 1.5 }, "ctx": { "pressure": 1.5 }, "expect": true },
+    { "id": "pressure_ne_false", "placement": "where", "condition": { "field": "pressure", "op": "ne", "value": 1.5 }, "ctx": { "pressure": 1.5 }, "expect": false },
+    { "id": "pressure_lt_at_equal_false", "placement": "where", "condition": { "field": "pressure", "op": "lt", "value": 1.5 }, "ctx": { "pressure": 1.5 }, "expect": false },
+    { "id": "pressure_le_at_equal_true", "placement": "where", "condition": { "field": "pressure", "op": "le", "value": 1.5 }, "ctx": { "pressure": 1.5 }, "expect": true },
+    { "id": "pressure_gt_at_equal_false", "placement": "where", "condition": { "field": "pressure", "op": "gt", "value": 1.5 }, "ctx": { "pressure": 1.5 }, "expect": false },
+    { "id": "pressure_ge_at_equal_true", "placement": "where", "condition": { "field": "pressure", "op": "ge", "value": 1.5 }, "ctx": { "pressure": 1.5 }, "expect": true },
+    { "id": "pressure_in_true", "placement": "where", "condition": { "field": "pressure", "op": "in", "value": [0.5, 1.5] }, "ctx": { "pressure": 1.5 }, "expect": true },
+    { "id": "pressure_in_false", "placement": "where", "condition": { "field": "pressure", "op": "in", "value": [0.5, 2] }, "ctx": { "pressure": 1.5 }, "expect": false },
+    { "id": "pressure_absent_ge_zero_false", "placement": "where", "condition": { "field": "pressure", "op": "ge", "value": 0 }, "ctx": { "hp_pct": 30 }, "expect": false },
+    { "id": "pressure_absent_ne_false", "placement": "where", "condition": { "field": "pressure", "op": "ne", "value": 1.5 }, "ctx": { "hp_pct": 30 }, "expect": false },
+
+    { "id": "opening_eq_true", "placement": "where", "condition": { "field": "opening", "op": "eq", "value": true }, "ctx": { "opening": true }, "expect": true },
+    { "id": "opening_ne_false", "placement": "where", "condition": { "field": "opening", "op": "ne", "value": true }, "ctx": { "opening": true }, "expect": false },
+    { "id": "opening_in_true", "placement": "where", "condition": { "field": "opening", "op": "in", "value": [true] }, "ctx": { "opening": true }, "expect": true },
+    { "id": "opening_absent_eq_false", "placement": "where", "condition": { "field": "opening", "op": "eq", "value": true }, "ctx": { "hp_pct": 30 }, "expect": false },
+    { "id": "opening_absent_ne_false", "placement": "where", "condition": { "field": "opening", "op": "ne", "value": true }, "ctx": { "hp_pct": 30 }, "expect": false },
+    { "id": "opening_absent_not_eq_true", "placement": "where", "condition": { "not": { "field": "opening", "op": "eq", "value": true } }, "ctx": { "hp_pct": 30 }, "expect": true },
+    { "id": "clash_all_true", "placement": "where", "condition": { "all": [{ "field": "met_by", "op": "eq", "value": "counter" }, { "field": "pressure", "op": "ge", "value": 1.2 }] }, "ctx": { "met_by": "counter", "pressure": 1.5 }, "expect": true },
 
     { "id": "terrain_eq_true", "placement": "when", "condition": { "field": "terrain", "op": "eq", "value": "heat" }, "ctx": { "terrain": "heat" }, "expect": true },
     { "id": "terrain_eq_false", "placement": "when", "condition": { "field": "terrain", "op": "eq", "value": "chill" }, "ctx": { "terrain": "heat" }, "expect": false },

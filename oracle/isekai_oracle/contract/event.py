@@ -9,9 +9,13 @@ from pydantic import Field, field_validator, model_validator
 from isekai_oracle.contract.common import (
     EVENT_CTX_FALLBACK_FIELD,
     EVENT_CTX_INFUSED_TYPE_FIELD,
+    EVENT_CTX_MET_BY_FIELD,
+    EVENT_CTX_OPENING_FIELD,
+    EVENT_CTX_PRESSURE_FIELD,
     EVENT_CTX_STREAK_FIELD,
     ContractModel,
     DamageType,
+    MetBy,
     NonEmptyStr,
     Outcome,
     Percent,
@@ -132,6 +136,26 @@ class EventCtx(ContractModel):
     float or a bool is refused even where JSON Schema would take ``1.0``.
     Optional and never null.
     """
+    met_by: MetBy | None = None
+    """How the struck body met this blow (RFC 0020 S2, proposal D-CLASHFIELDS).
+
+    Optional and never null: absent means no clash was stamped, and
+    ``none`` that no reaction met the blow.
+    """
+    pressure: Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)] | None = None
+    """How hard the striker was pressed when a counter met its blow (RFC 0020 S2, proposal D-CLASHFIELDS).
+
+    A sum of weighted gaps, so at least 0 and uncapped. That it rides only with
+    a counter is the authority's rule, not one the model enforces. Strict, so a
+    bool or a numeric string is refused; an int is still a number. Optional and
+    never null.
+    """
+    opening: Literal[True] | None = None
+    """True only when this blow spent an opening on its target (RFC 0020 S2, proposal D-CLASHFIELDS).
+
+    ``const true`` in the schema, as ``fallback`` is: omission is the only way
+    to say none was spent.
+    """
 
     @field_validator(EVENT_CTX_INFUSED_TYPE_FIELD, mode="before")
     @classmethod
@@ -164,6 +188,36 @@ class EventCtx(ContractModel):
         """The schema has no null branch; omitted is the only unstamped form (RFC 0015 S3)."""
         if value is None:
             msg = f"{EVENT_CTX_STREAK_FIELD} must be omitted, not null: absent means no streak was stamped"
+            raise ValueError(msg)
+        return value
+
+    @field_validator(EVENT_CTX_MET_BY_FIELD, mode="before")
+    @classmethod
+    def _met_by_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; omitted is the only unstamped form (RFC 0020 S2)."""
+        if value is None:
+            msg = f"{EVENT_CTX_MET_BY_FIELD} must be omitted, not null: absent means no clash was stamped"
+            raise ValueError(msg)
+        return value
+
+    @field_validator(EVENT_CTX_PRESSURE_FIELD, mode="before")
+    @classmethod
+    def _pressure_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; omitted is the only unstamped form (RFC 0020 S2)."""
+        if value is None:
+            msg = f"{EVENT_CTX_PRESSURE_FIELD} must be omitted, not null: absent means no counter pressed the striker"
+            raise ValueError(msg)
+        return value
+
+    @field_validator(EVENT_CTX_OPENING_FIELD, mode="before")
+    @classmethod
+    def _opening_is_true_or_absent(cls, value: object) -> object:
+        """``const true`` (RFC 0020 S2), judged by identity for ``_fallback_is_true_or_absent``'s reason."""
+        if value is None:
+            msg = f"{EVENT_CTX_OPENING_FIELD} must be omitted, not null: absent means no opening was spent"
+            raise ValueError(msg)
+        if value is not True:
+            msg = f"{EVENT_CTX_OPENING_FIELD} must be true when present: absent means no opening was spent"
             raise ValueError(msg)
         return value
 

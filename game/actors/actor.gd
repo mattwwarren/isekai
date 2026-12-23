@@ -217,7 +217,9 @@ var last_mana_gate_fail_pool := ""
 ##
 ## One deadline, in this body's own turns (D-BACKLASH): the backlash ends once
 ## `turns_taken` reaches `active_backlash_until_turn`, whatever anyone else did
-## meanwhile, and there is no wall-clock fallback.
+## meanwhile, and there is no wall-clock fallback. An action the clock does not
+## count, taken off it by a real-time state machine, lowers the deadline by one
+## instead (`BacklashRemap.spend_off_clock_turn`).
 var active_backlash_id := ""
 var active_backlash_op := ""
 var active_backlash_data: Dictionary = {}

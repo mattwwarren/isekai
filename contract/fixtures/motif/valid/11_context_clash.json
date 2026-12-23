@@ -1,0 +1,16 @@
+{
+  "id": "motif:strike-into-a-clash",
+  "kind": "context",
+  "threshold": 3,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "strike",
+    "where": {
+      "all": [
+        { "field": "met_by", "op": "in", "value": ["dodge", "counter"] },
+        { "field": "pressure", "op": "ge", "value": 1.2 },
+        { "field": "opening", "op": "eq", "value": true }
+      ]
+    }
+  }
+}

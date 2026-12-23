@@ -442,20 +442,21 @@ sets, and two placements built from them:
   of `event.json`'s ctx): `hp_pct`, `mana_pct`, `exhaustion`, `distance`,
   `enemies_in_range`, `ms_since_last_verb`, `telegraph_tier`, `floor`,
   `target_kind`, `last_verbs`, `target_will_pct`.
-- `resolution_condition_field`: `red`, `social_break`, `infused_type` and
-  `streak`, populated only once the verb resolves (the last two RFC 0015 S3,
-  below).
+- `resolution_condition_field`: `red`, `social_break`, `infused_type`,
+  `streak`, `met_by`, `pressure` and `opening`, seven, populated only once the
+  verb resolves (`infused_type` and `streak` RFC 0015 S3, the last three RFC
+  0020 S2, both below).
 - `world_condition_field`: `terrain` and `last_damage_type` (each a
   `damage_type`, D-TYPE) and `opponents_in_reach`, read off the world rather
   than the event.
 
 A Motif pattern's `where` (`where_condition`) is evaluated over a recorded
-event's ctx, so it admits the event and resolution fields: fifteen, every key
+event's ctx, so it admits the event and resolution fields: eighteen, every key
 `EventCtx` has except the optional `body_pct` and `fallback`. World fields are not legal there, since a replayed event carries
 no world state (D-READ). An Effect `when` (`condition`, the name kept so
 `effect.json` is untouched) is evaluated before the verb resolves, so it admits
-the event and world fields, fourteen; `red`, `social_break`, `infused_type` and
-`streak` do not exist yet when it runs. No top-level Event key is a condition field: `verb`, `outcome`,
+the event and world fields, fourteen; none of the seven resolution fields
+exists yet when it runs. No top-level Event key is a condition field: `verb`, `outcome`,
 `actor_turn`, `damage_type` and the rest are never handed to either evaluator,
 only `ctx` is. An attribute (`attr.dex`, `dex`) is an unknown field: no condition
 reads an attribute (D-READ). D-READ and D-TYPE are in ARCHITECTURE.md (RFC 0012).
@@ -488,8 +489,13 @@ Value types, grouped as the leaf `oneOf` groups them:
 - `infused_type` takes a `damage_type` under `eq` and `ne`, and an array of
   them under `in`, never null: an uninfused verb cannot be asked for. No
   ordering op.
-- `streak` takes a number under `lt`, `le`, `gt`, `ge`, `eq` and `ne`, and an
-  array of numbers under `in`, as the other numeric fields do.
+- `streak` and `pressure` take a number under `lt`, `le`, `gt`, `ge`, `eq` and
+  `ne`, and an array of numbers under `in`, as the other numeric fields do.
+- `met_by` takes one of `none`, `block`, `dodge` and `counter` under `eq` and
+  `ne`, and an array of them under `in`, never null. No ordering op.
+- `opening` takes `true` alone under `eq` and `ne`, and an array of it under
+  `in`. No ordering op. `opening ne true` therefore never holds: an event with
+  no opening is asked for as `not (opening eq true)`.
 
 Five failures, each with its own signal on each side:
 
@@ -507,8 +513,8 @@ Five failures, each with its own signal on each side:
 - A world field under a motif's `where`, at any depth. Oracle
   `condition_world_field_in_where`; game `<where>.field: <v> reads the world and
   is legal under when only`.
-- A resolution field (`red`, `social_break`, `infused_type`, `streak`) under an
-  effect's `when`, at any depth. Oracle
+- A resolution field (`red`, `social_break`, `infused_type`, `streak`,
+  `met_by`, `pressure`, `opening`) under an effect's `when`, at any depth. Oracle
   `condition_resolution_field_in_when`; game `<where>.field: <v> is known only
   after the verb resolves and is legal under where only`.
 
@@ -534,9 +540,10 @@ same holds for the event fields the sim holds constant (`distance`,
 ever satisfies at the tier. A condition the sim does measure is priced by the
 share of baseline rounds in which it holds. The mining prompt already lists the
 thirteen `where` fields. It still lists exactly those thirteen after RFC 0015
-S3: `UNEXPOSED_WHERE_FIELDS` in `oracle/isekai_oracle/invention/schema.py` holds
-`infused_type` and `streak` back, so the mining prompt hash does not move and a
-mined motif cannot read a field an older game refuses.
+S3 and RFC 0020 S2: `UNEXPOSED_WHERE_FIELDS` in
+`oracle/isekai_oracle/invention/schema.py` holds `infused_type`, `streak`,
+`met_by`, `pressure` and `opening` back, so the mining prompt hash does not move
+and a mined motif cannot read a field an older game refuses.
 
 The model-facing schema offers `hp_pct` in branches of its own, its value (and
 each `in` item) a number from 1 to 100 with the schema's one `description`,
@@ -2074,7 +2081,7 @@ Every expected value is derived by hand from the grammar, never copied from
 either evaluator's output (D-SPLIT).
 
 `placement` is `where` for a case reading `red`, `social_break`,
-`infused_type` or `streak`, `when` for
+`infused_type`, `streak`, `met_by`, `pressure` or `opening`, `when` for
 one reading a world field (`terrain`, `last_damage_type`,
 `opponents_in_reach`) and `both` for one reading event fields only. Each case is
 legal in its placement, and both readers check it.
@@ -2402,6 +2409,48 @@ WHERE jsonb_path_exists(events, '$[*].ctx ? (exists(@.infused_type) || exists(@.
 The game stamps `infused_type`, `fallback` and `streak` now (B4 made the
 `streak` term live), so the check is live for all three.
 
+### The clash on the event (RFC 0020 S2)
+
+RFC 0020's D-CLASHFIELDS is a proposal, not yet in ARCHITECTURE.md: a strike's
+Event names, in flat fields, how the struck body met the blow. Fields, all
+optional on `event.json`'s ctx, absent and never null:
+
+- `ctx.met_by`, a `common.json#/$defs/met_by`: `none`, `block`, `dodge` or
+  `counter`. `counter` is the reaction; `parry`, the verb whose cost it pays, is
+  refused.
+- `ctx.pressure`, a finite number at or above 0 with no maximum: how hard the
+  striker was pressed when a counter met its blow. The oracle is strict (a
+  string or a boolean is refused; an integer is a number).
+- `ctx.opening`, `const true`, present only when the blow spent an opening.
+  `false` is refused: omission is the only way to say none was spent.
+
+The schema has no cross-field rule. That `pressure` rides only with a counter is
+the authority's rule, as `infused_type` equalling `damage_type` is.
+
+All three are `resolution_condition_field`s: legal in a motif `where`, refused in
+an effect `when` (`condition_resolution_field_in_when`). No game build stamps
+them yet; B5 (#1227) does.
+
+The models see none of them. `UNEXPOSED_WHERE_FIELDS` leaves them out of the
+mining excerpt, and `skill_output_schema` leaves the `MetBy` definition out of
+the skill schema, so no prompt hash moves. A mined motif therefore cannot read a
+clash until a later ticket exposes the fields.
+
+Deploy order: the fields flow game to oracle, and `EventCtx` is
+`extra="forbid"`, so the oracle ships on every instance before any game build
+that stamps them (B5). There is no `hello.capabilities` member, following the
+infusion fields above.
+
+Rollback rule: stored windows and mining jobs re-validate their events, as the
+section above records, so rolling the oracle back below RFC 0020 S2 after any
+event carrying a field is stored fails window load and mining. Before such a
+rollback, require 0 rows from:
+
+```
+SELECT count(*) FROM actor_event_window
+WHERE jsonb_path_exists(events, '$[*].ctx ? (exists(@.met_by) || exists(@.pressure) || exists(@.opening))');
+```
+
 ## The strike opposition vectors (RFC 0013 A2, proposal D-OPPOSE)
 
 `fixtures/strike_opposition/01_vectors.json` is the parity point for what a
@@ -2546,6 +2595,62 @@ The game's `SHOCK_MAX_PENDING_TICKS` (1400, twice `BASE_INTERVAL_TICKS`) is the
 reader's own bound on how far past now a stack of delays can push a hostile's
 `next_at`, not a vector. A delay applies to hostiles only until #959 designs
 the player's.
+
+## The clash table and its vectors (RFC 0020 S2)
+
+RFC 0020's D-ODDS is a proposal, not yet in ARCHITECTURE.md: a struck body's
+chance to react is a base rate times twice the gap curve, held to a ceiling.
+
+**The table.** `common.json#/$defs/clash` is the one clash table: which
+attributes each reaction is read off. It is keyed by the reaction (every
+`met_by` member but `none`), and each row names two keys of `floor.json`'s
+`attribute_block`: `target`, the struck body's, and `striker`, the attribute of
+the body that struck it. Its rows are `dodge` `dex` against `dex`, `block` `con`
+against `str`, and `counter` `str` against `dex`. It is a table of its own, not
+rows of the opposition table, which is damage. It is a `const` and no document
+validates against it, so it is pinned by
+`oracle/isekai_oracle/tests/unit/contract/test_clash_table.py` and
+`game/tests/test_clash_contract.gd`, not by any schema check. The pairs are
+contract; the base rates, the factor and the ceiling are tuning, and the table
+holds none of them.
+
+Its accessors are `isekai_oracle.contract.clash.clash_table()` and
+`ContractLoader.clash_table()`. Neither has a production caller yet: the game's
+`Clash` keeps its own `PAIRS` until B5 (#1227), with the game's suite holding the
+two equal, and the sim's twin is A2 (#1226).
+
+**The vectors.** `fixtures/clash_vectors/01_vectors.json` is a flat directory
+with no schema, and its keys are declared here:
+
+- `_reason`: annotation, stripped by the loaders.
+- `factor` and `ceiling`: `2.0` and `0.9`, tuning; each reader asserts its own
+  constant against them.
+- `order`: the draw order, `dodge`, `block`, `counter`.
+- `tolerance` and `decimals`: `1e-9` and `12`, the gap curve's.
+- `chance_cases`: `{id, base_rates, target, striker, expect}`. `target` holds
+  the struck body's `dex`, `con` and `str`, `striker` the striker's `dex` and
+  `str`. Each chance in `expect` is `min(base_rate * factor * gap, ceiling)`,
+  the gap taken at the row's pair, and `none` is what the three leave of 1. The
+  base rates are inputs, not an archetype's.
+- `pick_cases`: `{id, odds, sample, expect}`. The outcome is the first reaction
+  in `order` whose running total exceeds `sample`, else `none`. The odds are
+  binary-exact, so a sample on a boundary is exact.
+
+Every chance is derived by hand from a row of `fixtures/gap_curve/01_vectors.json`,
+never copied from either reader's output (D-SPLIT). `target_pairs` and
+`striker_pairs` tell a swapped attribute or a swapped side from the right pair,
+which `equals` cannot. The pick is pinned by sample and not by seed, because the
+two runtimes' generators differ; the game's seeded draws stay in
+`game/tests/fixtures/clash_vectors.json`.
+
+No matrix judges the directory and `scripts/sync-game-contract.sh` does not copy
+it into `game/contract/`; a reader takes it from the dev tree. Its readers are
+the two pin suites above, through `clash_vectors()` in
+`tests/helpers/contract_fixtures.py` and `ContractFixtures.clash_vectors`: the
+game's holds `Clash.chance`, `Clash.pick` and its three constants to the file,
+the oracle's checks the rows against the table and `balance.gap`, having no
+chance function yet. A retune of the factor or the ceiling edits this file in the
+same change.
 
 ## Hazards and terrain reads (RFC 0012 B10)
 

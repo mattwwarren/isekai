@@ -1,0 +1,11 @@
+{
+  "_reason": "a met_by condition compares against parry, the verb and not the reaction; the enum is none, block, dodge and counter (RFC 0020 S2, D-CLASHFIELDS)",
+  "id": "motif:strike-met-by-parry",
+  "kind": "context",
+  "threshold": 3,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "strike",
+    "where": { "field": "met_by", "op": "eq", "value": "parry" }
+  }
+}

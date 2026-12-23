@@ -125,6 +125,18 @@ class SocialBreakState(enum.StrEnum):
     FOLLOW = "follow"
 
 
+class MetBy(enum.StrEnum):
+    """How a struck body met a blow: the reaction it drew, or none (RFC 0020 S2, proposal D-CLASHFIELDS).
+
+    ``COUNTER`` is the reaction, not ``Verb.PARRY``, the verb whose cost it pays.
+    """
+
+    NONE = "none"
+    BLOCK = "block"
+    DODGE = "dodge"
+    COUNTER = "counter"
+
+
 class DownedOption(enum.StrEnum):
     """The five things a downed body may do (D-DOWNED, RFC 0007).
 
@@ -351,17 +363,32 @@ EVENT_CTX_FALLBACK_FIELD = "fallback"
 """The ``EventCtx`` key marking payment from the fallback pool (RFC 0015 S3)."""
 EVENT_CTX_STREAK_FIELD = "streak"
 """The ``EventCtx`` key for consecutive prior same-verb decisions (RFC 0015 S3)."""
+EVENT_CTX_MET_BY_FIELD = "met_by"
+"""The ``EventCtx`` key for how the struck body met the blow (RFC 0020 S2)."""
+EVENT_CTX_PRESSURE_FIELD = "pressure"
+"""The ``EventCtx`` key for how hard a countered striker was pressed (RFC 0020 S2)."""
+EVENT_CTX_OPENING_FIELD = "opening"
+"""The ``EventCtx`` key marking a blow that spent an opening (RFC 0020 S2)."""
 
 RESOLUTION_CONDITION_FIELDS: frozenset[str] = frozenset(
-    {"red", "social_break", EVENT_CTX_INFUSED_TYPE_FIELD, EVENT_CTX_STREAK_FIELD}
+    {
+        "red",
+        "social_break",
+        EVENT_CTX_INFUSED_TYPE_FIELD,
+        EVENT_CTX_STREAK_FIELD,
+        EVENT_CTX_MET_BY_FIELD,
+        EVENT_CTX_PRESSURE_FIELD,
+        EVENT_CTX_OPENING_FIELD,
+    }
 )
 """Populated only once the verb resolves, so legal in a motif's ``where`` only.
 
 An effect's ``when`` is evaluated before resolution, where none of them
 exists, so a ``when`` on any would always be false. ``infused_type`` and
-``streak`` joined in RFC 0015 S3 (proposals D-INFUSE, D-MOMENTUM); the
-optional ``EventCtx.fallback`` and ``EventCtx.body_pct`` are in no condition
-set. Mirrors ``common.json#/$defs/resolution_condition_field``.
+``streak`` joined in RFC 0015 S3 (proposals D-INFUSE, D-MOMENTUM), and
+``met_by``, ``pressure`` and ``opening`` in RFC 0020 S2 (proposal
+D-CLASHFIELDS); the optional ``EventCtx.fallback`` and ``EventCtx.body_pct``
+are in no condition set. Mirrors ``common.json#/$defs/resolution_condition_field``.
 """
 WORLD_CONDITION_FIELDS: frozenset[str] = frozenset({"terrain", "last_damage_type", "opponents_in_reach"})
 """Read off the world rather than the event, so legal in an effect's ``when`` only.
@@ -383,7 +410,8 @@ CONDITION_WORLD_FIELD_IN_WHERE = "condition_world_field_in_where"
 CONDITION_RESOLUTION_FIELD_IN_WHEN = "condition_resolution_field_in_when"
 """A ``RESOLUTION_CONDITION_FIELDS`` member in an effect's ``when``, at any depth.
 
-``red``, ``social_break``, ``infused_type`` or ``streak`` (RFC 0015 S3).
+``red``, ``social_break``, ``infused_type`` or ``streak`` (RFC 0015 S3), ``met_by``,
+``pressure`` or ``opening`` (RFC 0020 S2).
 """
 CONDITION_PCT_THRESHOLD = "condition_pct_threshold"
 """A threshold on ``hp_pct`` that is neither exactly 0 nor at least 1 (D-PCT, RFC 0013 S3).
@@ -458,6 +486,15 @@ def _is_damage_type(value: object) -> bool:
     return _is_member(value, DamageType)
 
 
+def _is_met_by(value: object) -> bool:
+    return _is_member(value, MetBy)
+
+
+def _is_true(value: object) -> bool:
+    """``const true``: ``False`` and a truthy ``1`` are refused, as the event refuses them."""
+    return value is True
+
+
 def _is_social_break(value: object) -> bool:
     return value is None or _is_member(value, SocialBreakState)
 
@@ -518,6 +555,7 @@ _CONDITION_FIELD_RULES: dict[str, _FieldRule] = {
             "floor",
             "opponents_in_reach",
             EVENT_CTX_STREAK_FIELD,
+            EVENT_CTX_PRESSURE_FIELD,
         ),
         _NUMBER,
     ),
@@ -527,6 +565,8 @@ _CONDITION_FIELD_RULES: dict[str, _FieldRule] = {
     "social_break": _FieldRule(holds=_is_social_break),
     "red": _FieldRule(holds=_is_red_roll),
     EVENT_CTX_INFUSED_TYPE_FIELD: _FieldRule(holds=_is_damage_type),
+    EVENT_CTX_MET_BY_FIELD: _FieldRule(holds=_is_met_by),
+    EVENT_CTX_OPENING_FIELD: _FieldRule(holds=_is_true),
     "terrain": _FieldRule(holds=_is_damage_type),
     "last_damage_type": _FieldRule(holds=_is_damage_type),
 }
