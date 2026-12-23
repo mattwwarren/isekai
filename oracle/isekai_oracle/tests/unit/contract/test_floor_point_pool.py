@@ -252,6 +252,19 @@ def test_the_schema_refuses_all_five_on_a_spawn_that_is_not_hostile() -> None:
     assert hostile_only["then"]["properties"] == dict.fromkeys(SPAWN_FIELDS, False)
 
 
+def test_a_rule_keyed_on_a_rank_never_matches_an_unranked_spawn() -> None:
+    """An ``if`` over an absent key holds vacuously, so each one requires the key it tests.
+
+    No document shows the difference: ``dependentRequired`` already refuses
+    ``spends`` without a ``rank``.
+    """
+    rules = validate.load_schema("floor")["$defs"]["spawn"]["allOf"]
+
+    keyed = [rule["if"] for rule in rules if "rank" in rule.get("if", {}).get("properties", {})]
+
+    assert [condition.get("required") for condition in keyed] == [["rank"], ["rank"]]
+
+
 def test_none_of_the_fields_is_required() -> None:
     schema = validate.load_schema("floor")
 
