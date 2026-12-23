@@ -73,7 +73,8 @@ The two-pool sim (RFC 0015 A1) moved the first group; removing the hits-taken
 exhaustion channel (#1171) moved the second and returned one RFC 0015 A1 move, and
 the slow ceiling of 0.25 (#1181) returned three of the second group's five to their
 frozen code. The in-fight body refill (#1258) returned nine rows to their frozen code,
-the second group's last two among them, and moved the three ``sweep/A-*`` tier 1 rows. These are rerun at ``GOLDEN_N`` trials, not the grant gate's 1000.
+the second group's last two among them, and moved the three ``sweep/A-*`` tier 1 rows.
+These are rerun at ``GOLDEN_N`` trials, not the grant gate's 1000.
 
 Measured from the finished implementation against the frozen golden. ``ENEMY_BASE_POWER``
 is not retuned here; RFC 0015's E1 tuning ticket owns that.

@@ -35,7 +35,8 @@ func refund(amount: float) -> void:
 
 
 ## Recovers at `regen_per_second` for the elapsed action time, through the red as
-## well. In or out of combat is the caller's choice of rate. The caller guards against non-positive `elapsed_ticks`.
+## well. In or out of combat is the caller's choice of rate, and the caller guards
+## against non-positive `elapsed_ticks`.
 func recharge(elapsed_ticks: int) -> void:
 	var amount := regen_per_second * float(elapsed_ticks) / 1000.0
 	refund(amount)

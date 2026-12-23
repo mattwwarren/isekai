@@ -274,7 +274,7 @@ class TestConditionsInTheSim:
         assert fight.simulate(None, policy, tier=tier, seed=seed, n=TRIALS) == expected
 
     def test_a_skill_with_no_when_is_unchanged(self) -> None:
-        """Re-measured for RFC 0015 A1 (was 97/23 on the one-pool loop) and for #1171 (was 116/4), #1258 (was 117/3)."""
+        """Re-measured for RFC 0015 A1 (was 97/23), #1171 (was 116/4) and #1258 (was 117/3)."""
         skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.4)])
 
         assert fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS) == fight.SimResult(
