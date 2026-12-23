@@ -30,6 +30,7 @@ from isekai_oracle.contract.floor import (
 from isekai_oracle.contract.rotation import Answer
 from isekai_oracle.floors import curves, encounters, events, layout, roster, rumors, stat_block
 from isekai_oracle.floors.keyed_rng import keyed_random
+from isekai_oracle.floors.rotation_moves import FloorMoves
 from isekai_oracle.tests.helpers.stat_blocks import expected_attributes
 
 SEEDS = range(200)
@@ -269,6 +270,23 @@ class TestTables:
         assert encounters.floor_pool(floor) == pool
 
     @pytest.mark.parametrize(
+        ("floor", "shift", "pool"),
+        [
+            (3, 0.0, 26),
+            (3, 0.25, 33),
+            (3, -0.25, 20),
+            (3, 0.2, 31),
+            (0, 0.25, 25),
+            (0, -0.25, 15),
+            (1, 0.25, 28),
+            (1, -0.25, 17),
+        ],
+    )
+    def test_a_shift_scales_the_pool_and_a_half_rounds_up(self, floor: int, shift: float, pool: int) -> None:
+        """Floor 3 up (32.5) and floor 1 down (16.5) land on a half, which Python's ``round`` takes down to even."""
+        assert encounters.floor_pool(floor, shift) == pool
+
+    @pytest.mark.parametrize(
         ("floor", "cap"), [(0, 4), (1, 4), (2, 6), (3, 6), (4, 6), (5, 7), (15, 7), (OVERFLOW_FLOOR, 7)]
     )
     def test_the_cap_climbs_by_band(self, floor: int, cap: int) -> None:
@@ -286,6 +304,70 @@ class TestTables:
 
         assert encounters.point_total([heavies, unranked]) == 6
         assert encounters.encounter_pressure([heavies, unranked]) == encounters.encounter_pressure([heavies])
+
+
+@cache
+def _shifted(floor: int, shift: float) -> tuple[_Case, ...]:
+    """``_sweep`` under a ``roster_mix`` of ``shift`` beside ``CON_ANSWER``, stat blocks on."""
+    moves = FloorMoves(shift=shift, answer=CON_ANSWER)
+    return tuple(
+        _Case(
+            seed,
+            _rooms(floor, seed),
+            tuple(encounters.generate_encounters(floor, seed, _rooms(floor, seed), stat_blocks=True, moves=moves)),
+        )
+        for seed in SEEDS
+    )
+
+
+@pytest.mark.parametrize("shift", [0.25, -0.25])
+@pytest.mark.parametrize("floor", [0, 1, 3, 5, 31, 61])
+class TestAShiftedPool:
+    """RFC 0021 A2: a shift moves how much is spent, and every rule of an unshifted floor still holds."""
+
+    def test_it_places_the_shifted_pool_up_to_the_rooms_capacity(self, floor: int, shift: float) -> None:
+        cap = encounters.encounter_cap(floor)
+        for case in _shifted(floor, shift):
+            assert _points(case.spawns) == min(encounters.floor_pool(floor, shift), cap * len(case.rooms))
+
+    def test_caps_rooms_and_counts_are_not_scaled(self, floor: int, shift: float) -> None:
+        for case in _shifted(floor, shift):
+            groups = _groups(case.spawns)
+            stood_in = [{spawn.room for spawn in group} for group in groups.values()]
+            assert all(_points(group) <= encounters.encounter_cap(floor) for group in groups.values())
+            assert all(len(rooms) == 1 for rooms in stood_in)
+            assert len(set().union(*stood_in)) == len(groups)
+            assert set().union(*stood_in) <= set(case.rooms)
+            assert all(spawn.count == 1 for spawn in case.spawns)
+
+    def test_the_first_encounter_still_chips(self, floor: int, shift: float) -> None:
+        for case in _shifted(floor, shift):
+            chip = _groups(case.spawns)[f"encounter:{floor}:0"]
+            assert _points(chip) >= 4
+            assert _mix(chip) != "grunts"
+            assert _pressure(chip, [_block(spawn).str for spawn in chip]) >= 2.0
+
+    def test_the_answer_applies_and_a_grunt_still_falls_to_one_strike(self, floor: int, shift: float) -> None:
+        weights = roster.archetype_weights(CON_ANSWER)
+        ceiling = curves.attribute_base(floor) + 8
+        for case in _shifted(floor, shift):
+            for name, group in _groups(case.spawns).items():
+                for m, spawn in enumerate(group):
+                    key = f"{name}:{m}"
+                    rng = keyed_random(case.seed, floor, encounters.ARCHETYPE_KIND, key)
+                    assert spawn.archetype == roster.draw_archetype(rng, weights)
+                    drawn = expected_attributes(stat_block.HOSTILE_KIND, case.seed, floor, key, spawn.archetype).con
+                    con = min(ATTRIBUTE_SCALE_MAX, drawn + 9 + 8 * _spends(spawn).count("guard"))
+                    if spawn.rank == "grunt":
+                        con = min(con, ceiling)
+                        assert _one_strike(floor, con) >= spawn.hp_max
+                    assert _block(spawn).con == con
+
+    def test_equal_inputs_give_equal_encounters(self, floor: int, shift: float) -> None:
+        moves = FloorMoves(shift=shift, answer=CON_ANSWER)
+        for case in _shifted(floor, shift):
+            rebuilt = encounters.generate_encounters(floor, case.seed, case.rooms, stat_blocks=True, moves=moves)
+            assert rebuilt == list(case.spawns)
 
 
 class TestDeterminism:
@@ -456,14 +538,22 @@ class TestStatBlocksAndTheAnswer:
 
     def test_without_stat_blocks_the_answer_is_ignored(self) -> None:
         for case in _sweep(3)[:20]:
-            answered = encounters.generate_encounters(3, case.seed, case.rooms, answer=CON_ANSWER)
+            answered = encounters.generate_encounters(3, case.seed, case.rooms, moves=FloorMoves(answer=CON_ANSWER))
             assert tuple(answered) == case.spawns
+
+    def test_without_stat_blocks_a_shift_applies_and_the_answer_beside_it_does_not(self) -> None:
+        for case in _sweep(3)[:20]:
+            both = FloorMoves(shift=0.25, answer=CON_ANSWER)
+            shifted = encounters.generate_encounters(3, case.seed, case.rooms, moves=FloorMoves(shift=0.25))
+            assert encounters.generate_encounters(3, case.seed, case.rooms, moves=both) == shifted
+            assert _points(shifted) == 33
 
     @pytest.mark.parametrize("answer", [None, CON_ANSWER])
     def test_each_body_draws_its_own_archetype_under_the_answers_weights(self, answer: Answer | None) -> None:
         weights = None if answer is None else roster.archetype_weights(answer)
         for seed in SEEDS:
-            spawns = encounters.generate_encounters(3, seed, _rooms(3, seed), stat_blocks=True, answer=answer)
+            moves = FloorMoves(answer=answer)
+            spawns = encounters.generate_encounters(3, seed, _rooms(3, seed), stat_blocks=True, moves=moves)
             for name, group in _groups(spawns).items():
                 for m, spawn in enumerate(group):
                     rng = keyed_random(seed, 3, encounters.ARCHETYPE_KIND, f"{name}:{m}")
@@ -471,7 +561,8 @@ class TestStatBlocksAndTheAnswer:
 
     def test_the_answer_raises_a_body_and_its_resistance(self) -> None:
         """A heavy or rare keeps the whole ``con`` raise; a grunt's is held by its cap."""
-        spawns = encounters.generate_encounters(3, 7, _rooms(3, 7), stat_blocks=True, answer=CON_ANSWER)
+        moves = FloorMoves(answer=CON_ANSWER)
+        spawns = encounters.generate_encounters(3, 7, _rooms(3, 7), stat_blocks=True, moves=moves)
 
         for name, group in _groups(spawns).items():
             for m, spawn in enumerate(group):

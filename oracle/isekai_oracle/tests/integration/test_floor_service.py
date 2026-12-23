@@ -1475,4 +1475,3 @@ class TestFloorPoints:
             await generate_floor(session, world, floor, seed_for_world(world))
 
         assert logged_named(records, "floor_points_unplaced") == []
-        assert logged_named(records, "roster_shift_deferred") == []
