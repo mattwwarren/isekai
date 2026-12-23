@@ -15,7 +15,8 @@ recorded in ARCHITECTURE.md on 2026-09-28 and carried by D-BRAVEST.
 The body (RFC 0011 A1, ``body_service``) is what "once" is counted
 against: the claim is keyed on the body's ordinal, a won claim marks the body's
 ``bested_bravest_at``, and the claim, the mark and the job commit together in
-``enqueue_taught``'s own transaction.
+``enqueue_taught``'s own transaction. A rite job that ends with no rite releases
+the claim and nothing else, so besting the bravest again earns another attempt (#1255).
 
 Who may be taught is asked before any of that: the actor allowlist
 (``social.invention_withheld_kind``, #869) sits before the claim, so a body that
@@ -162,7 +163,8 @@ async def maybe_enqueue_chorus_reward(session: AsyncSession, world: str, death: 
     bravest = await _bravest(session, world, death.floor, event_id)
     if bravest is None or bravest.motif_id is None or bravest.name is None:
         return None
-    if not await _claim_bested(session, world, death.killer, event_id):
+    claim_key = await _claim_bested(session, world, death.killer, event_id)
+    if claim_key is None:
         _log_skipped(actor=death.killer, event_id=event_id, break_state=DEATH_BREAK_STATE, reason=SKIP_ALREADY_BESTED)
         return None
 
@@ -179,6 +181,7 @@ async def maybe_enqueue_chorus_reward(session: AsyncSession, world: str, death: 
             teacher_text=None,
             motif_id=bravest.motif_id,
             offer_id=bank_id,
+            claim_key=claim_key,
         ),
     )
     if job_id is None:
@@ -202,7 +205,8 @@ async def _enqueue_bravest_teaching(
     bravest = await _bravest(session, settings.world_id, event.ctx.floor, event_id)
     if bravest is None or bravest.motif_id is None:
         return None
-    if not await _claim_bested(session, settings.world_id, event.actor, event_id):
+    claim_key = await _claim_bested(session, settings.world_id, event.actor, event_id)
+    if claim_key is None:
         _log_skipped(actor=event.actor, event_id=event_id, break_state=break_state.value, reason=SKIP_ALREADY_BESTED)
         return None
 
@@ -218,6 +222,7 @@ async def _enqueue_bravest_teaching(
             teacher_text=bravest.text,
             motif_id=bravest.motif_id,
             offer_id=bank_id,
+            claim_key=claim_key,
         ),
     )
     if job_id is None:
@@ -238,12 +243,14 @@ async def _bravest(session: AsyncSession, world: str, floor: int, event_id: str)
     return None if document is None else document.event(event_id)
 
 
-async def _claim_bested(session: AsyncSession, world: str, actor: str, event_id: str) -> bool:
-    """Whether this is the first time ``actor``'s current body bested this bravest -- claimed, so a second says no.
+async def _claim_bested(session: AsyncSession, world: str, actor: str, event_id: str) -> str | None:
+    """The ledger key won the first time ``actor``'s current body bests this bravest; ``None`` when it is taken.
 
     Once per body (RFC 0011 A1), and shared by both ways of besting
     it: a bravest talked down and then killed by the same body rewards once,
-    not twice. A keep-nothing death opens a new body, whose key differs.
+    not twice. A keep-nothing death opens a new body, whose key differs. The
+    key goes on the rite's job, because a job that ends with no rite gives it
+    back (``invention_service._terminate``, #1255) and the body then wins it again.
 
     Order, and who commits what (operator option (c)): read the body
     (``current_body`` may lazily insert ordinal 0 and commit that), claim the
@@ -275,7 +282,7 @@ async def _claim_bested(session: AsyncSession, world: str, actor: str, event_id:
         )
         if marked and not won:
             await session.commit()
-    return won
+    return key if won else None
 
 
 def _bravest_bested_key(world: str, actor: str, event_id: str, ordinal: int) -> str:

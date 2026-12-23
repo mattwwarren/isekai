@@ -1237,7 +1237,9 @@ included, counted from acquiring one of the two shared model-call slots through
 the retirement re-check, progress update, and model call
 (`invention.service.bounded_call`, the one helper every slot-held call goes
 through since #873). Time queued for a slot is not counted: a
-claimed job is `running` while it waits, and the queue is unbounded here (#860 owns it). Unset,
+claimed job is `running` while it waits, and the queue is unbounded here (#860 owns it). The bound
+applies to each ask: a bravest's rite asked for a second time (#1255) gives its slot up in between and
+gets the whole bound again. Unset,
 `invention.service.job_bound_s()` derives it from
 `ORACLE_MODEL_TIMEOUT_S` (`T`) as `2 * (3 * T + 5) + 30`, two rounds of the
 retry policy's attempts plus their backoff plus a margin: 1840 s at the 300 s
@@ -1448,7 +1450,24 @@ is generated at once, the same prompt, capture hash and `taught_by`, and
 - Only an actor that may ask for an offer banks (`social.offer_withheld_kind`
   is `None`). The boss and the `player:` id with an empty peer keep the grant
   on the spot; every persona's teaching does too. `teaching_enqueued` gains
-  `banked`. The once-per-body claim (`_claim_bested`) is unchanged.
+  `banked`. The once-per-body claim (`_claim_bested`) is taken as before, and
+  its key now rides the job (`Teaching.claim_key`), which can give it back (next).
+- A second ask, and the release (#1255, D-BRAVEST). While a rite's job is
+  unfinished its `response_json` carries `rite_claim` (the exact ledger key)
+  beside the claim marker; that key is what marks a job as a rite, for a player
+  and the boss alike. A first reply the validator or the enforcing balance gate
+  refused is stored as `first_refusal` and asked for exactly once more
+  (`invention.service._ask_model`), with the reason as the prompt's last section
+  and the same gate; a lost, client-rejected or unparseable reply is not. The
+  second ask gets transport retries and no malformed round, so a rite makes at
+  most 9 call attempts, and a redrive of a row holding `first_refusal` makes only
+  the second. A job that ends `rejected` or `failed` deletes the claim in the
+  transaction of that status (`_terminate`), so besting the bravest again earns
+  another attempt; `body.bested_bravest_at` stays, and a job left `running`
+  releases nothing. A rite is not guaranteed, and a row queued before this
+  carries no key, so it gets neither. Logs `invention_rite_reasked` and
+  `invention_bravest_claim_released` (INFO); audit `resource_type`
+  `bravest_claim_release` (`actor_ref`, `job_id`, `next_status`, `timestamp`).
 - Body scope: a rite belongs to the open body iff its row was created at or
   after that body's `started_at` (`banked_rite`, `in_open_body`). A
   keep-nothing death opens a later body, so the old rite is never shown again,

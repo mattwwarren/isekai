@@ -1,0 +1,4 @@
+{
+  "_provenance": "hand-authored 2026-12-22 for #1255, not a model capture: valid, and the real balance gate accepts it at every tier",
+  "response": "{\"name\": \"Hesk's Answer\", \"flavor\": \"The step ends where the blade was already going.\", \"effects\": [{\"target\": \"verb.strike.power\", \"op\": \"mul\", \"value\": 1.02, \"when\": null, \"duration\": \"instant\"}], \"costs\": {\"mana\": 3.0}, \"decay_class\": \"normal\"}"
+}

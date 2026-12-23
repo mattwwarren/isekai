@@ -222,7 +222,7 @@ empty, or failing the schema it asked for — is kept raw as provenance and ends
 the call with no retry, because asking again at the same budget buys nothing.
 Only a reply that passes the client and still cannot be parsed into a skill
 document earns the one malformed retry round, and a validation or balance
-refusal is never retried. Skill and dialogue calls disable reasoning and cap
+refusal is never retried, except for the bravest's rite (D-BRAVEST). Skill and dialogue calls disable reasoning and cap
 completion length (768 tokens for a skill).
 Recorded directly, 2026-09-20: `a5b2fa0` and
 [the 2026-09-19 skill schema evaluation](docs/evaluations/2026-09-19-skill-schema.md);
@@ -954,13 +954,26 @@ else (`BRAVEST_FLOOR = 5`). Later fives still have a bravest (D-CADENCE) that is
 named and can be bested, and D-TAUNT's rule that no deeper bravest triggers a
 taunt is unchanged, but besting a deeper bravest teaches nothing. The reward is
 paid once per body, keyed on the oracle's body ordinal (with the world and the
-bravest), so a body that goes back up and re-bests floor five's bravest is paid
-nothing. A body ends at a death that keeps nothing (D-KEEP), after which the
+bravest), so a body that goes back up and re-bests floor five's bravest after its
+rite was banked or granted, or while it is still being made, is paid nothing. A
+rite is not guaranteed. A first reply that the validator or the balance gate
+refuses earns exactly one further ask, which carries the refusal reason and is
+judged by the same gate. A rite job that ends with no rite banked or granted
+releases the claim in the transaction that writes its final status, so besting
+the bravest again earns another attempt; the body keeps its slot-purchase unlock.
+A job left unfinished releases nothing. A body ends at a death that keeps nothing (D-KEEP), after which the
 player is reborn from its origin (D-LOAN) and the next body is paid once more.
 A body that keeps any skill through a death, a full wipe of the party, or a
 return (D-RETURN) is the same body and is not paid again. Besting floor five's
 bravest also unlocks buying slots for that body (D-KEEP), in proficiency rather
 than any new currency.
+Recorded directly, 2026-12-22:
+[#1255](https://github.com/mattwwarren/isekai/issues/1255). The evidence is that
+ticket: in a live playtest of `37d0c87`, a `balance_harmful` refusal left a body
+that had killed floor five's bravest with no rite and no way to earn one. It
+makes the one exception to D-SCHEMA's "a validation or balance refusal is never
+retried", and changes "paid once per body" so that a job that produced no rite
+does not count as payment.
 See [RFC 0008](docs/rfcs/0008-the-record-and-the-false-bottom.md#resolved-decisions).
 Recorded directly, 2026-10-05: the operator's decision, relayed on
 [#471](https://github.com/mattwwarren/isekai/issues/471#issuecomment-5986226943) and

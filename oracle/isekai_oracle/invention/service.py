@@ -5,7 +5,10 @@ retried, because the model not answering says nothing about the skill. A
 validation failure is not, because asking the same question again gets the same
 illegal answer. A balance failure is not either, and it is checked at two tiers
 rather than one: a skill that is fair where it was earned and dominant one
-floor down is not fair (R1). ``ISEKAI_BALANCE_GATE=record`` (#607, tuning only)
+floor down is not fair (R1). The bravest's rite is the one exception (#1255,
+D-BRAVEST): a validation or balance refusal of its first reply earns one further
+ask that says why (``_ask_model``), and a rite job that still ends with no rite
+gives back the body's claim on the bravest (``_terminate``). ``ISEKAI_BALANCE_GATE=record`` (#607, tuning only)
 lifts that one refusal and nothing else: the check still runs at both tiers
 and its verdict is still persisted, but a refused skill is granted.
 
@@ -26,7 +29,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import ColumnElement, func, or_, select, update
 from sqlalchemy.exc import DisconnectionError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -73,6 +76,7 @@ from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
 from isekai_oracle.services import (
     body_service,
     credit_service,
+    ingested_event_service,
     job_runner,
     motif_tracker_service,
     run_service,
@@ -101,6 +105,28 @@ so the bound is never equal to the chain it must not cut."""
 
 CLAIM_MARKER_KEY = "_claim_token"
 """The transient response field naming the task which claimed a job. The stored string predates the name."""
+
+RITE_CLAIM_KEY = "rite_claim"
+"""The ``ingested_event`` key a bravest's rite was earned under, carried in an unfinished job's ``response_json``.
+
+Only a bravest's rite carries it (``Teaching.claim_key``), so it is also what
+marks a job as one: it earns the second ask and the release (#1255). The exact
+key, not the body's ordinal re-read at the end: the body may have ended since,
+and the next body's claim is not this job's to give back."""
+
+FIRST_REFUSAL_KEY = "first_refusal"
+"""Why a rite's first reply was refused, stored before its second ask so a redrive makes only that one (#1255).
+
+Kept in the final ``response_json`` of an answered second ask."""
+
+CARRIED_KEYS = frozenset({RITE_CLAIM_KEY, FIRST_REFUSAL_KEY})
+"""What an unfinished rite's ``response_json`` holds beside the claim marker. None of it is an answer."""
+
+BRAVEST_CLAIM_RELEASE_RESOURCE_TYPE = "bravest_claim_release"
+"""Activity-log resource type of the audit row a released once-per-body claim writes (#1255)."""
+
+NO_RITE_STATUSES = frozenset({JobStatus.REJECTED, JobStatus.FAILED})
+"""The terminal statuses that leave no rite behind, so they release the claim it was earned under."""
 
 INVENTION_JOB_TRANSITION_RESOURCE = "invention_job_transition"
 """Activity-log resource type for terminal crash transitions."""
@@ -140,7 +166,10 @@ in ``running``.
 
 
 def job_bound_s() -> float:
-    """Wall-clock seconds an invention job may spend after it acquires a model-call slot (#861).
+    """Wall-clock seconds one ask of an invention job may take after it acquires a model-call slot (#861).
+
+    A job asks once, except a bravest's rite asking again after a refusal
+    (#1255): the slot is given up between the two, and each is bounded separately.
 
     ``ISEKAI_INVENTION_JOB_BOUND_S`` when set. Otherwise derived from the model
     timeout ``T`` so that raising the timeout cannot leave a bound that cuts a
@@ -724,6 +753,11 @@ class Teaching:
     it holds any job with an ``offer_id``, and the actor's next offer carries it. ``None`` grants on the
     spot, as every persona's teaching and the boss's rite still do.
     """
+    claim_key: str | None = None
+    """The once-per-body ledger key a bravest's rite was earned under (``RITE_CLAIM_KEY``); ``None`` for a persona's.
+
+    Copied onto the job, which gives it back if it ends with no rite (#1255).
+    """
 
 
 async def enqueue_taught(session: AsyncSession, teaching: Teaching) -> UUID | None:
@@ -788,6 +822,7 @@ async def enqueue_taught(session: AsyncSession, teaching: Teaching) -> UUID | No
         teacher_persona_id=teaching.teacher_persona_id,
         teacher_text=teaching.teacher_text,
         offer_id=teaching.offer_id,
+        response_json=None if teaching.claim_key is None else {RITE_CLAIM_KEY: teaching.claim_key},
     )
     try:
         reservation = await _admit(
@@ -1158,6 +1193,40 @@ async def _model_call_slot(
         yield
 
 
+@dataclasses.dataclass(frozen=True)
+class _ClaimedJob:
+    """The claimed row's columns as this task read them, so nothing after the claim reads the ORM object."""
+
+    id: UUID
+    actor: str
+    motif_id: str
+    crossing: MotifCrossing
+    claim_token: str
+    parent_skill_id: str | None
+    second_parent_skill_id: str | None
+    teacher_persona_id: str | None
+    teacher_text: str | None
+    offer_id: str | None
+    rite_claim: str | None
+    """``RITE_CLAIM_KEY``'s value: set only for a bravest's rite."""
+    first_refusal: str | None
+    """``FIRST_REFUSAL_KEY``'s value: set when an earlier claim of this row already spent the first ask."""
+
+
+@dataclasses.dataclass(frozen=True)
+class _Answer:
+    """What one ask came to: the model's reply and how it was judged, or the error that left it unanswered."""
+
+    raw: str | None
+    attempts: int
+    error: Exception | None
+    prompt_hash: str
+    refusal: str | None = None
+    """Why the reply before this one was refused, when this was a rite's second ask."""
+    outcome: _Outcome | None = None
+    """``None`` exactly when ``raw`` is: an unanswered ask has nothing to judge."""
+
+
 async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient | None, claim: dict[str, str]) -> None:
     """Claim one job and drive it to a terminal status.
 
@@ -1167,10 +1236,10 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     here. Accepting ``running`` too (as if it might still be unclaimed) is
     exactly the gap that let two tasks both run the pipeline and both grant.
 
-    Everything from here on works off local variables, not the ORM object:
+    Everything from here on works off the ``_ClaimedJob`` snapshot, not the ORM object:
     the row's claim can be reset out from under this task by a redrive that
     lands while it is genuinely still working (a rolling restart is the
-    realistic trigger), so re-reading ``job`` after the claim commit would
+    realistic trigger), so re-reading ``row`` after the claim commit would
     silently pick up someone else's state. ``_terminate``/``_grant`` are the
     only writes left, and both are a compare-and-swap on ``status='running'``
     -- if this task's claim was stolen, that update affects zero rows and
@@ -1196,103 +1265,48 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     ``UnknownMotifError`` out of here, after the claim and before any model
     call; ``run_job`` ends that job ``failed`` (#726).
 
-    The model call is bounded by ``job_bound_s`` after the job holds its slot
+    A bravest's rite whose first reply the validator or the balance gate refused
+    is asked for once more (``_ask_model``, #1255).
+
+    Each ask is bounded by ``job_bound_s`` after the job holds its slot
     and passes the retirement re-check (``bounded_call``, #861); time queued
     for a slot, with the row already ``running``, is not counted. The attempt
     the bound cuts writes one ``timeout`` ``model_call`` row
     (``RecordingModelClient.record_cancelled``, #873).
     """
-    job: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
-    if job is None or job.status != JobStatus.QUEUED:
+    row: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
+    if row is None or row.status != JobStatus.QUEUED:
         return
-
-    actor = job.actor
-    motif_id = job.motif_id
-    crossing = crossing_from_json(job.crossing_json)
-    parent_skill_id = job.parent_skill_id
-    second_parent_skill_id = job.second_parent_skill_id
-    teacher_persona_id = job.teacher_persona_id
-    teacher_text = job.teacher_text
-    offer_id = job.offer_id
 
     # Before the claim, with no await since the guard above: no reader can see
     # this row ``running`` before its marker exists (#687).
-    claim_token = _mark_claim(job, claim)
+    job = _claim_job(row, claim)
     await session.commit()
 
-    ancestry = await _resolve_ancestry(session, parent_skill_id, second_parent_skill_id, crossing)
-    prompt, prompt_hash = await _stamp_prompt(session, job_id, crossing, ancestry, teacher_text)
-
-    client = model_client or default_model_client()
-    # One derivation for the provenance row and the slot's deferral log (#916).
-    kind = _job_kind(parent_skill_id, teacher_persona_id, offer_id)
-    recorder = RecordingModelClient(
-        client,
-        # ``model``/``base_url`` are passed unconditionally and nulled by
-        # ``CallProvenance`` for anything but a live client, so the "an endpoint
-        # only appears on a real capture" rule has one home rather than two.
-        CallProvenance(
-            kind=kind,
-            job_id=job_id,
-            client_kind=classify_client_kind(client),
-            motif_id=motif_id,
-            event_ids=crossing.event_ids,
-            prompt_hash=prompt_hash,
-            model=settings.oracle_model_name,
-            base_url=settings.oracle_model_base_url,
-        ),
-    )
-    async with _model_call_slot(job_id, actor, motif_id, offer_id, kind):
-        if await _retired_while_waiting(session, job_id, offer_id=offer_id, actor=actor, motif_id=motif_id):
-            return
-        offer_progress.progress.thinking(job_id)
-        raw, attempts, transport_error = await bounded_call(
-            recorder,
-            prompt,
-            complete_with_provenance,
-            bound=job_bound_s(),
-            bound_name=INVENTION_JOB_BOUND_ERROR_KEY,
-        )
-    context = _job_context(job_id, actor, motif_id, attempts)
-
-    if raw is None:
-        # Only the job bound is audited; transport failures are returned by the retry helper.
-        bound_audit = (
-            _transition_audit(
-                job_id,
-                actor=actor,
-                next_status=JobStatus.FAILED,
-                reason=str(transport_error),
-                exception_class=type(transport_error).__name__,
-            )
-            if isinstance(transport_error, JobBoundExceededError)
-            else None
-        )
-        judged = _JudgedJob(
-            job_id=job_id, attempts=attempts, prompt_hash=prompt_hash, claim_token=claim_token, audit=bound_audit
-        )
-        claimed = await _terminate(session, judged, JobStatus.FAILED, error=str(transport_error))
-        if claimed:
-            LOGGER.info("invention_job_failed", extra=context | {"error": str(transport_error)})
-        else:
-            LOGGER.warning("invention_job_claim_lost", extra=context)
+    ancestry = await _resolve_ancestry(session, job.parent_skill_id, job.second_parent_skill_id, job.crossing)
+    answer = await _ask_model(session, job, ancestry, model_client)
+    if answer is None:
+        return
+    context = _job_context(job.id, job.actor, job.motif_id, answer.attempts)
+    outcome = answer.outcome
+    if outcome is None:
+        await _end_unanswered(session, job, answer, context)
         return
 
-    offer_progress.progress.validating(job_id)
-    outcome = await asyncio.to_thread(_judge, raw, crossing, prompt_hash, ancestry, teacher_persona_id)
     skill_document = None if outcome.skill is None else outcome.skill.model_dump(mode="json", by_alias=True)
     judged = _JudgedJob(
-        job_id=job_id,
-        attempts=attempts,
+        job_id=job.id,
+        attempts=answer.attempts,
         # ``document`` is the model's raw answer; ``skill`` is the validated,
         # budget-scaled one. An offer's grant happens later, from the row alone,
         # and only the second of those is the thing that would be granted.
-        response_json={"raw": raw, "document": outcome.document, "skill": skill_document},
+        response_json={"raw": answer.raw, "document": outcome.document, "skill": skill_document}
+        | ({} if answer.refusal is None else {FIRST_REFUSAL_KEY: answer.refusal}),
         balance_code=outcome.balance_code,
         balance_delta=outcome.balance_delta,
         skill_id=None if outcome.skill is None else outcome.skill.id,
-        prompt_hash=prompt_hash,
-        claim_token=claim_token,
+        prompt_hash=answer.prompt_hash,
+        claim_token=job.claim_token,
         retires=ancestry.retires,
     )
 
@@ -1304,12 +1318,12 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             LOGGER.warning("invention_job_claim_lost", extra=context)
         return
 
-    if offer_id is not None:
-        if await _hold_as_candidate(session, judged, context, offer_id=offer_id, skill_id=outcome.skill.id):
+    if job.offer_id is not None:
+        if await _hold_as_candidate(session, judged, context, offer_id=job.offer_id, skill_id=outcome.skill.id):
             _log_balance_gate_recorded(context, outcome)
         return
 
-    granted = await _grant(session, judged, crossing, outcome.skill)
+    granted = await _grant(session, judged, job.crossing, outcome.skill)
     if granted:
         LOGGER.info(
             "skill_granted",
@@ -1321,14 +1335,178 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         LOGGER.warning("invention_job_claim_lost", extra=context)
 
 
+def _claim_job(row: InventionJob, claim: dict[str, str]) -> _ClaimedJob:
+    """Mark ``row`` claimed and snapshot the columns the rest of ``_work`` needs."""
+    carried = row.response_json or {}
+    return _ClaimedJob(
+        id=row.id,
+        actor=row.actor,
+        motif_id=row.motif_id,
+        crossing=crossing_from_json(row.crossing_json),
+        claim_token=_mark_claim(row, claim),
+        parent_skill_id=row.parent_skill_id,
+        second_parent_skill_id=row.second_parent_skill_id,
+        teacher_persona_id=row.teacher_persona_id,
+        teacher_text=row.teacher_text,
+        offer_id=row.offer_id,
+        rite_claim=carried.get(RITE_CLAIM_KEY),
+        first_refusal=carried.get(FIRST_REFUSAL_KEY),
+    )
+
+
+async def _ask_model(
+    session: AsyncSession, job: _ClaimedJob, ancestry: _Ancestry, model_client: ModelClient | None
+) -> _Answer | None:
+    """The job's ask, and for a bravest's rite the one further ask a refusal earns (#1255, D-BRAVEST).
+
+    Only a reply the validator or the balance gate refused qualifies
+    (``_Outcome.retry_reason``); one that was lost, rejected by the client or
+    unparseable does not. The reason is stored on the row before the second
+    call, so a redrive repeats only the ask it interrupted, and a task that lost
+    its claim makes no second call. The second answer is final: it is judged by
+    the same gate and never asked about again. ``attempts`` counts both asks.
+    ``None`` when there is nothing left for ``_work`` to write.
+    """
+    refusal, spent = job.first_refusal, 0
+    if refusal is None:
+        first = await _ask_once(session, job, ancestry, model_client, None)
+        if first is None or first.outcome is None or job.rite_claim is None:
+            return first
+        refusal, spent = first.outcome.retry_reason, first.attempts
+        if refusal is None:
+            return first
+        context = _job_context(job.id, job.actor, job.motif_id, spent)
+        if not await _hold_first_refusal(session, job, refusal):
+            LOGGER.warning("invention_job_claim_lost", extra=context)
+            return None
+        LOGGER.info("invention_rite_reasked", extra=context | {"reason": refusal})
+    second = await _ask_once(session, job, ancestry, model_client, refusal)
+    return None if second is None else dataclasses.replace(second, attempts=spent + second.attempts)
+
+
+async def _hold_first_refusal(session: AsyncSession, job: _ClaimedJob, reason: str) -> bool:
+    """Store why the first reply was refused, if this task still owns the claim. Returns whether it does."""
+    result = await session.execute(
+        update(InventionJob)
+        .where(
+            col(InventionJob.id) == job.id,
+            col(InventionJob.status) == JobStatus.RUNNING,
+            _claim_is(job.claim_token),
+        )
+        .values(
+            response_json={
+                CLAIM_MARKER_KEY: job.claim_token,
+                RITE_CLAIM_KEY: job.rite_claim,
+                FIRST_REFUSAL_KEY: reason,
+            }
+        )
+    )
+    await session.commit()
+    return bool(result.rowcount == 1)
+
+
+async def _ask_once(
+    session: AsyncSession,
+    job: _ClaimedJob,
+    ancestry: _Ancestry,
+    model_client: ModelClient | None,
+    refusal: str | None,
+) -> _Answer | None:
+    """One ask of the model, slot and bound included, and its judgement off the slot.
+
+    ``refusal`` makes it a rite's second ask (``_ask_model``): the prompt says why
+    the first reply was refused, and the call gets transport retries but no
+    malformed round, which is what keeps it one ask.
+
+    ``None`` when the candidate was retired while it waited for its slot, so no call was made.
+    """
+    prompt, prompt_hash = await _stamp_prompt(session, job, ancestry, refusal)
+
+    client = model_client or default_model_client()
+    # One derivation for the provenance row and the slot's deferral log (#916).
+    kind = _job_kind(job.parent_skill_id, job.teacher_persona_id, job.offer_id)
+    recorder = RecordingModelClient(
+        client,
+        # ``model``/``base_url`` are passed unconditionally and nulled by
+        # ``CallProvenance`` for anything but a live client, so the "an endpoint
+        # only appears on a real capture" rule has one home rather than two.
+        CallProvenance(
+            kind=kind,
+            job_id=job.id,
+            client_kind=classify_client_kind(client),
+            motif_id=job.motif_id,
+            event_ids=job.crossing.event_ids,
+            prompt_hash=prompt_hash,
+            model=settings.oracle_model_name,
+            base_url=settings.oracle_model_base_url,
+        ),
+    )
+    async with _model_call_slot(job.id, job.actor, job.motif_id, job.offer_id, kind):
+        if await _retired_while_waiting(
+            session, job.id, offer_id=job.offer_id, actor=job.actor, motif_id=job.motif_id
+        ):
+            return None
+        offer_progress.progress.thinking(job.id)
+        raw, attempts, error = await bounded_call(
+            recorder,
+            prompt,
+            complete_with_provenance if refusal is None else complete_with_retry,
+            bound=job_bound_s(),
+            bound_name=INVENTION_JOB_BOUND_ERROR_KEY,
+        )
+    if raw is None:
+        return _Answer(raw=None, attempts=attempts, error=error, prompt_hash=prompt_hash)
+
+    offer_progress.progress.validating(job.id)
+    outcome = await asyncio.to_thread(_judge, raw, job.crossing, prompt_hash, ancestry, job.teacher_persona_id)
+    return _Answer(raw=raw, attempts=attempts, error=None, prompt_hash=prompt_hash, refusal=refusal, outcome=outcome)
+
+
+async def _end_unanswered(session: AsyncSession, job: _ClaimedJob, answer: _Answer, context: dict[str, Any]) -> None:
+    """End a job whose ask got no usable reply ``failed``. Only the job bound is audited."""
+    error = answer.error
+    bound_audit = (
+        _transition_audit(
+            job.id,
+            actor=job.actor,
+            next_status=JobStatus.FAILED,
+            reason=str(error),
+            exception_class=type(error).__name__,
+        )
+        if isinstance(error, JobBoundExceededError)
+        else None
+    )
+    judged = _JudgedJob(
+        job_id=job.id,
+        attempts=answer.attempts,
+        prompt_hash=answer.prompt_hash,
+        claim_token=job.claim_token,
+        audit=bound_audit,
+    )
+    if await _terminate(session, judged, JobStatus.FAILED, error=str(error)):
+        LOGGER.info("invention_job_failed", extra=context | {"error": str(error)})
+    else:
+        LOGGER.warning("invention_job_claim_lost", extra=context)
+
+
 def _mark_claim(job: InventionJob, claim: dict[str, str]) -> str:
-    """Mark the offer progress and persist the token that identifies this claim."""
+    """Mark the offer progress and persist the token that identifies this claim, keeping what a rite carries."""
     _mark_offer_claim(job.id, job.offer_id)
     token = uuid4().hex
     claim["token"] = token
     job.status = JobStatus.RUNNING
-    job.response_json = {CLAIM_MARKER_KEY: token}
+    carried = {key: value for key, value in (job.response_json or {}).items() if key in CARRIED_KEYS}
+    job.response_json = carried | {CLAIM_MARKER_KEY: token}
     return token
+
+
+def _claim_is(token: str | None) -> ColumnElement[bool]:
+    """The row still carries ``token``'s claim, whatever else its ``response_json`` holds.
+
+    No token compares as ``""``, which no claim holds: a bare ``None`` would
+    render ``IS NULL`` and match every row that was never claimed.
+    """
+    return col(InventionJob.response_json)[CLAIM_MARKER_KEY].astext == (token or "")
 
 
 def _mark_offer_claim(job_id: UUID, offer_id: str | None) -> None:
@@ -1342,7 +1520,7 @@ def _mark_offer_claim(job_id: UUID, offer_id: str | None) -> None:
 
 
 async def _stamp_prompt(
-    session: AsyncSession, job_id: UUID, crossing: MotifCrossing, ancestry: _Ancestry, teacher_text: str | None
+    session: AsyncSession, job: _ClaimedJob, ancestry: _Ancestry, refusal: str | None
 ) -> tuple[str, str]:
     """Build the job's prompt and commit its hash onto the row; returns the prompt and the hash.
 
@@ -1350,17 +1528,16 @@ async def _stamp_prompt(
     inside the lint gate's statement count once it gained its progress
     markers (#687). The commit here is the one ``_work``'s docstring means.
     """
-    prompt = build_prompt(
-        await _prompt_input_for(
-            session,
-            crossing,
-            parent=ancestry.parent,
-            second_parent=ancestry.second_parent,
-            teacher_text=teacher_text,
-        )
+    prompt_input = await _prompt_input_for(
+        session,
+        job.crossing,
+        parent=ancestry.parent,
+        second_parent=ancestry.second_parent,
+        teacher_text=job.teacher_text,
     )
+    prompt = build_prompt(dataclasses.replace(prompt_input, refusal=refusal))
     prompt_hash = compute_prompt_hash(prompt)
-    await session.execute(update(InventionJob).where(col(InventionJob.id) == job_id).values(prompt_hash=prompt_hash))
+    await session.execute(update(InventionJob).where(col(InventionJob.id) == job.id).values(prompt_hash=prompt_hash))
     await session.commit()
     return prompt, prompt_hash
 
@@ -1408,6 +1585,8 @@ class _Outcome:
     """Some tier's verdict judged a ``when`` the sim could not measure (``check.merge_unmodeled``)."""
     unmodeled_fields: tuple[str, ...] = ()
     """The fields those verdicts named, sorted: the union over both tiers, not the recorded verdict's alone."""
+    retry_reason: str | None = None
+    """What a rite's second ask is told (#1255). Set only by a validator refusal and a balance refusal."""
 
 
 def _judge(
@@ -1417,7 +1596,11 @@ def _judge(
     ancestry: _Ancestry,
     taught_by: str | None = None,
 ) -> _Outcome:
-    """Parse, validate, and balance-check one response. Never retries: none of these get better.
+    """Parse, validate, and balance-check one response. Never retries: the same question gets the same answer.
+
+    A validator refusal and a balance refusal say why in ``retry_reason``, for the
+    one caller that asks a different question next (a bravest's rite, ``_ask_model``).
+    An unparseable reply does not: it already had its own round (D-SCHEMA).
 
     ``ancestry.lineage`` is empty for a grant and the parent's ancestry for an
     evolution. Its *length* is what reaches ``compute_budget``, so depth is not
@@ -1450,7 +1633,7 @@ def _judge(
     if result.accepted is None:
         # Already logged once inside the validator; this only carries it onto the row.
         errors = "; ".join(f"{error.code} at {error.path}: {error.message}" for error in result.errors)
-        return _Outcome(document=document, message=errors)
+        return _Outcome(document=document, message=errors, retry_reason=f"validation: {errors}")
 
     low_tier, high_tier = balance_tiers(crossing)
     verdicts = [
@@ -1463,6 +1646,7 @@ def _judge(
     # Fails closed: anything but an explicit ``record`` refuses.
     refused = not all(verdict.accepted for verdict in verdicts)
     if refused and settings.balance_gate != "record":
+        low, high = recorded.band
         return _Outcome(
             document=document,
             balance_code=recorded.code,
@@ -1470,6 +1654,10 @@ def _judge(
             message=f"{recorded.code}/{recorded.delta:.4f}",
             unmodeled=unmodeled,
             unmodeled_fields=unmodeled_fields,
+            retry_reason=(
+                f"{recorded.code}: the skill changed its owner's win rate by {recorded.delta:+.4f}; "
+                f"it must stay between {low} and {high}"
+            ),
         )
 
     return _Outcome(
@@ -1643,13 +1831,21 @@ async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatu
     through ``queued`` and into a fresh ``running``), so this affects zero
     rows and the caller must not treat its own terminal status as having
     landed. Returns whether it did.
+
+    A bravest's rite that ends with no rite (``NO_RITE_STATUSES``) gives back the
+    once-per-body claim it was earned under, in this same transaction (#1255), so
+    besting the bravest again earns another attempt. Only the ledger row goes; the
+    body's bested mark, and with it the slot-purchase unlock, stays (D-BRAVEST).
+    Every ``rejected`` and ``failed`` write comes through here, so none can forget.
     """
+    earned = await _lock_earned_rite(session, judged) if status in NO_RITE_STATUSES else None
+    released = False
     result = await session.execute(
         update(InventionJob)
         .where(
             col(InventionJob.id) == judged.job_id,
             col(InventionJob.status) == JobStatus.RUNNING,
-            InventionJob.response_json == {CLAIM_MARKER_KEY: judged.claim_token},
+            _claim_is(judged.claim_token),
         )
         .values(
             status=status,
@@ -1661,10 +1857,66 @@ async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatu
             skill_id=judged.skill_id,
         )
     )
-    if result.rowcount == 1 and judged.audit is not None:
+    landed = bool(result.rowcount == 1)
+    if landed and judged.audit is not None:
         session.add(judged.audit)
+    if landed and earned is not None:
+        released = await ingested_event_service.release_claim(session, earned.claim_key)
+        if released:
+            session.add(_claim_release_audit(judged.job_id, earned.actor, status))
     await session.commit()
-    return bool(result.rowcount == 1)
+    if released and earned is not None:
+        LOGGER.info(
+            "invention_bravest_claim_released",
+            extra=_job_context(judged.job_id, earned.actor, earned.motif_id, judged.attempts)
+            | {"next_status": status.value},
+        )
+    return landed
+
+
+@dataclasses.dataclass(frozen=True)
+class _EarnedRite:
+    """Whose rite an unfinished job was making, and the ledger key it was earned under."""
+
+    actor: str
+    motif_id: str
+    claim_key: str
+
+
+async def _lock_earned_rite(session: AsyncSession, judged: _JudgedJob) -> _EarnedRite | None:
+    """Lock the job row this task still owns and read the claim it carries; ``None`` if it carries none.
+
+    The lock is what lets ``_terminate`` overwrite ``response_json`` and still
+    release the key that was in it: nothing can move the row in between.
+    """
+    row = (
+        await session.execute(
+            select(col(InventionJob.actor), col(InventionJob.motif_id), col(InventionJob.response_json))
+            .where(
+                col(InventionJob.id) == judged.job_id,
+                col(InventionJob.status) == JobStatus.RUNNING,
+                _claim_is(judged.claim_token),
+            )
+            .with_for_update()
+        )
+    ).one_or_none()
+    claim_key = None if row is None else row.response_json.get(RITE_CLAIM_KEY)
+    return None if claim_key is None else _EarnedRite(actor=row.actor, motif_id=row.motif_id, claim_key=claim_key)
+
+
+def _claim_release_audit(job_id: UUID, actor: str, status: JobStatus) -> ActivityLog:
+    """The audit row of a released claim. It names the actor by ``actor_ref`` and never the raw ledger key."""
+    return ActivityLog(
+        action=ActivityAction.DELETE,
+        resource_type=BRAVEST_CLAIM_RELEASE_RESOURCE_TYPE,
+        resource_id=job_id,
+        details={
+            "actor_ref": body_service.actor_ref(actor),
+            "job_id": str(job_id),
+            "next_status": status.value,
+            "timestamp": datetime.now(UTC).isoformat(),
+        },
+    )
 
 
 async def _hold_as_candidate(
@@ -1721,7 +1973,7 @@ async def _record_declined_straggler(session: AsyncSession, judged: _JudgedJob) 
         .where(
             col(InventionJob.id) == judged.job_id,
             col(InventionJob.status) == JobStatus.DECLINED,
-            InventionJob.response_json == {CLAIM_MARKER_KEY: judged.claim_token},
+            _claim_is(judged.claim_token),
         )
         .values(
             attempts=judged.attempts,
@@ -1763,7 +2015,7 @@ async def _grant(
         col(InventionJob.id) == judged.job_id, col(InventionJob.status) == from_status
     )
     if from_status is JobStatus.RUNNING:
-        statement = statement.where(InventionJob.response_json == {CLAIM_MARKER_KEY: judged.claim_token})
+        statement = statement.where(_claim_is(judged.claim_token))
     result = await session.execute(
         statement.values(
             status=JobStatus.GRANTED,
@@ -2045,12 +2297,13 @@ async def _clear_claim_marker(session: AsyncSession, job_id: UUID) -> None:
     ``decline_offer_candidates`` retires a ``running`` row without touching
     ``response_json``, so the marker ``_mark_claim`` wrote would stay on a
     ``declined`` row whose answer is, by contract, empty. Only a ``declined``
-    row holding the marker and nothing else is cleared, and the write is a
+    row holding the marker and at most what a rite carries (``CARRIED_KEYS``, which
+    go with it: a ``declined`` row is never redriven) is cleared, and the write is a
     compare-and-swap on the value read, so a row that has since moved on, or
     holds an answer, is left alone.
     """
     held = (await session.execute(select(InventionJob.response_json).where(col(InventionJob.id) == job_id))).scalar()
-    if isinstance(held, dict) and set(held) == {CLAIM_MARKER_KEY}:
+    if isinstance(held, dict) and CLAIM_MARKER_KEY in held and set(held) <= CARRIED_KEYS | {CLAIM_MARKER_KEY}:
         await session.execute(
             update(InventionJob)
             .where(

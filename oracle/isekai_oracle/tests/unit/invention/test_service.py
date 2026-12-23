@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import service
@@ -24,7 +25,15 @@ from isekai_oracle.invention.model_calls import MALFORMED_RETRY_ROUNDS
 from isekai_oracle.invention.model_slots import SlotPriority
 from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.services import backfill_service, mining_service
-from isekai_oracle.tests.helpers.invention import StubClient, _record_sleeps, make_crossing, verdict
+from isekai_oracle.tests.helpers.effects import make_aura
+from isekai_oracle.tests.helpers.invention import (
+    StubClient,
+    _record_sleeps,
+    make_crossing,
+    model_reply,
+    valid_response,
+    verdict,
+)
 
 
 class TestBalanceTiers:
@@ -275,6 +284,65 @@ class TestJobKind:
 
     def test_a_parent_outranks_both(self) -> None:
         assert service._job_kind("skill:1", "persona:3:0", "offer:1") is ModelCallKind.EVOLUTION
+
+
+class TestRetryReason:
+    """#1255: which refusals can earn the bravest's rite its one further ask, and what that ask is told."""
+
+    @staticmethod
+    def _judged(raw: str) -> service._Outcome:
+        return service._judge(raw, make_crossing(), "hash", service._Ancestry())
+
+    @staticmethod
+    def _pin_verdicts(monkeypatch: pytest.MonkeyPatch, code: str, delta: float) -> None:
+        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(code, delta))
+
+    def test_a_validator_refusal_sets_it(self) -> None:
+        outcome = self._judged(model_reply([make_aura(radius=64.0, disposition_delta=0.0)] * 6))
+
+        assert outcome.message is not None
+        assert "budget_unreachable" in outcome.message
+        assert outcome.retry_reason == f"validation: {outcome.message}"
+
+    def test_a_balance_refusal_names_the_code_the_delta_and_the_band(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._pin_verdicts(monkeypatch, HARMFUL, -0.125)
+
+        outcome = self._judged(valid_response())
+
+        assert outcome.retry_reason == (
+            "balance_harmful: the skill changed its owner's win rate by -0.1250; it must stay between -0.02 and 0.15"
+        )
+
+    def test_the_balance_reason_is_the_harsher_tiers(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        verdicts = iter([verdict(ACCEPTED, 0.01), verdict(DOMINANT, 0.4)])
+        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: next(verdicts))
+
+        outcome = self._judged(valid_response())
+
+        assert outcome.retry_reason is not None
+        assert outcome.retry_reason.startswith("balance_dominant: ")
+        assert "+0.4000" in outcome.retry_reason
+
+    def test_an_unparseable_reply_does_not_set_it(self) -> None:
+        outcome = self._judged("I would rather not.")
+
+        assert outcome.message is not None
+        assert outcome.message.startswith("unparseable")
+        assert outcome.retry_reason is None
+
+    def test_an_accepted_reply_does_not_set_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._pin_verdicts(monkeypatch, ACCEPTED, 0.01)
+
+        assert self._judged(valid_response()).retry_reason is None
+
+    def test_a_refusal_record_mode_overrides_does_not_set_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._pin_verdicts(monkeypatch, HARMFUL, -0.125)
+        monkeypatch.setattr(settings, "balance_gate", "record")
+
+        outcome = self._judged(valid_response())
+
+        assert outcome.balance_overridden
+        assert outcome.retry_reason is None
 
 
 class TestDefaultModelClientRequestOptions:
