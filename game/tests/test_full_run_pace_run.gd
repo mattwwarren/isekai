@@ -367,3 +367,18 @@ func test_the_bot_hands_the_pace_a_reaction_that_does_not_name_the_player() -> v
 
 	assert_int(bot._pace.report()["0"]["strikes_missed"]).is_equal(1)
 	EventSink.clear()
+
+
+## #1239: `target` is null on an Event with no target. Another body's such Event
+## reaches the log filter's second clause.
+func test_the_bot_reads_an_event_with_no_target_without_a_script_error() -> void:
+	var player := TestSupport.make_player("player:no-target")
+	add_child(auto_free(player))
+	var bot: FullRunBot = auto_free(FullRunBot.new())
+	bot.quit_on_finish = false
+	bot.actor = player
+	add_child(bot)
+
+	var event := {"actor": "e:1", "verb": "dodge", "outcome": "success", "target": null}
+	await assert_error(func() -> void: EventSink.event_submitted.emit(event)).is_success()
+	EventSink.clear()
