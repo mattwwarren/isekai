@@ -187,3 +187,19 @@ func test_start_bot_refuses_the_ledger_while_the_oracle_link_is_live() -> void:
 	assert_str(bot._ledger_error).is_equal("oracle-active")
 	assert_array(SkillLedger.skills_for(bot.actor.actor_id)).is_empty()
 	bootstrap.free()
+
+
+## RFC 0021 T1 (#1282): `--bot-defend` reaches the bot `_start_bot` builds, and nothing
+## else turns the defence on.
+func test_start_bot_wires_the_defend_flag_into_the_full_run_bot() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	for flags: Array in [["--bot=full-run"], ["--bot=full-run", "--bot-defend"]]:
+		var bootstrap := TestSupport.boot_game(self, _net.server_root)
+		bootstrap.arena = _net.server_arena
+		bootstrap._start_bot(GameBootstrap.parse_launch_mode(PackedStringArray(flags)))
+		var bot := bootstrap.get_node_or_null("FullRunBot") as FullRunBot
+		assert_object(bot).is_not_null()
+		if bot != null:
+			assert_bool(bot.defend).is_equal(flags.has("--bot-defend"))
+		bootstrap.free()

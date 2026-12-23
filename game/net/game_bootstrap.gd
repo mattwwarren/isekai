@@ -152,6 +152,8 @@ var _client_status: Label = null
 ## `--bot-ledger=<path>` (full-run only, default off) seeds the body's skill
 ## ledger from a recorded export for a fight-pace measurement (RFC 0016 T1). It
 ## is refused under `--oracle`, so a measurement fixture never reaches a live oracle.
+## `--bot-defend` (full-run only, a bare switch, default off) has the bot dodge and block
+## the tells it can answer and strike the openings that earns it (RFC 0021 T1).
 ##
 ## `--skip-intro` drops the opening cards and the First Loan, for a launch that
 ## wants the mechanics playground and not the run's first decision. A joining
@@ -206,6 +208,7 @@ static func parse_launch_mode(
 		"run_floors": DEFAULT_RUN_FLOORS,
 		"bot_meditate_floor": -1,
 		"bot_ledger": "",
+		"bot_defend": false,
 		"run_seed": DEFAULT_RUN_SEED,
 		"max_categories": [],
 		"floor": 0,
@@ -247,6 +250,8 @@ static func parse_launch_mode(
 			parsed["bot_meditate_floor"] = maxi(-1, int(arg.trim_prefix("--bot-meditate-floor=")))
 		elif arg.begins_with("--bot-ledger="):
 			parsed["bot_ledger"] = arg.trim_prefix("--bot-ledger=")
+		elif arg == "--bot-defend":
+			parsed["bot_defend"] = true
 		elif arg.begins_with("--bot="):
 			parsed["bot"] = arg.trim_prefix("--bot=")
 		elif arg.begins_with("--seed="):
@@ -624,6 +629,7 @@ func _start_bot(parsed: Dictionary) -> void:
 		(bot as FullRunBot).floors_to_clear = int(parsed["run_floors"])
 		(bot as FullRunBot).meditate_on_floor = int(parsed["bot_meditate_floor"])
 		(bot as FullRunBot).ledger_path = String(parsed["bot_ledger"])
+		(bot as FullRunBot).defend = bool(parsed["bot_defend"])
 	add_child(bot)
 
 

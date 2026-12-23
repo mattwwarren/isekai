@@ -157,14 +157,17 @@ gameplay_run_once() {
     grep -E '^event: (enemy|npc):[^ ]* (dodge|block|parry) ' <<< "${gameplay_output}" || true
   )"
 
+  # The result goes in by file descriptor: it lists every plain strike (#1282), and
+  # Linux caps one argument at 128 KiB.
   gameplay_signature="$(
-    python3 - "${gameplay_result}" "${gameplay_seed}" \
+    python3 - <(printf '%s' "${gameplay_result}") "${gameplay_seed}" \
       "${gameplay_start_floor}" "${gameplay_run_floors}" "${gameplay_reactions}" <<'PY'
 import hashlib
 import json
 import sys
 
-result = json.loads(sys.argv[1])
+with open(sys.argv[1]) as handle:
+    result = json.load(handle)
 expected_seed = int(sys.argv[2])
 expected_start_floor = int(sys.argv[3])
 expected_floors = int(sys.argv[4])

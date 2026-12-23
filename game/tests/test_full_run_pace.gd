@@ -50,6 +50,16 @@ func test_one_fight_reports_its_exact_counts_and_end() -> void:
 					"rung_chip": 0,
 					"rung_backlash": 0,
 					"hostiles": 0,
+					"downings": 0,
+					"dodges": 0,
+					"blocks": 0,
+					"openings_spent": 0,
+					"hp_lost": 0.0,
+					"hp_healed": 0.0,
+					"heal_wasted": 0.0,
+					"body_spent": 0.0,
+					"body_refunded": 0.0,
+					"plain_strikes": [],
 					"mana": 12.5,
 					"body": -4.0,
 				}
@@ -175,6 +185,16 @@ func test_signals_open_count_and_close_a_fight_through_poll() -> void:
 					"rung_chip": 0,
 					"rung_backlash": 0,
 					"hostiles": 0,
+					"downings": 0,
+					"dodges": 0,
+					"blocks": 0,
+					"openings_spent": 0,
+					"hp_lost": 0.0,
+					"hp_healed": 0.0,
+					"heal_wasted": 0.0,
+					"body_spent": 0.0,
+					"body_refunded": 0.0,
+					"plain_strikes": [],
 					"mana": 7.0,
 					"body": 8.0,
 				}
@@ -516,6 +536,7 @@ func test_rungs_are_counted_per_floor_and_fight() -> void:
 ## countered body that is not the player is left out.
 func test_only_the_players_own_rungs_are_counted() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player(_ME))
+	add_child(player)
 	var pace := FullRunPace.new()
 	pace.attach(_turns, func() -> int: return 0, player)
 	pace.begin_fight(0)
@@ -524,4 +545,227 @@ func test_only_the_players_own_rungs_are_counted() -> void:
 	pace.end_fight(0.0, 0.0)
 
 	assert_array(_rungs(pace.report()["0"])).is_equal([1, 0, 0, 0])
+	pace.detach()
+
+
+## `[dodges, blocks, openings_spent]` of one floor bucket or `ends` entry.
+func _answers(row: Dictionary) -> Array:
+	return [row["dodges"], row["blocks"], row["openings_spent"]]
+
+
+## A strike Event by `striker` whose `ctx` says it spent an opening.
+func _opening_strike(striker: String, target: String) -> Dictionary:
+	var event := _event(striker, VerbParams.STRIKE, "success", target)
+	event[ContractVocabulary.EVENT_CTX_FIELD][ContractConditionChecks.EVENT_CTX_OPENING_FIELD] = true
+	return event
+
+
+## #1282: a chosen dodge or block is counted whatever came of it. A parry is what a
+## block turned into, and a hostile's dodge or block is a reaction: neither is chosen.
+func test_only_the_players_own_dodges_and_blocks_are_counted() -> void:
+	var pace := FullRunPace.new()
+	pace.begin_fight(0)
+	pace.note_event(_ME, _event(_ME, VerbParams.DODGE, "success", null))
+	pace.note_event(_ME, _event(_ME, VerbParams.DODGE, "fail", null))
+	pace.note_event(_ME, _event(_ME, VerbParams.BLOCK, "success", null))
+	pace.note_event(_ME, _event(_ME, VerbParams.PARRY, "success", "e:1"))
+	_react(pace, "e:1", VerbParams.DODGE)
+	_react(pace, "e:1", VerbParams.BLOCK)
+	pace.end_fight(0.0, 0.0)
+
+	var floor_report: Dictionary = pace.report()["0"]
+	assert_array(_answers(floor_report)).is_equal([2, 1, 0])
+	assert_array(_answers(floor_report["ends"][0])).is_equal([2, 1, 0])
+
+
+func test_only_the_players_own_strikes_spend_a_counted_opening() -> void:
+	var pace := FullRunPace.new()
+	pace.begin_fight(0)
+	pace.note_event(_ME, _opening_strike(_ME, "e:1"))
+	pace.note_event(_ME, _opening_strike("e:1", _ME))
+	_strike(pace, "e:1")
+	pace.end_fight(0.0, 0.0)
+
+	assert_array(_answers(pace.report()["0"])).is_equal([0, 0, 1])
+
+
+## A fight with a player and one hostile, for the plain-strike samples.
+func _stand_fight() -> Dictionary:
+	EventSink.clear()
+	SkillLedger.clear()
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var fight := TestSupport.make_combat_arena(arena)
+	auto_free(fight["player"])
+	auto_free(fight["enemy"])
+	return fight
+
+
+## Announces a blow of `player`'s on `target`, then reports its Event.
+func _plain(
+	pace: FullRunPace, player: PlayerActor, target: Actor, damage: float, overrides := {}
+) -> void:
+	player.strike_dealt.emit(
+		target,
+		damage,
+		float(overrides.get("power", player.verb_controller.modified_spec("strike").power)),
+		bool(overrides.get("blocked", false)),
+		str(overrides.get("damage_type", ""))
+	)
+	var event := _event(
+		player.actor_id,
+		VerbParams.STRIKE,
+		str(overrides.get("outcome", "success")),
+		target.actor_id
+	)
+	event[ContractVocabulary.EVENT_SKILLS_FIRED_FIELD] = overrides.get("skills_fired", [])
+	if overrides.has("opening"):
+		event[ContractVocabulary.EVENT_CTX_FIELD][ContractConditionChecks.EVENT_CTX_OPENING_FIELD] = true
+	pace.note_event(player.actor_id, event)
+
+
+## The damages of the samples in one floor bucket or `ends` entry, in order.
+func _damages(row: Dictionary) -> Array:
+	return (row["plain_strikes"] as Array).map(
+		func(sample: Dictionary) -> float: return sample["damage"]
+	)
+
+
+## #1282: a sample carries what T2 needs to split the damage into progression
+## (`strike_power`), the proficiency layer (`power`) and the attributes.
+func test_a_plain_strike_is_sampled_with_its_context() -> void:
+	var fight := _stand_fight()
+	var player: PlayerActor = fight["player"]
+	var enemy: EnemySquare = fight["enemy"]
+	enemy.archetype = "husk"
+	enemy.attributes = {"con": 41.0}
+	player.attributes = {"str": 63.5}
+	player.verb_controller.verb_modifiers = {"strike": {"power": 2.5}}
+	var pace := FullRunPace.new()
+	pace.attach(_turns, func() -> int: return 7, player)
+	_turns.phase_changed.emit(TurnBasedCombat.Phase.PLAYER, 1)
+
+	_plain(pace, player, enemy, 14.625)
+	_plain(pace, player, enemy, 3.0, {"opening": true})
+	pace.end_fight(0.0, 0.0)
+
+	var base := player.verb_controller.verb_params.strike.power
+	var expected := {
+		"floor": 7,
+		"target": "enemy:near",
+		"archetype": "husk",
+		"special": false,
+		"damage": 14.625,
+		"str": 63.5,
+		"str_base": 63.5,
+		"target_con": 41.0,
+		"target_con_base": 41.0,
+		"strike_power": base,
+		"power": base + 2.5,
+		"opening": false,
+	}
+	var bucket: Dictionary = pace.report()["7"]
+	assert_dict(bucket["plain_strikes"][0]).is_equal(expected)
+	assert_bool(bucket["plain_strikes"][1]["opening"]).is_true()
+	assert_array(_damages(bucket)).is_equal([14.625, 3.0])
+	assert_array(_damages(bucket["ends"][0])).is_equal([14.625, 3.0])
+	pace.detach()
+
+
+func test_a_strike_that_is_not_plain_is_not_sampled() -> void:
+	var fight := _stand_fight()
+	var player: PlayerActor = fight["player"]
+	var enemy: EnemySquare = fight["enemy"]
+	var pace := FullRunPace.new()
+	pace.attach(_turns, func() -> int: return 0, player)
+	pace.begin_fight(0)
+
+	_plain(pace, player, enemy, 1.0, {"outcome": "fail"})
+	_plain(pace, player, enemy, 2.0, {"blocked": true})
+	_plain(pace, player, enemy, 3.0, {"damage_type": "heat"})
+	_plain(pace, player, enemy, 4.0, {"skills_fired": ["skill:a"]})
+	_plain(pace, player, enemy, 5.0, {"power": 99.0})
+	StatModifiers.set_timed(enemy, "rider:heat", 0, "attr.con", -3.0, 3)
+	_plain(pace, player, enemy, 6.0)
+	StatModifiers.clear(enemy)
+	StatModifiers.set_timed(player, "rider:heat", 0, "attr.con", -3.0, 3)
+	_plain(pace, player, enemy, 7.0)
+	StatModifiers.clear(player)
+	_plain(pace, player, enemy, 8.0)
+	# A strike Event no blow was announced for samples nothing, and never the last blow again.
+	pace.note_event(
+		player.actor_id, _event(player.actor_id, VerbParams.STRIKE, "success", enemy.actor_id)
+	)
+	pace.end_fight(0.0, 0.0)
+
+	assert_array(_damages(pace.report()["0"])).is_equal([8.0])
+	pace.detach()
+
+
+func test_a_boss_a_bravest_a_persona_and_an_npc_are_special_targets() -> void:
+	var fight := _stand_fight()
+	var player: PlayerActor = fight["player"]
+	var arena := Arena.containing(player)
+	var plain: EnemySquare = fight["enemy"]
+	plain.archetype = "husk"
+	var boss: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(arena, FloorSpawner.BOSS_ACTOR_ID, Vector2(0.0, 40.0))
+	)
+	var bravest: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(arena, "enemy:brave", Vector2(0.0, -40.0))
+	)
+	bravest.archetype = ContractVocabulary.BRAVEST_ARCHETYPE
+	var persona: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(arena, "enemy:persona", Vector2(-40.0, 0.0))
+	)
+	persona.persona_id = "persona:1"
+	var npc: NPCSquare = auto_free(
+		TestSupport.add_npc_to_arena(arena, "npc:test", Vector2(-40.0, 40.0))
+	)
+	var pace := FullRunPace.new()
+	pace.attach(_turns, func() -> int: return 0, player)
+	pace.begin_fight(0)
+	for target: Actor in [plain, boss, bravest, persona, npc]:
+		_plain(pace, player, target, 1.0)
+	pace.end_fight(0.0, 0.0)
+
+	var samples: Array = pace.report()["0"]["plain_strikes"]
+	(
+		assert_array(samples.map(func(row: Dictionary) -> bool: return row["special"]))
+		. is_equal([false, true, true, true, true])
+	)
+	assert_str(samples[2]["archetype"]).is_equal(ContractVocabulary.BRAVEST_ARCHETYPE)
+	assert_str(samples[4]["archetype"]).is_empty()
+	pace.detach()
+
+
+func test_a_restart_carries_no_answer_cost_or_sample_into_the_next_fight() -> void:
+	var fight := _stand_fight()
+	var player: PlayerActor = fight["player"]
+	var enemy: EnemySquare = fight["enemy"]
+	var pace := FullRunPace.new()
+	pace.attach(_turns, func() -> int: return 0, player)
+	pace.begin_fight(0)
+	pace.note_event(player.actor_id, _event(player.actor_id, VerbParams.DODGE, "success", null))
+	player.hp_lost.emit(2.5, true)
+	_plain(pace, player, enemy, 9.0)
+	# Announced, and the fight restarts before its Event: the next strike must not claim it.
+	player.strike_dealt.emit(
+		enemy, 9.0, player.verb_controller.modified_spec("strike").power, false, ""
+	)
+	pace.begin_fight(0)
+	pace.note_event(
+		player.actor_id, _event(player.actor_id, VerbParams.STRIKE, "success", enemy.actor_id)
+	)
+	pace.end_fight(0.0, 0.0)
+
+	var ends: Array = pace.report()["0"]["ends"]
+	assert_array(_answers(ends[0])).is_equal([1, 0, 0])
+	assert_float(ends[0]["hp_lost"]).is_equal(2.5)
+	assert_int(ends[0]["downings"]).is_equal(1)
+	assert_array(_damages(ends[0])).is_equal([9.0])
+	assert_array(_answers(ends[1])).is_equal([0, 0, 0])
+	assert_float(ends[1]["hp_lost"]).is_equal(0.0)
+	assert_int(ends[1]["downings"]).is_equal(0)
+	assert_array(_damages(ends[1])).is_empty()
 	pace.detach()

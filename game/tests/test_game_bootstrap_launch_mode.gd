@@ -200,6 +200,15 @@ func test_bot_ledger_alone_is_not_swallowed_into_the_bot_name() -> void:
 	assert_str(parsed["bot"]).is_empty()
 
 
+## RFC 0021 T1 (#1282): the defence is opt-in, and the flag is not read as a bot name.
+func test_bot_defend_is_off_by_default_and_a_bare_flag_turns_it_on() -> void:
+	var off := GameBootstrap.parse_launch_mode(PackedStringArray(["--bot=full-run"]))
+	assert_bool(off["bot_defend"]).is_false()
+	var on := GameBootstrap.parse_launch_mode(PackedStringArray(["--bot-defend"]))
+	assert_bool(on["bot_defend"]).is_true()
+	assert_str(on["bot"]).is_empty()
+
+
 func test_a_negative_bot_meditate_floor_is_clamped_to_off() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--bot-meditate-floor=-5"]))
 	assert_int(parsed["bot_meditate_floor"]).is_equal(-1)

@@ -19,7 +19,8 @@ extends Node
 ##
 ## `FULL_RUN_RESULT` ends with a `pace` object (`FullRunPace`): per floor, the
 ## fights, turns, presses, skills fired, strikes by outcome and hostiles, with
-## their ratios and the pools at each fight's end. It is measured, never gated.
+## their ratios, the pools at each fight's end and what each fight cost the body
+## (RFC 0021 T1). It is measured, never gated.
 ## `ledger_path` (`--bot-ledger=`) seeds the body's ledger from a recorded export
 ## first (`FullRunLedger`), and is refused with `ledger:oracle-active` while the
 ## oracle link is live.
@@ -139,6 +140,10 @@ var last_result: Dictionary = {}
 ## `--bot-ledger=<path>` (#1025): a recorded oracle export to seed the body's
 ## skill ledger from before the run. Empty, the default, is off.
 var ledger_path := ""
+## `--bot-defend` (RFC 0021 T1, #1282): answer tells with dodge and block and strike the
+## openings they earn (`FullRunPolicy.defence_verb`). False, the default, is the strike-only
+## policy, and nothing of the defence runs.
+var defend := false
 
 var _rng := RandomNumberGenerator.new()
 var _frame := 0
@@ -168,6 +173,8 @@ var _finished := false
 ## The seeding refusal or failure `_ready` found, or "" (#1025). Set, the bot
 ## finishes failed on its first tick, before it acts.
 var _ledger_error := ""
+## `FullRunPolicy.defence_verb`'s memory between decisions.
+var _defence: Dictionary = {}
 var _pace := FullRunPace.new()
 var _pace_turns: TurnBasedCombat = null
 var _floor_clear_grace := 0
@@ -280,7 +287,7 @@ func _attach_pace(arena: Arena) -> void:
 	if arena == null or arena.turn_controller == _pace_turns:
 		return
 	_arena = arena
-	_pace.attach(arena.turn_controller, Callable(self, "_floor_now"), actor)
+	_pace.attach(arena.turn_controller, Callable(self, "_floor_now"), actor, arena.run_state)
 	_pace_turns = arena.turn_controller
 
 
@@ -569,33 +576,17 @@ func _walk_to_room(target_room: String, no_route_reason: String) -> bool:
 ## A body already on the checkpoint when the floor clears gets no touch from it
 ## (`Checkpoint` has no overlap poll), so walk to a room beside it and come back.
 func _step_off_checkpoint(checkpoint_room: String) -> void:
-	var neighbour := _checkpoint_neighbour(checkpoint_room)
+	var neighbour := FullRunPolicy.checkpoint_neighbour(
+		_arena.floor_state.floor_doc,
+		_arena.floor_state.room_centers,
+		checkpoint_room,
+		_entry_room_id(),
+		_arena.floor_state.corridor_paths
+	)
 	if neighbour.is_empty():
 		_finish(false, "%s:%d" % [STUCK_NO_CHECKPOINT, _arena.floor_index])
 		return
 	_advance_to_room_or_stall(neighbour, STUCK_NAVIGATING)
-
-
-## The room one hop from the checkpoint toward the entry, else any room that
-## shares a drawn corridor with it.
-func _checkpoint_neighbour(checkpoint_room: String) -> String:
-	var floor_doc := _arena.floor_state.floor_doc
-	var corridor_paths := _arena.floor_state.corridor_paths
-	var route := FullRunPolicy.room_route(
-		floor_doc,
-		_arena.floor_state.room_centers,
-		checkpoint_room,
-		_entry_room_id(),
-		corridor_paths
-	)
-	if route.size() >= 2:
-		return route[1]
-	for edge: Array in FullRunPolicy.routed_edges(floor_doc, corridor_paths):
-		if String(edge[0]) == checkpoint_room:
-			return String(edge[1])
-		if String(edge[1]) == checkpoint_room:
-			return String(edge[0])
-	return ""
 
 
 func _checkpoint_trigger() -> Checkpoint:
@@ -687,6 +678,8 @@ func _set_route_to(target_room: String) -> void:
 
 
 func _fight(enemy: EnemySquare) -> void:
+	if defend and _defend():
+		return
 	var incoming := FullRunTargets.imminent_enemy(_arena, actor)
 	if incoming != null:
 		_release_movement()
@@ -698,6 +691,23 @@ func _fight(enemy: EnemySquare) -> void:
 		actor.request_battle_action("strike", enemy)
 		return
 	_drive_to(enemy.global_position)
+
+
+## One decision of the opt-in defence. True when it took the decision.
+func _defend() -> bool:
+	var opened := FullRunTargets.open_hostile_in_reach(_arena, actor)
+	var verb := FullRunPolicy.defence_verb(
+		_defence,
+		opened != null and FullRunTargets.can_answer(actor, VerbParams.STRIKE),
+		FullRunTargets.pending_tell(_arena, actor),
+		FullRunTargets.can_answer(actor, VerbParams.DODGE),
+		FullRunTargets.can_answer(actor, VerbParams.BLOCK)
+	)
+	if verb.is_empty():
+		return false
+	_release_movement()
+	actor.request_battle_action(verb, opened)
+	return true
 
 
 ## RFC 0015 B6: an entry-only menu has no candidate to take, and the bot never
@@ -835,7 +845,9 @@ func _drive_to(destination: Vector2, align_px: float = STEP_ALIGN_PX) -> void:
 	if _arena == null:
 		return
 	var in_combat := _arena.turn_controller.is_combat_for(actor)
-	var direction := _detour_heading if _detour_active else _step_direction(delta, align_px)
+	var direction := (
+		_detour_heading if _detour_active else FullRunPolicy.step_direction(delta, align_px)
+	)
 	var landed := _step(direction)
 	if landed:
 		if _detour_active:
@@ -882,28 +894,6 @@ func _end_detour() -> void:
 	_detour_side = Vector2.ZERO
 	_detour_sidesteps = 0
 	_detour_progress = 0
-
-
-func _step_direction(delta: Vector2, align_px: float = STEP_ALIGN_PX) -> Vector2:
-	var direction := Vector2.ZERO
-	if absf(delta.x) > align_px and absf(delta.y) > align_px:
-		# Align the smaller offset first. A body that was stopped at a doorway
-		# can be slightly off the corridor's centerline; taking the long axis
-		# first would drive into the wall and wait forever.
-		if absf(delta.x) < absf(delta.y):
-			direction.x = signf(delta.x)
-		else:
-			direction.y = signf(delta.y)
-	elif absf(delta.x) > absf(delta.y) + AXIS_TIE_PX:
-		direction.x = signf(delta.x)
-	elif absf(delta.y) > absf(delta.x) + AXIS_TIE_PX:
-		direction.y = signf(delta.y)
-	else:
-		# A diagonal is only used for a genuine tie. The graph's tree edges are
-		# axis-aligned, so this is mostly a deterministic fallback for a custom
-		# document or a body that was pushed off a corridor by combat.
-		direction = delta.normalized()
-	return direction
 
 
 func _release_movement() -> void:

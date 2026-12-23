@@ -25,6 +25,9 @@ signal ember_spent(actor_id: String, floor: int, payer: String)
 ## Emitted for a body with no entry too. `RunPlacement` listens, so a reborn body
 ## never keeps an in-flight placement.
 signal attribute_points_cleared(actor_id: String, reason: String)
+## A credited defeat healed `victor` by `healed` HP, and `wasted` more ran past its
+## ceiling; at full HP all of it is wasted. For the bot report (RFC 0021 T1).
+signal kill_healed(victor: Actor, healed: float, wasted: float)
 
 const MAX_UPGRADE_LEVEL := 5
 const SILVER_TONGUE_UPGRADE_ID := "silver_tongue"
@@ -353,7 +356,10 @@ func _heal_victor(victor: Actor, arena: Arena) -> void:
 	if not victor is PlayerActor or victor.hp_max <= 0.0:
 		return
 	var fraction := float(arena.floor_state.floor_doc.get("heal_on_kill", KILL_HEAL_FRACTION))
-	var restored := minf(victor.hp_max, victor.hp + victor.hp_max * fraction)
+	var offered := victor.hp_max * fraction
+	var restored := minf(victor.hp_max, victor.hp + offered)
+	var healed := maxf(0.0, restored - victor.hp)
+	kill_healed.emit(victor, healed, offered - healed)
 	if restored <= victor.hp:
 		return
 	victor.hp = restored
