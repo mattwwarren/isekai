@@ -133,6 +133,20 @@
           "description": "How many consecutive prior decisions of the same verb this body made before the current one (RFC 0015 S3, proposal D-MOMENTUM). The first is 0, and the count is uncapped; it is stamped by the authority before the verb's cost is paid and never written by a client. Optional and never null.",
           "type": "integer",
           "minimum": 0
+        },
+        "met_by": {
+          "description": "How the struck body met this blow (RFC 0020 S2, proposal D-CLASHFIELDS). Optional and never null; absent means no clash was stamped, and `none` that no reaction met the blow.",
+          "$ref": "common.json#/$defs/met_by"
+        },
+        "pressure": {
+          "description": "How hard the striker was pressed when a counter met its blow: a sum of weighted gaps, so at least 0 and with no maximum (RFC 0020 S2, proposal D-CLASHFIELDS). Optional and never null. That it rides only with a counter is the authority's rule, which this schema does not enforce.",
+          "type": "number",
+          "minimum": 0
+        },
+        "opening": {
+          "description": "Present, and true, only when this blow spent an opening on its target (RFC 0020 S2, proposal D-CLASHFIELDS). Optional and never null or false: omission is the only way to say none was spent.",
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
