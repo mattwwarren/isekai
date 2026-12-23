@@ -463,3 +463,6 @@ HOST_PORT=5433 scripts/loop-test.sh
 - `docs/rfcs/` — the design, and the full rationale behind the decisions that
   came from one. Start with
   [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md).
+
+The fonts in `game/assets/fonts/` (SIL OFL 1.1) and `game/addons/gdUnit4/` (MIT)
+keep their own licenses beside the repository's Unlicense.
