@@ -83,6 +83,15 @@ func contract_dir() -> String:
 	return _contract_dir
 
 
+## The clash table (RFC 0020 proposal D-ODDS, not yet in ARCHITECTURE.md): reaction
+## to `{target, striker}`, the attributes its chance is read off, common.json's
+## `$defs/clash` `const`, read rather than restated. Here and not beside
+## `opposition` in the base script, which is at gdlint's `max-public-methods`.
+func clash_table() -> Dictionary:
+	_ensure_loaded()
+	return _clash
+
+
 ## Overrides the base script's hook; the lazy-load rationale is documented there.
 func _ensure_loaded() -> void:
 	if _loaded:
@@ -346,6 +355,9 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 		ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD,
 		ContractConditionChecks.EVENT_CTX_FALLBACK_FIELD,
 		ContractConditionChecks.EVENT_CTX_STREAK_FIELD,
+		ContractConditionChecks.EVENT_CTX_MET_BY_FIELD,
+		ContractConditionChecks.EVENT_CTX_PRESSURE_FIELD,
+		ContractConditionChecks.EVENT_CTX_OPENING_FIELD,
 	]
 	if not ContractChecks.shape(ctx, required, optional, where, errors):
 		return
@@ -371,6 +383,7 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 	ContractChecks.integer(ctx, "floor", 0.0, where, errors)
 	_validate_last_verbs(ctx, where, errors)
 	_validate_event_ctx_resolution_extras(ctx, where, errors)
+	_validate_event_ctx_clash(ctx, where, errors)
 
 
 ## RFC 0015 S3: three optional ctx fields, each absent-never-null. `infused_type`
@@ -386,6 +399,21 @@ func _validate_event_ctx_resolution_extras(ctx: Dictionary, where: String, error
 	if ctx.has(fallback) and not (typeof(ctx[fallback]) == TYPE_BOOL and ctx[fallback]):
 		errors.append("%s.%s: expected true or absent" % [where, fallback])
 	ContractChecks.integer(ctx, streak, 0.0, where, errors)
+
+
+## RFC 0020 S2 (proposal D-CLASHFIELDS): three optional ctx fields, each
+## absent-never-null. `met_by` is a reaction or `none`; `pressure` is a number at
+## or above 0 with no cap; `opening` is `const true`, as `fallback` is.
+func _validate_event_ctx_clash(ctx: Dictionary, where: String, errors: Array) -> void:
+	var opening := ContractConditionChecks.EVENT_CTX_OPENING_FIELD
+	ContractChecks.enum_value(
+		ctx, ContractConditionChecks.EVENT_CTX_MET_BY_FIELD, _met_by_values, where, errors
+	)
+	ContractChecks.number(
+		ctx, ContractConditionChecks.EVENT_CTX_PRESSURE_FIELD, 0.0, INF, where, errors
+	)
+	if ctx.has(opening) and not (typeof(ctx[opening]) == TYPE_BOOL and ctx[opening]):
+		errors.append("%s.%s: expected true or absent" % [where, opening])
 
 
 ## The roll a spend into the red bought (D-RED), absent whenever the pool covered
@@ -537,7 +565,8 @@ func _validate_condition(node: Variant, where: String, errors: Array, placement:
 			_verbs,
 			_target_kinds,
 			_social_break_states,
-			_damage_types
+			_damage_types,
+			_met_by_values
 		)
 		return
 	errors.append("%s: not a legal condition node" % where)

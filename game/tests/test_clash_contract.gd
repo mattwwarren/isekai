@@ -24,9 +24,8 @@ func test_the_table_is_the_schemas() -> void:
 	assert_dict(table).is_equal(schema["$defs"]["clash"]["const"])
 	assert_int(table.size()).is_equal(3)
 	for reaction: String in table:
-		assert_array(ContractFloorChecks.ATTRIBUTE_KEYS).contains(
-			[table[reaction]["target"], table[reaction]["striker"]]
-		)
+		assert_array(ContractFloorChecks.ATTRIBUTE_KEYS).contains([table[reaction]["target"]])
+		assert_array(ContractFloorChecks.ATTRIBUTE_KEYS).contains([table[reaction]["striker"]])
 
 
 func test_the_games_pairs_are_the_tables() -> void:
