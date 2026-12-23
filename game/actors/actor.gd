@@ -6,6 +6,14 @@ extends GuardedBody
 ## bar a social verb empties, and disposition is both how hard that is and what
 ## the square becomes once it breaks (D-SOCIAL).
 
+## `take_damage` removed `amount` HP: what the body had, never the overkill. `emptied`
+## is the blow that took it from standing to zero. No Event carries what a blow really
+## took, so this and `strike_dealt` are how the bot report learns it (RFC 0021 T1).
+signal hp_lost(amount: float, emptied: bool)
+## This body's strike reached `target` and is about to deal `damage`, before the target's
+## remaining HP clamps it. `power` is the blow's own, `blocked` a guard softening it.
+signal strike_dealt(target: Actor, damage: float, power: float, blocked: bool, damage_type: String)
+
 ## Placeholder fills until the art pass. Disposition is already replicated and
 ## already drives `target_kind`, so the square's colour is a reading of state
 ## rather than decoration: a body that turns friendly under a social verb has
@@ -627,6 +635,8 @@ func take_damage(
 	var hp_before := hp
 	var was_alive := hp_before > 0.0
 	hp = maxf(0.0, hp - amount)
+	if hp < hp_before:
+		hp_lost.emit(hp_before - hp, hp <= 0.0)
 	if was_alive and hp <= 0.0:
 		last_killer_id = killer_id
 		_measure_killing_blow(amount, hp_before, blow_verb, blow_type)

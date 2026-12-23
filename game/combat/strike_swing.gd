@@ -77,7 +77,8 @@ static func resolve(
 		_stamp_strike(attacker, target, false)
 		return "fail"
 	var multiplier := 1.0
-	if (reaction == Clash.BLOCK or target.is_blocking()) and guard != null:
+	var blocked := (reaction == Clash.BLOCK or target.is_blocking()) and guard != null
+	if blocked:
 		multiplier = guard.modified_spec(VerbParams.BLOCK).power
 	_stamp_attacker(attacker, target)
 	var damage := attack.power * multiplier
@@ -87,6 +88,7 @@ static func resolve(
 	if attack.damage_type != "":
 		typed = attack.damage_multiplier(target.resist)
 		damage *= typed
+	attacker.strike_dealt.emit(target, damage, attack.power, blocked, attack.damage_type)
 	# The rider's strength (D-RIDERSCALE) is the blow's final multiplier, power
 	# left out: it can be 0, and a blocked blow must not debuff at full strength.
 	deal(

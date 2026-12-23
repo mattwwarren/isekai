@@ -4,8 +4,8 @@ extends RefCounted
 ## Per-floor fight-pace aggregator for `FullRunBot` (RFC 0016 T1, #1025).
 ##
 ## Split out of `FullRunBot` for the same reason as `FullRunTargets`: the bot
-## file sits near gdlint's `max-file-lines` ceiling. This class is scene-free
-## and mutates nothing in the game. It only counts what the battle reports.
+## file sits near gdlint's `max-file-lines` ceiling. This class owns no node and
+## mutates nothing in the game. It only counts what the battle reports.
 ##
 ## A fight opens on `TurnBasedCombat.phase_changed(PLAYER, 1)` and counts a turn
 ## on each `phase_changed(ENEMY, n)`. Presses, fires and strikes come from the
@@ -26,6 +26,20 @@ extends RefCounted
 ## The ladder (RFC 0020 B2, #1220). `rung_*` counts what each counter of the player's
 ## strikes cost it, from `TurnBasedCombat.clash_rung_landed`; like the strike buckets,
 ## another body's are left out. The counts are measured, never gated.
+##
+## What a fight cost the player (RFC 0021 T1, #1282), per fight and per floor, read off
+## local signals where each cost lands, so a spend and a refund in one turn both show:
+## `hp_lost` (never the overkill), `hp_healed` and `heal_wasted` (the defeat heal and what
+## ran past the ceiling), `body_spent` and `body_refunded` (what the pool really moved) and
+## `downings`. Refills, stand-ups and level-ups go through none of those doors. A cost
+## outside a fight is in no count. `dodges`, `blocks` and `openings_spent` are the
+## player's own decisions, off its Events; a parry is a reaction and is not one.
+## Costs are summed unrounded and rounded in the report.
+##
+## `plain_strikes` lists the damage of each landed strike nothing but attributes and power
+## shaped, in order and before the target's HP clamps it: no block, damage type, fired
+## skill, timed modifier or power surge. `strike_power` is the run's upgraded figure and
+## `power` adds the proficiency layer, so a reader can tell the two apart.
 
 const RATIO_DECIMALS := 0.001
 const STRIKES_LANDED := "strikes_landed"
@@ -36,6 +50,16 @@ const STRIKE_BUCKET_BY_REACTION := {
 }
 
 const RUNG_FIELD := "rung_%s"
+const HP_LOST := "hp_lost"
+const HP_HEALED := "hp_healed"
+const HEAL_WASTED := "heal_wasted"
+const BODY_SPENT := "body_spent"
+const BODY_REFUNDED := "body_refunded"
+const COST_FIELDS: Array[String] = [HP_LOST, HP_HEALED, HEAL_WASTED, BODY_SPENT, BODY_REFUNDED]
+const DOWNINGS := "downings"
+const OPENINGS_SPENT := "openings_spent"
+const ANSWER_FIELDS := {VerbParams.DODGE: "dodges", VerbParams.BLOCK: "blocks"}
+const PLAIN_STRIKES := "plain_strikes"
 
 ## Insertion-ordered: floors appear in the report in first-seen order.
 var _floors: Dictionary = {}
@@ -49,6 +73,13 @@ var _open_not_fired: Dictionary = {}
 var _open_strikes: Dictionary = _zero_strikes()
 ## Rung field to count, for the open fight.
 var _open_rungs: Dictionary = _zero_rungs()
+## Cost field to unrounded amount, for the open fight.
+var _open_costs: Dictionary = _zero_costs()
+## `downings`, the answers and `openings_spent`, for the open fight.
+var _open_counts: Dictionary = _zero_counts()
+var _open_plain_strikes: Array = []
+## The sample of the blow just announced, held until its Event says what it was.
+var _pending_strike: Dictionary = {}
 ## Hostile actor ids of the open fight, used as a set.
 var _open_hostiles: Dictionary = {}
 ## Reacting actor id to reaction verb, since the player's last turn action.
@@ -57,27 +88,44 @@ var _player: Actor = null
 var _snapshot: Array = []
 var _last_mana := 0.0
 var _last_body := 0.0
-var _turns: TurnBasedCombat = null
 var _floor_provider: Callable = Callable()
+## Every `[signal, handler]` `attach` connected, for `detach` to undo.
+var _links: Array = []
 
 
 ## Connects to a battle controller. `floor_provider` returns the floor index a
 ## fight belongs to when it opens. `player`, when given, is the body whose reasons and
-## rungs are tallied; null takes no snapshot and counts every striker's rungs.
-func attach(turns: TurnBasedCombat, floor_provider: Callable, player: Actor = null) -> void:
+## rungs are tallied and whose costs are measured; null takes no snapshot, measures no
+## cost and counts every striker's rungs. `run` is what announces the defeat heal.
+func attach(
+	turns: TurnBasedCombat, floor_provider: Callable, player: Actor = null, run: RunState = null
+) -> void:
 	detach()
-	_turns = turns
 	_floor_provider = floor_provider
 	_player = player
-	turns.phase_changed.connect(_on_phase_changed)
-	turns.clash_rung_landed.connect(_on_clash_rung_landed)
+	_listen(turns.phase_changed, _on_phase_changed)
+	_listen(turns.clash_rung_landed, _on_clash_rung_landed)
+	if player != null:
+		_listen(player.hp_lost, _on_hp_lost)
+		_listen(player.strike_dealt, _on_strike_dealt)
+		_listen(player.body_component.spent, _add_cost.bind(BODY_SPENT))
+		_listen(player.body_component.refunded, _add_cost.bind(BODY_REFUNDED))
+	if run != null:
+		_listen(run.kill_healed, _on_kill_healed)
 
 
+func _listen(source: Signal, handler: Callable) -> void:
+	source.connect(handler)
+	_links.append([source, handler])
+
+
+## The body, the arena or both may already be freed when the bot lets go.
 func detach() -> void:
-	if _turns != null and _turns.phase_changed.is_connected(_on_phase_changed):
-		_turns.phase_changed.disconnect(_on_phase_changed)
-		_turns.clash_rung_landed.disconnect(_on_clash_rung_landed)
-	_turns = null
+	for link: Array in _links:
+		var source: Signal = link[0]
+		if is_instance_valid(source.get_object()):
+			source.disconnect(link[1])
+	_links = []
 	_floor_provider = Callable()
 	_player = null
 	_snapshot = []
@@ -96,6 +144,10 @@ func begin_fight(floor: int) -> void:
 	_open_not_fired = {}
 	_open_strikes = _zero_strikes()
 	_open_rungs = _zero_rungs()
+	_open_costs = _zero_costs()
+	_open_counts = _zero_counts()
+	_open_plain_strikes = []
+	_pending_strike = {}
 	_open_hostiles = {}
 	_reactions = {}
 	_snapshot = []
@@ -122,8 +174,11 @@ func note_event(player_id: String, event: Dictionary) -> void:
 		return
 	var fired: Array = event.get(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, [])
 	note_press(fired.size(), fired)
+	if ANSWER_FIELDS.has(verb):
+		_open_counts[ANSWER_FIELDS[verb]] += 1
 	if verb == VerbParams.STRIKE:
 		_note_strike(event)
+		_note_plain_strike(event)
 	_reactions = {}
 
 
@@ -154,7 +209,10 @@ func end_fight(mana: float, body: float) -> void:
 		_floors[key] = {"fights": 0, "turns": 0, "presses": 0, "skills_fired": 0, "ends": []}
 		(_floors[key] as Dictionary).merge(_zero_strikes())
 		(_floors[key] as Dictionary).merge(_zero_rungs())
+		(_floors[key] as Dictionary).merge(_zero_counts())
+		(_floors[key] as Dictionary).merge(_zero_costs())
 		_floors[key]["hostiles"] = 0
+		_floors[key][PLAIN_STRIKES] = []
 	var bucket: Dictionary = _floors[key]
 	bucket["fights"] = int(bucket["fights"]) + 1
 	bucket["turns"] = int(bucket["turns"]) + _open_turns
@@ -162,6 +220,7 @@ func end_fight(mana: float, body: float) -> void:
 	bucket["skills_fired"] = int(bucket["skills_fired"]) + _open_fires
 	var clash := _open_strikes.duplicate()
 	clash.merge(_open_rungs)
+	clash.merge(_open_counts)
 	clash["hostiles"] = _open_hostiles.size()
 	for field: String in clash:
 		bucket[field] = int(bucket[field]) + int(clash[field])
@@ -174,6 +233,11 @@ func end_fight(mana: float, body: float) -> void:
 		"body": snappedf(body, RATIO_DECIMALS),
 	}
 	end.merge(clash)
+	for field: String in COST_FIELDS:
+		bucket[field] = float(bucket[field]) + float(_open_costs[field])
+		end[field] = snappedf(_open_costs[field], RATIO_DECIMALS)
+	(bucket[PLAIN_STRIKES] as Array).append_array(_open_plain_strikes)
+	end[PLAIN_STRIKES] = _open_plain_strikes
 	(bucket["ends"] as Array).append(end)
 	_open = false
 
@@ -189,7 +253,7 @@ func poll(turn_index: int, mana: float, body: float) -> void:
 
 ## Per-floor buckets keyed by `str(floor)`, in first-seen order. Each bucket
 ## carries the integer counts (so a reader can recompute any ratio), the three
-## ratios, and one `ends` entry per completed fight.
+## ratios, the costs, the plain strikes, and one `ends` entry per completed fight.
 func report() -> Dictionary:
 	var out := {}
 	for key: String in _floors:
@@ -218,6 +282,11 @@ func report() -> Dictionary:
 			out[key][field] = int(bucket[field])
 		for field: String in _zero_rungs():
 			out[key][field] = int(bucket[field])
+		for field: String in _zero_counts():
+			out[key][field] = int(bucket[field])
+		for field: String in COST_FIELDS:
+			out[key][field] = snappedf(bucket[field], RATIO_DECIMALS)
+		out[key][PLAIN_STRIKES] = (bucket[PLAIN_STRIKES] as Array).duplicate(true)
 	return out
 
 
@@ -236,6 +305,81 @@ func _on_phase_changed(phase: TurnBasedCombat.Phase, turn_number: int) -> void:
 func _on_clash_rung_landed(striker_id: String, rung: String) -> void:
 	if _open and (_player == null or striker_id == _player.actor_id):
 		_open_rungs[RUNG_FIELD % rung] += 1
+
+
+func _on_hp_lost(amount: float, emptied: bool) -> void:
+	_add_cost(amount, HP_LOST)
+	if _open and emptied:
+		_open_counts[DOWNINGS] += 1
+
+
+func _on_kill_healed(victor: Actor, healed: float, wasted: float) -> void:
+	if victor == _player:
+		_add_cost(healed, HP_HEALED)
+		_add_cost(wasted, HEAL_WASTED)
+
+
+func _add_cost(amount: float, field: String) -> void:
+	if _open:
+		_open_costs[field] += amount
+
+
+## Holds the sample of a blow about to land, read off both bodies before it changes
+## them. Its Event, which says whether a skill fired, comes after (`_note_plain_strike`).
+func _on_strike_dealt(
+	target: Actor, damage: float, power: float, blocked: bool, damage_type: String
+) -> void:
+	var spec_power := _player.verb_controller.modified_spec(VerbParams.STRIKE).power
+	if (
+		not _open
+		or blocked
+		or not damage_type.is_empty()
+		or power != spec_power
+		or not _player.stat_modifiers.is_empty()
+		or not target.stat_modifiers.is_empty()
+	):
+		return
+	_pending_strike = {
+		"floor": _open_floor,
+		"target": target.actor_id,
+		"archetype": (target as EnemySquare).archetype if target is EnemySquare else "",
+		"special": _is_special(target),
+		"damage": damage,
+		"str": ActorAttributes.effective(_player, ActorAttributes.STR),
+		"str_base": ActorAttributes.value(_player.attributes, ActorAttributes.STR),
+		"target_con": ActorAttributes.effective(target, ActorAttributes.CON),
+		"target_con_base": ActorAttributes.value(target.attributes, ActorAttributes.CON),
+		"strike_power": _player.verb_controller.verb_params.strike.power,
+		"power": power,
+	}
+
+
+## The player's strike Event settles the blow announced before it: sampled if it landed
+## with no skill fired, and dropped either way.
+func _note_plain_strike(event: Dictionary) -> void:
+	var ctx: Dictionary = event.get(ContractVocabulary.EVENT_CTX_FIELD, {})
+	var opening: bool = ctx.get(ContractConditionChecks.EVENT_CTX_OPENING_FIELD, false)
+	if opening:
+		_open_counts[OPENINGS_SPENT] += 1
+	var sample := _pending_strike
+	_pending_strike = {}
+	var fired: Array = event.get(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, [])
+	var landed := str(event.get(ContractVocabulary.EVENT_OUTCOME_FIELD, "")) == "success"
+	if sample.is_empty() or not landed or not fired.is_empty():
+		return
+	sample["opening"] = opening
+	_open_plain_strikes.append(sample)
+
+
+## A body whose numbers are its own rather than its floor's: a boss, a bravest, a named
+## persona, or anything that is not a hostile square. Sampled and flagged, not dropped.
+static func _is_special(target: Actor) -> bool:
+	return (
+		not target is EnemySquare
+		or target.actor_id == FloorSpawner.BOSS_ACTOR_ID
+		or (target as EnemySquare).archetype == ContractVocabulary.BRAVEST_ARCHETYPE
+		or not target.persona_id.is_empty()
+	)
 
 
 ## Buckets one strike by the player: the target's reaction decides, else a
@@ -263,4 +407,18 @@ static func _zero_rungs() -> Dictionary:
 	var zeros := {}
 	for rung: String in Clash.RUNGS:
 		zeros[RUNG_FIELD % rung] = 0
+	return zeros
+
+
+static func _zero_costs() -> Dictionary:
+	var zeros := {}
+	for field: String in COST_FIELDS:
+		zeros[field] = 0.0
+	return zeros
+
+
+static func _zero_counts() -> Dictionary:
+	var zeros := {DOWNINGS: 0, OPENINGS_SPENT: 0}
+	for field: String in ANSWER_FIELDS.values():
+		zeros[field] = 0
 	return zeros

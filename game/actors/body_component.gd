@@ -12,6 +12,11 @@ extends Node
 ## below zero the pool sits is what prices the next roll. `percent()` therefore
 ## floors at -100.0 rather than 0.0, matching the contract's `body_pct` range.
 
+## What `spend` and `refund` really moved, past the floor and the cap (RFC 0021 T1):
+## read by the bot report. Neither refill nor `reset` announces anything.
+signal spent(amount: float)
+signal refunded(amount: float)
+
 ## The `red.pool` value a roll against this pool stamps (contract `RED_POOLS`).
 const POOL := "body"
 
@@ -69,15 +74,21 @@ func can_spend(amount: float) -> bool:
 ## the same attempt identically.
 func spend(amount: float) -> bool:
 	_sync_arithmetic()
+	var before := current
 	var affordable := _arithmetic.spend(amount)
 	current = _arithmetic.current
+	if current < before:
+		spent.emit(before - current)
 	return affordable
 
 
 func refund(amount: float) -> void:
 	_sync_arithmetic()
+	var before := current
 	_arithmetic.refund(amount)
 	current = _arithmetic.current
+	if current > before:
+		refunded.emit(current - before)
 
 
 ## True at one full pool below zero: the same cap D-RED prices a deficit against,
