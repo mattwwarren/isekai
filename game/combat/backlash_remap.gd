@@ -112,6 +112,15 @@ static func expire_if_due(actor: Actor) -> void:
 		clear(actor)
 
 
+## One of the body's own turns that the clock does not count (D-BACKLASH): an
+## action its real-time state machine took. Brings the deadline one turn closer.
+static func spend_off_clock_turn(actor: Actor) -> void:
+	if actor == null or actor.active_backlash_op.is_empty():
+		return
+	actor.active_backlash_until_turn -= 1
+	expire_if_due(actor)
+
+
 static func clear(actor: Actor) -> void:
 	actor.active_backlash_id = ""
 	actor.active_backlash_op = ""

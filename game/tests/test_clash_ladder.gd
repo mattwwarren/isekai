@@ -324,6 +324,36 @@ func test_an_off_clock_striker_recovers_with_the_run_clock() -> void:
 	assert_bool(striker.is_staggered()).is_false()
 
 
+## Its strikes come from the real-time state machine, so they are what spend the
+## backlash (D-BACKLASH). The loop is written out here: the driver in
+## `test_backlash_remap.gd` is private to that suite and `TestSupport` is full.
+func test_an_off_clock_strikers_backlash_expires_on_its_own_strikes() -> void:
+	var striker := _husks[0]
+	striker.disposition = 1.0
+	striker._has_intimidated = true
+	_arena.turn_controller.enabled = true
+	Clash.land_rung(striker, _npc(), Clash.BACKLASH_PRESSURE)
+	var turns := int(striker.active_backlash_data["duration_turns"])
+	EventSink.clear()
+
+	var actions := 0
+	for _step: int in 10 * turns:
+		striker.tick(1.0)
+		var taken := EventSink.events().filter(
+			func(event: Dictionary) -> bool: return event["actor"] == striker.actor_id
+		)
+		if taken.size() == actions:
+			continue
+		actions = taken.size()
+		if actions >= turns:
+			break
+		assert_str(striker.active_backlash_id).is_not_empty()
+
+	assert_int(actions).is_equal(turns)
+	assert_str(striker.active_backlash_id).is_empty()
+	assert_int(striker.turns_taken).is_equal(0)
+
+
 func test_lethal_chip_downs_the_player_and_the_battle_ends_cleanly() -> void:
 	_stand_up(3, CHIP_STR)
 	_player.hp = Clash.CHIP_DAMAGE
