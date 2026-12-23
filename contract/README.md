@@ -830,9 +830,10 @@ RFC 0019 A3 (#1096, D-RUMORCARRY and D-WANDER as proposed, not yet in ARCHITECTU
 
 Proposals D-RANK, D-ENCOUNTER, D-SPEND, D-FLOORPOINTS and D-POINTWRITER, not yet
 in ARCHITECTURE.md. A hostile `spawn` may carry five optional keys, and a floor
-one. S1 accepts, checks and preserves them. Nothing writes or applies them yet:
-a floor carrying them plays exactly as one without, and `ISEKAI_FLOOR_POINTS`,
-the setting that will write them, does not exist until A1.
+one. S1 accepts, checks and preserves them. The oracle writes them (A1,
+`oracle/isekai_oracle/floors/encounters.py`) under `ISEKAI_FLOOR_POINTS`, which
+is off by default; see "What the oracle writes" below. Nothing applies them yet:
+until B1, B2 and B4 the game accepts them and ignores them.
 
 - `encounter` is a non-empty string, the id of the group the entry belongs to.
 - `rank` is `grunt`, `heavy`, `rare` or `unique`, worth 1, 2, 3 and 3 points a
@@ -887,6 +888,56 @@ The points and caps live in three places: `schema/floor.json`, the oracle's
 `ContractFloorChecks`. `test_floor_point_pool.py` and
 `test_contract_floor_points.gd` each tie their side's copy to the schema's.
 
+### What the oracle writes (RFC 0021 A1)
+
+With `ISEKAI_FLOOR_POINTS` on, a newly generated floor spends a pool of points
+on encounters instead of placing one pack in each chamber:
+
+- Every hostile spawn has `count` 1 and carries `encounter`
+  (`encounter:<floor>:<n>`), `rank`, `spends` and `speed`. Each of its rank's
+  points is spent. A `unique` also carries `name`.
+- An encounter has one room to itself, and a miniboss event's room has none.
+- `point_total` is present on every floor except a boss floor, which has no
+  hostile spawn and omits the key. It is below the pool on a floor too deep for
+  its rooms; the oracle logs the difference as `floor_points_unplaced`.
+- `might` is already in `strike_power` and in `attributes.str`, `guard` in
+  `attributes.con`, and `speed` in `speed`. A reader applies the numbers and
+  never adds a spend a second time. `big_blow` is in no number: it is only in
+  `spends`.
+- A ranked spawn carries `attributes` even when `ISEKAI_SPAWN_ATTRIBUTES` is
+  `false`: its spends are bought onto a neutral block, 50 in each. `resist` and
+  `blow_type` still follow `ISEKAI_SPAWN_ATTRIBUTES`.
+- A rotation's `roster_mix` does nothing to such a floor until A2 (#1286) scales
+  the pool with it. The oracle logs `roster_shift_deferred`.
+
+### The point pool parity vectors
+
+`fixtures/point_pool/01_tables.json` holds the constants the oracle spends a
+pool with (`oracle/isekai_oracle/floors/encounters.py`), for the offline
+generator (B3) to re-type. A flat directory with no schema, like the stat
+block's, held to the oracle by `test_point_pool_parity.py`; it has no game twin
+until B3. Its keys:
+
+- `_reason` — annotation, stripped by the loaders.
+- `pool_base`, `pool_per_floor` — the pool: `pool_base + pool_per_floor * floor`.
+- `encounter_caps`, `encounter_cap_deep` — the most points in one encounter: the
+  first row whose `last_floor` is not below the floor, else the deep cap.
+- `chip_min_points`, `chip_pressure`, `chip_opposing_con` — the reserved first
+  encounter: its least points, and the pressure it must reach against that `con`.
+- `rare_grunts_min`, `rare_grunts_max` — the grunts beside a rare.
+- `bias_weight` — what the floor's biased mix weighs; each other mix weighs 1.
+- `unique_chance` — how often a rare is a unique.
+- `expected_strike`, `rank_strikes`, `hp_margin` — a body's hp:
+  `hp_margin[0] * rank_strikes * expected_strike / hp_margin[1]`, rounded down.
+- `rank_points`, `spend_caps` — copies of the schema's tables; `spend_order` —
+  the order a draw lists the spends in.
+- `might_str`, `might_strike_power`, `speed_base`, `speed_step`, `guard_con` —
+  what a spend buys; `grunt_con_margin` — how far a grunt's `con` may stand
+  above the floor's attribute base; `neutral_attribute` — a body with no block.
+- `by_floor` — worked `{floor, pool, cap, strike_power, hp_max}` rows.
+
+The draws are not in it: Python's do not port.
+
 ### Deploy order (D-POINTWRITER)
 
 Every game applies the fields before anything writes them:
@@ -897,8 +948,8 @@ Every game applies the fields before anything writes them:
    whole floor (`unexpected key`). A game with S1 alone is not enough: it accepts
    the floor and ignores the fields, so a rare would play at a grunt's pressure
    and pay.
-3. Only then `ISEKAI_FLOOR_POINTS` on (A1). It ships default off, and off,
-   generation is byte-identical to before.
+3. Only then `ISEKAI_FLOOR_POINTS=true` on the oracle (A1, which has shipped the
+   setting default off). Off, generation is byte-identical to before.
 
 Offline and co-op have no oracle to wait for. A host sends its floor document to
 the peers that join it, so every peer needs B1, B2 and B4 before any host runs

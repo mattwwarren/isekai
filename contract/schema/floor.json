@@ -85,7 +85,7 @@
       "$ref": "common.json#/$defs/world_scale"
     },
     "point_total": {
-      "description": "The points this floor placed on its ranked spawns (RFC 0021 S1): grunt 1, heavy 2, rare 3 and unique 3, each times its spawn's `count`, unranked spawns counting nothing. Optional, and never null: absent means the floor states no total, and `0` is legal and present. JSON Schema cannot compute the sum, so both validators check it as `point_total_mismatch`. Nothing generates it yet.",
+      "description": "The points this floor placed on its ranked spawns (RFC 0021 S1): grunt 1, heavy 2, rare 3 and unique 3, each times its spawn's `count`, unranked spawns counting nothing. Optional, and never null: absent means the floor states no total, and `0` is legal and present. JSON Schema cannot compute the sum, so both validators check it as `point_total_mismatch`. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off).",
       "type": "integer",
       "minimum": 0
     }
@@ -172,28 +172,28 @@
           "$ref": "common.json#/$defs/damage_type"
         },
         "encounter": {
-          "description": "The id of the encounter this entry belongs to (RFC 0021 S1): entries sharing an id are one group. Present exactly when `rank` is, on a hostile spawn only. Optional, and never null: absent means the entry belongs to none. Nothing generates or applies it yet.",
+          "description": "The id of the encounter this entry belongs to (RFC 0021 S1): entries sharing an id are one group. Present exactly when `rank` is, on a hostile spawn only. Optional, and never null: absent means the entry belongs to none. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); nothing applies it yet.",
           "type": "string",
           "minLength": 1
         },
         "rank": {
-          "description": "What each body from this entry is worth in points (RFC 0021 S1): `grunt` 1, `heavy` 2, `rare` 3, `unique` 3. Present exactly when `encounter` is, on a hostile spawn only. Optional, and never null: absent means unranked, exactly as before. Nothing generates or applies it yet.",
+          "description": "What each body from this entry is worth in points (RFC 0021 S1): `grunt` 1, `heavy` 2, `rare` 3, `unique` 3. Present exactly when `encounter` is, on a hostile spawn only. Optional, and never null: absent means unranked, exactly as before. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); nothing applies it yet.",
           "type": "string",
           "enum": ["grunt", "heavy", "rare", "unique"]
         },
         "spends": {
-          "description": "What this body's points bought (RFC 0021 S1), at most one entry per point its `rank` is worth: `speed` at most twice, `big_blow` at most once, `might` and `guard` as often as the points allow. Needs a `rank`. It may be empty or leave points unspent. Optional, and never null. Nothing generates or applies it yet.",
+          "description": "What this body's points bought (RFC 0021 S1), at most one entry per point its `rank` is worth: `speed` at most twice, `big_blow` at most once, `might` and `guard` as often as the points allow. Needs a `rank`. It may be empty or leave points unspent. Optional, and never null. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); nothing applies it yet.",
           "type": "array",
           "maxItems": 3,
           "items": { "type": "string", "enum": ["might", "speed", "guard", "big_blow"] }
         },
         "speed": {
-          "description": "How fast this body acts (RFC 0021 S1): a finite number above 0, checked against no `spends`. A hostile spawn only, ranked or not. Optional, and never null: absent means the speed every body has today. Nothing generates or applies it yet.",
+          "description": "How fast this body acts (RFC 0021 S1): a finite number above 0, checked against no `spends`. A hostile spawn only, ranked or not. Optional, and never null: absent means the speed every body has today. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); nothing applies it yet.",
           "type": "number",
           "exclusiveMinimum": 0
         },
         "name": {
-          "description": "A unique's own name (RFC 0021 S1), at most 40 characters, the bound a persona's name has. Only a spawn of rank `unique` carries one, and it need not. Optional, and never null. Nothing generates or applies it yet.",
+          "description": "A unique's own name (RFC 0021 S1), at most 40 characters, the bound a persona's name has. Only a spawn of rank `unique` carries one, and it need not. Optional, and never null. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); nothing applies it yet.",
           "type": "string",
           "minLength": 1,
           "maxLength": 40
