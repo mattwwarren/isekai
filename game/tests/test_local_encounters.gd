@@ -304,6 +304,27 @@ func test_some_rares_are_unique_and_only_they_are_named() -> void:
 	assert_float(share).override_failure_message(str(ranks)).is_between(0.05, 0.15)
 
 
+## Enough miniboss floors that a unique drawn from the whole pool would take the
+## bravest's name on some of them.
+func test_no_unique_takes_the_bravests_name() -> void:
+	var beside_a_bravest := 0
+	for floor: int in [5, 15]:
+		for seed_value: int in range(1, 601):
+			var doc := LocalFloorGenerator.build(WORLD, floor, seed_value)
+			var bravest: Array = doc["events"].map(
+				func(event: Dictionary) -> String: return event["name"]
+			)
+			for spawn: Dictionary in doc["spawns"]:
+				if spawn.has("name") and not bravest.is_empty():
+					beside_a_bravest += 1
+					(
+						assert_array(bravest)
+						. override_failure_message("floor %d seed %d" % [floor, seed_value])
+						. not_contains([spawn["name"]])
+					)
+	assert_int(beside_a_bravest).is_greater(30)
+
+
 ## With one name left free every unique would take it, so the first does and the
 ## next repeats one, the oracle's own fallback.
 func test_a_taken_name_is_avoided_until_none_is_free() -> void:
@@ -381,6 +402,17 @@ func test_points_and_pressure_count_each_body() -> void:
 	var body := {"rank": "heavy", "count": 3, "attributes": _block(NEUTRAL, NEUTRAL)}
 	assert_int(LocalEncounters.point_total([body, body])).is_equal(12)
 	assert_float(LocalEncounters.pressure([body, body])).is_equal(6.0)
+
+
+## Today's deepest cap is a rare and four grunts exactly, so no generated floor shows
+## the mix has a ceiling of its own.
+func test_a_rare_has_one_to_four_grunts_whatever_the_cap() -> void:
+	assert_array(LocalEncounters._sizes(LocalEncounters.RARE, 1, 12)).is_equal([4, 5, 6, 7])
+
+
+func test_the_telegraph_tier_climbs_from_floor_five_and_stops_at_five() -> void:
+	var tiers := [0, 4, 5, 6, 14, 15, 60].map(LocalFloorGenerator.hostile_telegraph_tier)
+	assert_array(tiers).is_equal([0, 0, 1, 2, 4, 5, 5])
 
 
 ## No reserved encounter is this weak: a lone grunt shows the raise ends at the top
