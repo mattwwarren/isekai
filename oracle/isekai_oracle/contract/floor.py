@@ -251,7 +251,7 @@ class Spawn(ContractModel):
     """How fast this body acts (RFC 0021 S1), ranked or not, and never checked against ``spends``."""
     name: PersonaName | None = None
     """A unique's own name (RFC 0021 S1). ``floors.encounters`` writes all five under ``ISEKAI_FLOOR_POINTS``
-    (A1, default off); nothing applies them yet."""
+    (A1, default off); the game applies ``rank`` and ``speed`` and keeps the rest on the body (B1)."""
 
     @field_validator("attributes", "resist", mode="before")
     @classmethod

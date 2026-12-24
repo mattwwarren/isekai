@@ -172,28 +172,28 @@
           "$ref": "common.json#/$defs/damage_type"
         },
         "encounter": {
-          "description": "The id of the encounter this entry belongs to (RFC 0021 S1): entries sharing an id are one group. Present exactly when `rank` is, on a hostile spawn only. Optional, and never null: absent means the entry belongs to none. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); nothing applies it yet.",
+          "description": "The id of the encounter this entry belongs to (RFC 0021 S1): entries sharing an id are one group. Present exactly when `rank` is, on a hostile spawn only. Optional, and never null: absent means the entry belongs to none. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); the game keeps it on the body and no rule reads it.",
           "type": "string",
           "minLength": 1
         },
         "rank": {
-          "description": "What each body from this entry is worth in points (RFC 0021 S1): `grunt` 1, `heavy` 2, `rare` 3, `unique` 3. Present exactly when `encounter` is, on a hostile spawn only. Optional, and never null: absent means unranked, exactly as before. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); nothing applies it yet.",
+          "description": "What each body from this entry is worth in points (RFC 0021 S1): `grunt` 1, `heavy` 2, `rare` 3, `unique` 3. Present exactly when `encounter` is, on a hostile spawn only. Optional, and never null: absent means unranked, exactly as before. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); the game sets the body's press weight, its rare reaction rates and what its defeat pays from it (B1).",
           "type": "string",
           "enum": ["grunt", "heavy", "rare", "unique"]
         },
         "spends": {
-          "description": "What this body's points bought (RFC 0021 S1), at most one entry per point its `rank` is worth: `speed` at most twice, `big_blow` at most once, `might` and `guard` as often as the points allow. Needs a `rank`. It may be empty or leave points unspent. Optional, and never null. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); nothing applies it yet.",
+          "description": "What this body's points bought (RFC 0021 S1), at most one entry per point its `rank` is worth: `speed` at most twice, `big_blow` at most once, `might` and `guard` as often as the points allow. Needs a `rank`. It may be empty or leave points unspent. Optional, and never null. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); the game keeps them on the body and applies them as no number, since the spawn's other values already hold them. `big_blow` is inert until B2.",
           "type": "array",
           "maxItems": 3,
           "items": { "type": "string", "enum": ["might", "speed", "guard", "big_blow"] }
         },
         "speed": {
-          "description": "How fast this body acts (RFC 0021 S1): a finite number above 0, checked against no `spends`. A hostile spawn only, ranked or not. Optional, and never null: absent means the speed every body has today. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); nothing applies it yet.",
+          "description": "How fast this body acts (RFC 0021 S1): a finite number above 0, checked against no `spends`. A hostile spawn only, ranked or not. Optional, and never null: absent means the speed every body has today. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); the game sets it on the body as written (B1).",
           "type": "number",
           "exclusiveMinimum": 0
         },
         "name": {
-          "description": "A unique's own name (RFC 0021 S1), at most 40 characters, the bound a persona's name has. Only a spawn of rank `unique` carries one, and it need not. Optional, and never null. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); nothing applies it yet.",
+          "description": "A unique's own name (RFC 0021 S1), at most 40 characters, the bound a persona's name has. Only a spawn of rank `unique` carries one, and it need not. Optional, and never null. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); the game keeps it on the body and does not show it until B4.",
           "type": "string",
           "minLength": 1,
           "maxLength": 40
