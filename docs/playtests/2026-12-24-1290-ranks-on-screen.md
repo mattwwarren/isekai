@@ -6,8 +6,10 @@ bought. They are evidence for the operator's judgement, not a decision. The word
 are proposed (`docs/glossary.md`, "Ranks and builds").
 
 The first set, for `#1290`, showed the screen's own panels hiding observe's lines
-and one rank word. `#1314` moved the words, and every frame here was taken again
-after it.
+and one rank word. `#1314` moved the words. Its review then found the line to a
+moved stack ending on the rank word written across the body, and a stack going off
+to the side when it could have gone straight up. Every frame here was taken again
+after those were fixed.
 
 ## The input
 
@@ -50,7 +52,7 @@ same. One encounter of it is used:
 
 ## How it was captured
 
-- **Revision.** `dev/1314` at `c08fd84f`, Godot 4.7.2, on a desktop display.
+- **Revision.** `dev/1314` at `cf8a8e7b`, Godot 4.7.2, on a desktop display.
 - **Tool.** `game/tools/rank_capture/`, a scripted arena: the real arena, floor
   builder, spawner, turn clock and player surfaces, without the bootstrap or an
   oracle.
@@ -58,7 +60,8 @@ same. One encounter of it is used:
   `godot --rendering-method gl_compatibility --disable-vsync --path game res://tools/rank_capture/rank_capture.tscn --resolution 1152x648 --write-movie <absolute-dir>/f.png --fixed-fps 30 --quit-after 120 -- --doc=<absolute path to the input> --encounter=<id> --shot=<shot>`
 - **Shots.** `stand` for grunts, heavy, rare and `heavies-grunts`; `target`,
   `observe` and `big-blow` for the unique; `observe` for `heavies-observe`. Every
-  `observe` run logged `observed=true`.
+  `observe` run logged `observed=true`. `touch-two-heavies` is `stand` with
+  `--angle=0` on `encounter:4:2`.
 - **Level and above.** `--angle` is where the player stands round the observed
   body, at the shot's own distance. For the heavies, `0` for `-level` and `90` for
   `-above`. The unique's room has no floor at that distance at exactly `0`, nor
@@ -82,34 +85,44 @@ was not set by the script: the unique prepared it itself.
 
 ### Observe
 
-In all twelve observe frames every line is whole and outside every panel, and
-where the lines had to leave the body a line runs from them to it.
+In all twelve observe frames every line of words is whole and outside every panel,
+and no line or dot is on a rank word. A stack that still stands over its body has
+no line.
 
 - **The unique** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-observe.png),
   [touch](captures/2026-12-24-1290-ranks-on-screen/touch-observe.png)), low on the
-  screen: "crushing, strong, fast" over "leans to dodge". On desktop the battle bar
-  used to cover "Unique"; the word now stands over the body's bars.
+  screen: "crushing, strong, fast" over "leans to dodge". On touch the two lines
+  stand straight over "Unique" with no line. On desktop they stand up and to the
+  left, and the line passes left of "Unique" to the body's upper left. The body is
+  61 px left of the player and 79 px below; centred over it the words would touch
+  the player's own square.
 - **Level** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-observe-level.png),
-  [touch](captures/2026-12-24-1290-ranks-on-screen/touch-observe-level.png)): on
-  touch the lines used to be behind the pool row and status line. They now stand
-  between the body and the player, and "Unique" is on its own body with the line
-  running through it.
+  [touch](captures/2026-12-24-1290-ranks-on-screen/touch-observe-level.png)): up and
+  to the right. The line comes in to the body's top right, clear of "Unique".
 - **Above** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-observe-above.png),
   [touch](captures/2026-12-24-1290-ranks-on-screen/touch-observe-above.png)): the
-  lines are below and right of the body. The first letter touches the corner of a
-  grunt's big blow diamond and is still readable.
+  lines are right of the body, below "Unique". The first letter touches the corner
+  of a grunt's big blow diamond and is still readable.
 - **A heavy with three lines** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-heavies-observe.png),
   [touch](captures/2026-12-24-1290-ranks-on-screen/touch-heavies-observe.png)):
-  "strong, crushing", "leans to block" and "weak to chill".
+  "strong, crushing", "leans to block" and "weak to chill", up and to the left.
+  On touch the two "Heavy" words stand side by side, each over its own body's bars,
+  with so little room between them that they can be read as one, "HeavyHeavy". The
+  line passes under both.
 - **The same, level** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-heavies-observe-level.png),
   [touch](captures/2026-12-24-1290-ranks-on-screen/touch-heavies-observe-level.png)):
-  on touch the only near place is under the grunt below. Only the line, which
-  crosses that grunt, says whose the words are.
+  on touch the only near place is under the grunt below. The line crosses that
+  grunt and ends on the heavy under its "Heavy".
 - **The same, above** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-heavies-observe-above.png),
   [touch](captures/2026-12-24-1290-ranks-on-screen/touch-heavies-observe-above.png)):
   the hardest case. On touch the heavy itself is behind the pool row and status
   line. The three lines are readable beside them, and the line to the body goes
-  under the status line.
+  under the status line with its dot.
+
+**Two positions compared, not kept here.** The same desktop `observe` of the unique
+with `--angle=-21.8 --gap=83.7`, the body 100 px left of the player and 40 px below:
+the words stand straight over "Unique" and nothing is drawn to tie them. With
+`--angle=-52.3 --gap=75.8`, 61 and 79 px, the frame matches `desktop-observe`.
 
 ### Rank words
 
@@ -122,8 +135,10 @@ where the lines had to leave the body a line runs from them to it.
   corner, neither beside a grunt. **On touch both words are mostly hidden**: the
   player stands below, both heavies are behind the pool row and status line, and
   their words are on them. Nothing misnames a grunt, but nothing names the heavies
-  either. The three touch frames of the same encounter under "Observe" show the
-  words where the bodies are in view.
+  either.
+- **The same two heavies, both named** ([touch](captures/2026-12-24-1290-ranks-on-screen/touch-two-heavies.png)):
+  the player stands level with them. One "Heavy" is off its body's lower left corner
+  and the other on its body.
 - **Heavy** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-heavy.png),
   [touch](captures/2026-12-24-1290-ranks-on-screen/touch-heavy.png)): one word at
   each outer corner on desktop. On touch the action row has the right one's corner,
@@ -142,7 +157,8 @@ where the lines had to leave the body a line runs from them to it.
 
 ## Beside a clash word
 
-Run again at `c08fd84f`, on frames that are not kept here. The command is the one
+Run at `c08fd84f`, on frames that are not kept here, and not run again: no `observe`
+is pressed in them, and where a rank word goes has not changed since. The command is the one
 above with `--shot=clash`, which presses a real strike on the ranked body at physics
 frame 30. The words are on screen from about movie frame 19 to 40. Frame 28 of every run
 was looked at, and frame 45 of each run whose rank word was hidden at 28:
@@ -207,8 +223,11 @@ and corridor.
 - With no place clear of everything, observe's lines keep out of the panels only, and
   may print across a body. With none clear of the panels either, they stay over the
   body, behind whatever is there.
-- The line to the body can cross other bodies and words, and ends under a panel when the
-  body is under one.
+- The line to the body can cross other bodies and bars, and another body's rank word
+  when there is no way round it. It never crosses its own body's rank word; if it
+  cannot reach the body without doing so, none is drawn. It ends under a panel when
+  the body is under one.
+- Two rank words may stand with almost no room between them (`touch-heavies-observe`).
 - Nothing holds a word to its last place, so it can jump while bodies or the camera move.
 - Observe's lines do not avoid damage and clash words, the big blow's diamond, the break
   banner or the teach prompt. Neither kind of word avoids the desktop downed panel, which
