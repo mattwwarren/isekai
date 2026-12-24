@@ -39,8 +39,9 @@ ranked body. The four used:
 ## How it was captured
 
 - **Revision.** `dev/1290` at `e9b22fbd`, Godot 4.7.2, on a desktop display.
-  The code that places observe's lines was split up afterwards; the desktop observe
-  frame was taken again from that code and is identical, pixel for pixel.
+  All twelve were taken again at `f7a127ef`, after the code that places observe's
+  lines was split up and the rank word learned to give way (below), and are
+  identical, pixel for pixel.
 - **Tool.** `game/tools/rank_capture/`, a scripted arena: the real arena, floor
   builder, spawner, turn clock and player surfaces, without the bootstrap or an
   oracle.
@@ -85,9 +86,46 @@ was not set by the script: the unique prepared it itself.
   [touch](captures/2026-12-24-1290-ranks-on-screen/touch-big-blow.png)): the diamond
   goes round the larger body and the word is clear of it.
 
+## Beside a clash word
+
+Checked at `f7a127ef` on frames that are not kept here. The command is the one above
+with `--shot=clash`, which presses a real strike on the ranked body at physics frame
+30. The words are on screen from about movie frame 19 to 40:
+
+- `--encounter=encounter:7:0 --shot=clash --angle=90 --gap=40`, and again with
+  `--gap=55`: the unique, struck from straight below.
+- `--encounter=encounter:7:1 --shot=clash --angle=30 --gap=40`: the rare, struck from
+  its lower right.
+- `--encounter=encounter:7:0 --shot=clash --angle=-60 --gap=40 --touch`: the unique,
+  struck from above, on touch only.
+
+The first three were run on desktop and, with `--touch` and the 844x390 override, on
+touch.
+
+**What was scripted.** Where the player stands, the strike press, and the run seed,
+which the tool moves to the first one that draws a counter. The odds, the draw, the
+rung it cost and the enemies' own blows are the game's. Each run said "Countered"
+over the ranked body and "Backlash" over the player.
+
+- **The rank word.** The body's own clash word rises off its centre and never meets
+  its rank word. The player's can: before the fix, at a 55 px gap, "Backlash" printed
+  across the top of "Unique" for several frames. The striker can stand on any side, so
+  no fixed place avoids it. The rank word now hides while a floating word or damage
+  number crosses it, and is back once that has faded or risen past. Seen at both gaps
+  on desktop and touch. From the other two sides nothing crossed it and it stayed up.
+- **The bars.** "Countered" crosses the bars, as it does over any body (`#1222`). The
+  rank word is clear of them.
+- **The diamond.** On the desktop rare, "Countered", "Backlash", the diamond and
+  "Rare" are on screen together and all readable. The larger diamond's top corner
+  touches the foot of the "C".
+- **Touch.** From below or level, the pool row and status line hide most of
+  "Countered", and on the rare "Backlash" too. From above, "Countered" is whole and
+  "Backlash" is the one hidden. That is the panel finding below, not the rank word.
+
 ## What they do not show
 
-- A clash word beside a rank word. No strike was exchanged by the player.
+- "Dodged", "Blocked" and the lower rungs beside a rank word. They are placed by the
+  same code as the two seen.
 - "weak to ..." in the same stack: this unique has no weakness.
 - A break banner with the unique's name.
 - Bodies walking. The rank word moves with its body, so in a fight it can cross
@@ -101,6 +139,8 @@ the rules behind these, and the walk through every door and corridor.
 - **Fixed before these frames.** The word first stood centred under the body.
   Encounters spawn a tile apart, so "Rare" printed on the grunt below and seemed
   to name it. It now starts at the body's lower right corner.
+- **Fixed after them.** A blow's word could print across the rank word ("Beside a
+  clash word").
 - **Left as is: the screen's own panels cover the world.** On a phone the pool row
   and the status line hide what is more than about 35 px above the player, and the
   action row hides part of the lower right. An observed body level with the player
