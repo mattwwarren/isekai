@@ -24,6 +24,10 @@ var stagger_until_tick := 0
 ## The `turns_taken` this body stumbles until (RFC 0020 B2). Authority-only and not
 ## replicated, like `stagger_until_tick`.
 var stumbled_until_turn := 0
+## The `stumbled_until_turn` this body's big blow set (RFC 0021 B2). While `turns_taken`
+## is below it the clock commits the body's due turn even out of strike reach, which no
+## other stumble gets. Apart from the blow's spent state, so a new fight keeps the debt.
+var owed_blow_until_turn := 0
 ## The tick a landed shock's delayed action is due at (`BlowRider`, RFC 0020 B5).
 ## Authority-only and not replicated, like `stagger_until_tick`.
 var shocked_until_tick := 0
@@ -101,6 +105,7 @@ func move_stumble_to_run_clock(interval_ticks: int) -> void:
 	if _turns_elapsed() >= stumbled_until_turn:
 		return
 	stumbled_until_turn = 0
+	owed_blow_until_turn = 0
 	stagger_until_tick = maxi(stagger_until_tick, Arena.now_tick_of(self) + interval_ticks)
 
 

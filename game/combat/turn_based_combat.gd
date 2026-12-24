@@ -67,6 +67,9 @@ var _pending_attacks: Array[EnemySquare] = []
 ## The same beat folded into horde entries (D-GROUP) for the turn strip. Never
 ## read by resolution: a member's group can neither gate nor fan out its strike.
 var _pending_groups: Array[HordeGroupAction] = []
+## Bodies due this beat with no strike to land and a big blow's lost action still to spend
+## (D-BIGBLOW), once per due action. Not striking, so never in `_pending_attacks`.
+var _owed_turns: Array[EnemySquare] = []
 var _clock := TimelineClock.new()
 var _tracked_hostiles: Dictionary = {}
 ## The turn player's own due tick when its tells were prepared: the beat's floor,
@@ -810,6 +813,7 @@ func call_out_awaiting_answer(responder: PlayerActor) -> PlayerActor:
 func _prepare_attacks(player: PlayerActor) -> void:
 	_pending_attacks.clear()
 	_pending_groups.clear()
+	_owed_turns.clear()
 	if player == null or player.is_dead or player.is_game_over:
 		return
 	var hostiles: Array[EnemySquare] = []
@@ -830,6 +834,11 @@ func _prepare_attacks(player: PlayerActor) -> void:
 	):
 		if enemy.prepare_turn_attack(player):
 			_pending_attacks.append(enemy)
+		elif _owes_blow_turn(enemy):
+			_owed_turns.append(enemy)
+	# Told before the player's input, even when the blow is a fast body's second strike.
+	for enemy: EnemySquare in _pending_attacks:
+		enemy.big_blow_tell = enemy.big_blow.due(enemy.spends, _pending_attacks.count(enemy))
 
 
 ## Lands the beat's tells in the order they were prepared, committing each
@@ -844,6 +853,11 @@ func _resolve_pending_attacks(player: PlayerActor) -> void:
 				enemy.prepare_turn_attack(player)
 			if not enemy.resolve_turn_attack().is_empty():
 				_commit_action(enemy, _beat_floor)
+			elif _owes_blow_turn(enemy):
+				_commit_action(enemy, _beat_floor)
+	for enemy: EnemySquare in _owed_turns:
+		if is_instance_valid(enemy) and enemy.is_targetable() and _owes_blow_turn(enemy):
+			_commit_action(enemy, _beat_floor)
 	# Block is a decision in this mode, not a held real-time stance. Its one
 	# response has happened; release it before the next panel choice.
 	if player != null and player.blocking:
@@ -894,6 +908,10 @@ func _admit_non_move_decision(player: PlayerActor) -> bool:
 func _end_battle() -> void:
 	_cancel_pending_attacks()
 	_clock.reset()
+	# Every fight's end rearms the big blow, before the bodies it knew are forgotten.
+	for entry: Variant in _tracked_hostiles:
+		if is_instance_valid(entry):
+			(entry as EnemySquare).big_blow.reset()
 	_tracked_hostiles.clear()
 	_turn_queue.clear()
 	_turn_player = null
@@ -909,6 +927,13 @@ func _cancel_pending_attacks() -> void:
 			enemy.cancel_turn_attack()
 	_pending_attacks.clear()
 	_pending_groups.clear()
+	_owed_turns.clear()
+
+
+## A big blow's lost action is still to be spent (D-BIGBLOW). Its debt alone, so any other
+## stumble still waits for the body's own next strike.
+func _owes_blow_turn(enemy: EnemySquare) -> bool:
+	return enemy.turns_taken < enemy.owed_blow_until_turn
 
 
 func _is_standing_hostile(actor: Actor) -> bool:

@@ -28,6 +28,7 @@ const DEFAULT_PERCEPTION_RANGE := 320.0
 ## The gate reason a red roll answers for. The other three (`staggered`,
 ## `cooldown`, `range`) stay hard refusals — no roll buys you out of them.
 const MANA_GATE_REASON := "mana"
+const RANGE_GATE_REASON := "range"
 
 ## The four verbs that spend will rather than hp. Soothe is in the list because
 ## it is aimed and costed like the rest, not because it damages anything.
@@ -355,6 +356,9 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	# roll happens here, on the one refusal a roll can answer for. The reason is
 	# kept: a shape is attempted on a pass or a roll, never on a hard refusal.
 	var refusal := "" if outcome == "success" else _gate_fail_reason(verb, effective, target)
+	# D-BIGBLOW: a prepared strike whose target stepped away was still swung.
+	if refusal == RANGE_GATE_REASON and verb == VerbParams.STRIKE and _actor is EnemySquare:
+		(_actor as EnemySquare).big_blow.swing()
 	if refusal == MANA_GATE_REASON:
 		if _roll_the_red(verb, effective, ctx):
 			outcome = "success"
@@ -717,7 +721,7 @@ func _gate_fail_reason(verb: String, spec: VerbSpec, target: Actor) -> String:
 	if _lacks_mana(verb, spec):
 		return MANA_GATE_REASON
 	if _out_of_range(verb, spec, target):
-		return "range"
+		return RANGE_GATE_REASON
 	return ""
 
 

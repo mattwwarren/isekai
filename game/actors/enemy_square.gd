@@ -7,6 +7,7 @@ extends Actor
 
 enum State { IDLE, APPROACH, TELEGRAPH, RESOLVE, COOLDOWN }
 
+const BigBlow := preload("res://combat/big_blow.gd")
 const IDLE_MS := 700
 const COOLDOWN_MS := 900
 
@@ -35,8 +36,8 @@ var blow_type := ""
 var rank := ""
 ## The encounter its spawn belongs to; no rule reads it.
 var encounter := ""
-## What its points bought. The spawn's numbers already hold it, so it is kept and never
-## applied.
+## What its points bought. The spawn's numbers already hold it, so none of it is applied as
+## a number; `big_blow` arms the body's big blow.
 var spends: Array[String] = []
 ## A unique's own name, apart from `persona_name` because nothing shows it yet.
 var unique_name := ""
@@ -44,6 +45,12 @@ var unique_name := ""
 var points: int:
 	get:
 		return int(ContractFloorChecks.RANK_POINTS.get(rank, 0))
+
+## This fight's big blow (RFC 0021 B2), on the authority.
+var big_blow := BigBlow.new()
+## The blow is among the strikes this body has prepared. Replicated, so every peer draws
+## the tell (`WindupPreview.big_blow_points`).
+var big_blow_tell := false
 
 var state := State.IDLE
 var current_tier := 0
@@ -153,6 +160,7 @@ func prepare_turn_attack(target: Actor) -> bool:
 	aim_at(target)
 	_turn_attack_pending = true
 	begin_telegraph(tier, target)
+	big_blow_tell = big_blow.due(spends, 1)
 	return true
 
 
@@ -160,6 +168,10 @@ func has_pending_turn_attack() -> bool:
 	return _turn_attack_pending
 
 
+## A strike is the big blow only if it was told and is due as the very next one: in a
+## double beat the tell is up for both strikes and the first may still be ordinary. The
+## stumble lands here, before the controller commits this strike's turn, as
+## `GuardedBody.stumble` counts on.
 func resolve_turn_attack() -> Dictionary:
 	if not _turn_attack_pending or not is_targetable():
 		cancel_turn_attack()
@@ -170,7 +182,12 @@ func resolve_turn_attack() -> Dictionary:
 		cancel_turn_attack()
 		return {}
 	var shape := next_shape
+	big_blow.open(big_blow_tell and big_blow.due(spends, 1))
 	var event := verb_controller.resolve("strike", {"target": target, "shape": shape})
+	big_blow_tell = false
+	if big_blow.close():
+		Clash.stumble(self, Arena.containing(self).turn_controller)
+		owed_blow_until_turn = stumbled_until_turn
 	next_shape = Attack.SHAPE_SWING if shape == Attack.SHAPE_SWEEP else Attack.SHAPE_SWEEP
 	current_tier = 0
 	_enter(State.IDLE)
@@ -180,6 +197,7 @@ func resolve_turn_attack() -> Dictionary:
 
 func cancel_turn_attack() -> void:
 	_turn_attack_pending = false
+	big_blow_tell = false
 	_telegraph_target = null
 	if state == State.TELEGRAPH:
 		_enter(State.IDLE)

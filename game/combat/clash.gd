@@ -324,12 +324,12 @@ static func land_rung(striker: Actor, countering: Actor, total: float) -> String
 	_announce(striker, rung)
 	match rung:
 		STUMBLE:
-			_stumble(striker, turns)
+			stumble(striker, turns)
 		CHIP:
 			striker.last_hit_from_position = countering.global_position
 			StrikeSwing.deal(striker, CHIP_DAMAGE, countering.actor_id, VerbParams.PARRY, "")
 			if striker.hp > 0.0:
-				_stumble(striker, turns)
+				stumble(striker, turns)
 		BACKLASH:
 			var rng := striker.verb_controller.resolution_rng(BACKLASH_TAG, countering.actor_id)
 			BacklashRemap.apply(striker, BacklashCatalog.pick(rng), rng)
@@ -339,8 +339,9 @@ static func land_rung(striker: Actor, countering: Actor, total: float) -> String
 ## One action lost. A body the turn clock commits loses its next turn. A driven body
 ## outside it, such as a soothed one striking from the real-time state machine, never
 ## has a turn counted and would stumble for good, so it loses one action's worth of
-## the run clock instead.
-static func _stumble(striker: Actor, turns: TurnBasedCombat) -> void:
+## the run clock instead. Also what a big blow costs its striker
+## (`EnemySquare.resolve_turn_attack`), which is no rung and is announced as none.
+static func stumble(striker: Actor, turns: TurnBasedCombat) -> void:
 	if striker is PlayerActor or turns.should_pause_enemy(striker as EnemySquare):
 		striker.stumble()
 	else:
