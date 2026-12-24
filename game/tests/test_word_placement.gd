@@ -67,7 +67,11 @@ func test_on_a_phone_the_whole_stack_is_read_beside_and_below_the_player() -> vo
 ## bar.
 func test_on_a_desktop_the_whole_stack_is_read() -> void:
 	for at: Vector2 in [
-		Vector2(-40.0, 70.0), Vector2(90.0, 0.0), Vector2(0.0, -120.0), Vector2(0.0, -75.0)
+		Vector2(-61.0, 79.0),
+		Vector2(-40.0, 70.0),
+		Vector2(90.0, 0.0),
+		Vector2(0.0, -120.0),
+		Vector2(0.0, -75.0)
 	]:
 		for ranks: Array[String] in [["unique"] as Array[String], PACK]:
 			await _build(DESKTOP, ranks, at)
@@ -167,6 +171,16 @@ func test_a_moved_stack_is_tied_to_its_own_body() -> void:
 	assert_bool(_stack_rect(stack).grow(1.0).has_point(link[0])).is_true()
 	_assert_link_is_clear("moved", stack)
 	assert_int(_readout().z_index).is_greater(bodies[1].z_index)
+
+
+## Moved only up over its own word, a stack still heads its body's column, and a line would
+## only be drawn through that word.
+func test_a_stack_raised_over_its_own_word_is_not_tied() -> void:
+	var bodies := await _build(DESKTOP, PACK, Vector2(-100.0, 40.0))
+	var stack: Dictionary = _readout().placed_stacks()[0]
+	assert_float(_word(bodies[0]).end.y).is_less(_with_bars(bodies[0]).position.y)
+	assert_float(_stack_rect(stack).end.y).is_less(_word(bodies[0]).position.y)
+	assert_array(Array(stack["link"])).is_empty()
 
 
 ## The rule is for a body whose points bought something. One without keeps its weakness and
@@ -502,6 +516,18 @@ func _assert_stack_is_read(label: String) -> void:
 		assert_array(_covering(rect))
 		. override_failure_message("%s: %s" % [label, _covering(rect)])
 		. is_empty()
+	)
+	# Tied to its body unless it still stands over it: no lower than usual, and centred on it.
+	var body: EnemySquare = stacks[0]["body"]
+	var home := _stack_rect({"lines": WeaknessReadout.placed_lines_over(body)})
+	var over := (
+		rect.position.y <= home.position.y
+		and absf(rect.get_center().x - body.global_position.x) < _drawn(body).size.x * 0.5
+	)
+	(
+		assert_bool((stacks[0]["link"] as PackedVector2Array).is_empty())
+		. override_failure_message("%s: the line to its body" % label)
+		. is_equal(over)
 	)
 	_assert_link_is_clear(label, stacks[0])
 	for child: Node in _arena.actors.get_children():

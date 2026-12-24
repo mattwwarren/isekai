@@ -6,10 +6,10 @@ extends RefCounted
 
 ## How far apart the places tried are.
 const STEP_PX := 8.0
-## What a pixel off the usual place costs beside a pixel further from the body, so of two
-## places equally near it the one nearer the usual place wins.
-const DRIFT_COST := 0.1
-## How many places across and down a body a line may end.
+## What a pixel off the usual place costs beside a pixel further from the body. Enough that a
+## stack goes up over its body's own word sooner than off to its side.
+const DRIFT_COST := 0.25
+## How many places across and down a body a line may end, and a stack it may start.
 const LINK_ENDS := 5
 
 
@@ -60,29 +60,43 @@ static func _gap(a: Rect2, b: Rect2) -> float:
 ## The line that ties `stack` to `body` once it has left its usual place, ending in a dot of
 ## radius `dot` on the body: the shortest one whose line and dot miss `own`, the body's rank
 ## word, and that ends on no body of `others`. Of those, one that crosses none of `words`, the
-## other rank words, is taken first. Empty when there is none.
+## other rank words, is taken first. It may leave the stack from anywhere round its edge, to
+## go round a word that stands between. Empty when there is none.
 static func link(
 	stack: Rect2, body: Rect2, dot: float, own: Rect2, words: Array[Rect2], others: Array[Rect2]
 ) -> PackedVector2Array:
-	var ends := body.grow(-dot)
 	var best := PackedVector2Array()
 	var best_cost := Vector2(INF, INF)
-	for index: int in LINK_ENDS * LINK_ENDS:
-		var share := Vector2(index % LINK_ENDS, floorf(float(index) / LINK_ENDS)) / (LINK_ENDS - 1)
-		var to := ends.position + ends.size * share
-		var from := to.clamp(stack.position, stack.end)
-		if own.has_area() and _meets(from, to, own.grow(dot)):
-			continue
+	var edge := _grid(stack).filter(
+		func(point: Vector2) -> bool: return not stack.grow(-0.5).has_point(point)
+	)
+	for to: Vector2 in _grid(body.grow(-dot)):
 		if others.any(func(other: Rect2) -> bool: return other.has_point(to)):
 			continue
-		var crossed := words.filter(
-			func(word: Rect2) -> bool: return _meets(from, to, word.grow(dot))
-		)
-		var cost := Vector2(crossed.size(), from.distance_to(to))
-		if cost < best_cost:
-			best = PackedVector2Array([from, to])
-			best_cost = cost
+		for from: Vector2 in [to.clamp(stack.position, stack.end)] + edge:
+			var length := from.distance_to(to)
+			# No count of crossed words is under none, so a longer line can't better that.
+			if best_cost.x == 0.0 and length >= best_cost.y:
+				continue
+			if own.has_area() and _meets(from, to, own.grow(dot)):
+				continue
+			var crossed := words.filter(
+				func(word: Rect2) -> bool: return _meets(from, to, word.grow(dot))
+			)
+			var cost := Vector2(crossed.size(), length)
+			if cost < best_cost:
+				best = PackedVector2Array([from, to])
+				best_cost = cost
 	return best
+
+
+## `LINK_ENDS` points across and down `rect`, its corners among them.
+static func _grid(rect: Rect2) -> Array[Vector2]:
+	var points: Array[Vector2] = []
+	for row: int in LINK_ENDS:
+		for column: int in LINK_ENDS:
+			points.append(rect.position + rect.size * Vector2(column, row) / (LINK_ENDS - 1))
+	return points
 
 
 ## Whether the segment from `from` to `to` has any point in `rect`.
