@@ -127,17 +127,32 @@ static func first_line_lift(body: Actor) -> float:
 	return ABOVE_BARS_PX
 
 
+## Each of `lines_over` with `at`, the global left end of its baseline: centred over the
+## body and stacked upward from `first_line_lift`.
+static func placed_lines_over(body: Actor) -> Array[Dictionary]:
+	var placed: Array[Dictionary] = []
+	var lift := first_line_lift(body)
+	for text: String in lines_over(body):
+		var size := ThemeDB.fallback_font.get_string_size(
+			text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, FONT_SIZE
+		)
+		placed.append({"text": text, "at": body.global_position - Vector2(size.x * 0.5, lift)})
+		lift += size.y
+	return placed
+
+
 func _draw() -> void:
-	var font := ThemeDB.fallback_font
 	for body in _observed():
-		var lift := first_line_lift(body)
-		for text: String in lines_over(body):
-			var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, FONT_SIZE)
-			# `draw_string` anchors on the baseline and left edge, so the measured width
-			# centres the text over the body.
-			var at := to_local(body.global_position) - Vector2(size.x * 0.5, lift)
-			draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, FONT_SIZE, TEXT_COLOR)
-			lift += size.y
+		for line: Dictionary in placed_lines_over(body):
+			draw_string(
+				ThemeDB.fallback_font,
+				to_local(line["at"]),
+				line["text"],
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				FONT_SIZE,
+				TEXT_COLOR
+			)
 
 
 ## The reaction `body` leans to, or "". Only an `EnemySquare` has an archetype.

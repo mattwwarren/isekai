@@ -387,6 +387,29 @@ func test_the_stack_clears_the_bars_only_when_there_are_spends() -> void:
 	assert_float(WeaknessReadout.first_line_lift(_enemy) - descent).is_greater(-top)
 
 
+## Where the lines are drawn: the first at the body's lift, each later one above the last,
+## and every one centred on the body.
+func test_the_lines_are_placed_upward_from_the_bodys_lift() -> void:
+	_build_scene({"heat": -0.5}, "husk")
+	for spends: Array in [[], ["might"]]:
+		_enemy.spends.assign(spends)
+		var placed := WeaknessReadout.placed_lines_over(_enemy)
+		var texts: Array = placed.map(func(line: Dictionary) -> String: return line["text"])
+		assert_array(texts).is_equal(WeaknessReadout.lines_over(_enemy))
+
+		var above := _enemy.global_position.y - WeaknessReadout.first_line_lift(_enemy)
+		assert_float(placed[0]["at"].y).is_equal_approx(above, 0.01)
+		for line: Dictionary in placed:
+			var size := ThemeDB.fallback_font.get_string_size(
+				line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1.0, WeaknessReadout.FONT_SIZE
+			)
+			assert_float(line["at"].y).is_equal_approx(above, 0.01)
+			assert_float(line["at"].x + size.x * 0.5).is_equal_approx(
+				_enemy.global_position.x, 0.01
+			)
+			above -= size.y
+
+
 ## A local scene with the one hostile in reach. The readout is the one
 ## `PlayerLocalSurfaces` attaches to the offline authoritative body, so building
 ## the scene also exercises the attachment.
