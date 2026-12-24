@@ -29,6 +29,22 @@ var archetype := ""
 ## blow. Not gated on disposition, so a soothed body that still strikes keeps it.
 var blow_type := ""
 
+## What the floor's points made this body (RFC 0021 B1), each from the spawn payload,
+## so every peer holds it from before the body enters the tree. "" is unranked, and the
+## body presses, reacts and pays as before.
+var rank := ""
+## The encounter its spawn belongs to; no rule reads it.
+var encounter := ""
+## What its points bought. The spawn's numbers already hold it, so it is kept and never
+## applied.
+var spends: Array[String] = []
+## A unique's own name, apart from `persona_name` because nothing shows it yet.
+var unique_name := ""
+## What `rank` is worth, and 0 for an unranked body.
+var points: int:
+	get:
+		return int(ContractFloorChecks.RANK_POINTS.get(rank, 0))
+
 var state := State.IDLE
 var current_tier := 0
 var attack_target: Actor = null

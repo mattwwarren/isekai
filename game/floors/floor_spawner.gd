@@ -26,6 +26,8 @@ const NPC_SCENE := "res://scenes/npc_square.tscn"
 ## prefix, so it is not free to change.
 const ENEMY_SPAWN_KIND := "enemy"
 const NPC_SPAWN_KIND := "npc"
+## Where an enemy's payload holds the `ContractFloorChecks.POINT_KEYS` its spawn had.
+const POINT_FIELDS_KEY := "point_fields"
 const NPC_ID_PREFIX := NPC_SPAWN_KIND + ":"
 ## A boss telegraphs one tier slower than its floor's hollows and stands half
 ## again as wide: the fight has to read as a different kind before it swings.
@@ -146,6 +148,7 @@ func _spawn_networked_actor(payload: Variant) -> Node:
 			enemy.disposition = -1.0
 			enemy.tier = int(spec.get("tier", 0))
 			enemy.archetype = String(spec.get("archetype", ""))
+			_apply_point_fields(enemy, spec.get(POINT_FIELDS_KEY, {}))
 			actor = enemy
 		NPC_SPAWN_KIND:
 			var npc := load(NPC_SCENE).instantiate() as NPCSquare
@@ -162,6 +165,17 @@ func _spawn_networked_actor(payload: Variant) -> Node:
 	if position is Vector2:
 		actor.position = position
 	return actor
+
+
+## A spawn's rank and the rest, as written (RFC 0021 B1): `spends` raises nothing, and
+## `speed` stands without a rank (D-SPEED). An absent field leaves the body's default.
+func _apply_point_fields(enemy: EnemySquare, fields: Dictionary) -> void:
+	enemy.rank = String(fields.get("rank", ""))
+	enemy.encounter = String(fields.get("encounter", ""))
+	enemy.spends.assign(fields.get("spends", []))
+	enemy.unique_name = String(fields.get("name", ""))
+	if fields.has("speed"):
+		enemy.speed = float(fields["speed"])
 
 
 func _network_actor_name(kind: String, actor_id: String) -> String:
@@ -202,9 +216,15 @@ func _spawn_player_node(peer_id: int) -> PlayerActor:
 ## name a body after the room it stands in — which is how a suite asks for one
 ## room's spawns without re-deriving the embedding to find them by position.
 ## `archetype` is optional too — a miniboss event carries none — and left
-## empty falls back to the break banner's own "NPC" default.
+## empty falls back to the break banner's own "NPC" default. `point_fields` holds
+## whichever `ContractFloorChecks.POINT_KEYS` the spawn carries; a boss and a miniboss
+## have none.
 func spawn_enemy(
-	at: Vector2, tier: int = 0, actor_id: String = "", archetype: String = ""
+	at: Vector2,
+	tier: int = 0,
+	actor_id: String = "",
+	archetype: String = "",
+	point_fields: Dictionary = {}
 ) -> Actor:
 	var arena := _arena()
 	if not arena.is_multiplayer_authority():
@@ -220,6 +240,7 @@ func spawn_enemy(
 					"position": at,
 					"tier": tier,
 					"archetype": archetype,
+					POINT_FIELDS_KEY: point_fields.duplicate(true),
 				}
 			)
 		)
@@ -325,11 +346,23 @@ func _dispatch_spawns(doc: Dictionary) -> void:
 			var at := _spawn_position_for(spawn, index, entry_room_id, full_id)
 			if hostile:
 				var enemy := spawn_enemy(
-					at, int(spawn["telegraph_tier"]), full_id, String(spawn["archetype"])
+					at,
+					int(spawn["telegraph_tier"]),
+					full_id,
+					String(spawn["archetype"]),
+					_point_fields_of(spawn)
 				)
 				arena._apply_spawn_toughness(enemy, spawn)
 				continue
 			_spawn_npc(at, personas.get(spawn["persona_id"], {}), full_id, rumor_pool)
+
+
+func _point_fields_of(spawn: Dictionary) -> Dictionary:
+	var fields := {}
+	for key: String in ContractFloorChecks.POINT_KEYS:
+		if spawn.has(key):
+			fields[key] = spawn[key]
+	return fields
 
 
 func _spawn_miniboss(at: Vector2, event: Dictionary) -> Actor:

@@ -113,6 +113,29 @@ func test_a_hostile_at_speed_two_acts_twice_per_beat() -> void:
 		assert_int(turns.pending_attack_count(_player)).is_equal(2)
 
 
+## Acceptance (RFC 0021 B1): two bodies whose spawns set speeds 1.5 and 1.0, both due
+## at once, over the player's next two actions. The fast one is due at 0, 467 and 934
+## and the even one at 0 and 700, so it is three strikes to two.
+func test_a_spawned_speed_of_one_and_a_half_acts_three_times_to_two() -> void:
+	var fight := _spawned_speed_fight()
+	assert_array(fight["next_at"]).is_equal([0, 0])
+	assert_array(fight["intervals"]).is_equal([467, 700])
+	var beats: Array = fight["beats"]
+	var fast: Array = beats.map(
+		func(beat: Array) -> int: return _verbs_by(beat, "enemy:fast").size()
+	)
+	var even: Array = beats.map(
+		func(beat: Array) -> int: return _verbs_by(beat, "enemy:even").size()
+	)
+	assert_array(fast).override_failure_message(str(beats)).is_equal([2, 1])
+	assert_array(even).override_failure_message(str(beats)).is_equal([1, 1])
+	for beat: Array in beats:
+		for event: Array in beat.slice(1):
+			assert_str(str(event[1])).is_equal("strike")
+
+	assert_array(_spawned_speed_fight()["beats"]).is_equal(beats)
+
+
 ## Acceptance: a body at 0.5 acts every other beat — on the first decision, not
 ## the second, again on the third — and always after the player's decision.
 func test_a_hostile_at_speed_one_half_acts_every_other_beat() -> void:
@@ -651,6 +674,30 @@ func test_beat_playback_floors_at_one_tick_for_a_very_fast_hostile() -> void:
 	)
 	enemy.speed = 1e6
 	assert_int(_arena.turn_controller.beat_playback_duration_ms(_player)).is_equal(1)
+
+
+## A fresh fight on `_SEED` against two bodies the floor spawner made, and the events
+## of the player's first two decisions, one list each.
+func _spawned_speed_fight() -> Dictionary:
+	EventSink.clear()
+	var arena := _make_fight_arena()
+	var player := _add_player(arena)
+	player.hp_max = 1.0e6
+	player.hp = player.hp_max
+	var spawner := arena.floor_spawner
+	var fast := spawner.spawn_enemy(Vector2(40.0, 0.0), 0, "enemy:fast", "husk", {"speed": 1.5})
+	var even := spawner.spawn_enemy(Vector2(-40.0, 0.0), 0, "enemy:even", "pikeman", {"speed": 1.0})
+	var opening := {
+		"next_at": [fast.next_at, even.next_at],
+		"intervals": [TimelineClock.interval(fast), TimelineClock.interval(even)],
+	}
+	arena.turn_controller.begin_battle(player)
+	var beats: Array = []
+	for _beat: int in 2:
+		player.verb_controller.resolve("observe", {"target": fast})
+		beats.append(_take_events())
+	arena.turn_controller.enabled = false
+	return opening.merged({"beats": beats})
 
 
 func _verbs_by(events: Array, actor_id: String) -> Array:
