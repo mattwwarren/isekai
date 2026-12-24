@@ -238,6 +238,11 @@ func _judge_body(spawn: Dictionary, floor: int, label: String, offences: Array[S
 		"%s: hp_max %s" % [where, spawn["hp_max"]],
 		offences
 	)
+	_offend(
+		int(spawn["telegraph_tier"]) != LocalFloorGenerator.hostile_telegraph_tier(floor),
+		"%s: telegraph_tier %s" % [where, spawn["telegraph_tier"]],
+		offences
+	)
 	if rank != "grunt":
 		return
 	var base := LocalFloorGenerator.attribute_base(floor)
