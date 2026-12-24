@@ -500,8 +500,11 @@ func test_the_tell_draws_a_diamond_of_its_own_colour() -> void:
 	assert_array(points).has_size(5)
 	assert_vector(points[0]).is_equal(points[4])
 	var center := preview.to_local(_enemy.global_position)
-	for point: Vector2 in points:
-		assert_float(point.distance_to(center)).is_equal_approx(2.0 * _enemy.half_extent(), 0.01)
+	var radius := 2.0 * _enemy.half_extent()
+	var axes: Array[Vector2] = [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]
+	for index in axes.size():
+		var vertex := center + axes[index] * radius
+		assert_vector(points[index]).is_equal_approx(vertex, Vector2(0.01, 0.01))
 	var ordinary := _enemy.feedback_params.windup_outline_color
 	assert_bool(WindupPreview.BIG_BLOW_COLOR.is_equal_approx(ordinary)).is_false()
 	_enemy.hp = 0.0
