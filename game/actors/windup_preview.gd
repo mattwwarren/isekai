@@ -17,6 +17,9 @@ const KIND_LINE := "line"
 ## Enough segments that a 90 degree arc reads as a curve rather than a fan.
 const ARC_POINTS := 24
 const PREVIEW_WIDTH_PX := 2.0
+## The big blow's own tell (RFC 0021 B2): apart from the ordinary one in shape and colour.
+const BIG_BLOW_COLOR := Color("8e44ad")
+const BIG_BLOW_WIDTH_PX := 3.0
 
 var owner_enemy: EnemySquare = null
 
@@ -70,6 +73,20 @@ func preview_radius_px() -> float:
 	return owner_enemy.strike_reach_px() + owner_enemy.half_extent()
 
 
+## The big blow's tell, a closed diamond around the body, or empty while there is none.
+## Reads only replicated values, so it is the same on every peer; the ordinary tell above
+## lives on the authority.
+func big_blow_points() -> PackedVector2Array:
+	if owner_enemy == null or not owner_enemy.big_blow_tell or owner_enemy.hp <= 0.0:
+		return PackedVector2Array()
+	var center := to_local(owner_enemy.global_position)
+	var radius := 2.0 * owner_enemy.half_extent()
+	var points := PackedVector2Array()
+	for direction: Vector2 in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP]:
+		points.append(center + direction * radius)
+	return points
+
+
 func _draw() -> void:
 	if owner_enemy == null:
 		return
@@ -80,6 +97,9 @@ func _draw() -> void:
 		draw_rect(
 			Rect2(to_local(rect.position), rect.size), params.windup_outline_color, false, width
 		)
+	var diamond := big_blow_points()
+	if not diamond.is_empty():
+		draw_polyline(diamond, BIG_BLOW_COLOR, BIG_BLOW_WIDTH_PX)
 	var kind := preview_kind()
 	if kind == KIND_NONE:
 		return

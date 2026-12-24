@@ -5,7 +5,7 @@ extends GdUnitTestSuite
 
 const FLOOR_FIXTURE := "%s/fixtures/floor/valid/20_point_pool_full.json"
 const UNIQUE_ID := "enemy:room:3:1:0"
-const REMOTE_HOSTILE := "enemy:at-2000"
+const HOSTILE_ID := "enemy:blow"
 
 var _net: NetLoopback
 
@@ -36,12 +36,12 @@ func test_a_cancelled_tell_clears_on_the_client() -> void:
 	var fight := await _armed_fight(1.0, 1)
 	if fight.is_empty():
 		return
-	var copy := await _client_copy(REMOTE_HOSTILE, true)
+	var copy := await _client_copy(HOSTILE_ID, true)
 	if copy == null:
 		return
 	assert_bool(copy.big_blow_tell).is_true()
 	_net.server_arena.turn_controller._cancel_pending_attacks()
-	copy = await _client_copy(REMOTE_HOSTILE, false)
+	copy = await _client_copy(HOSTILE_ID, false)
 	assert_bool(copy.big_blow_tell).is_false()
 	assert_array(_diamond(copy)).is_empty()
 
@@ -77,7 +77,7 @@ func _assert_told_before_input(speed: float, strikes: int) -> void:
 	var client_remote: PlayerActor = fight[NetLoopback.CLIENT_REMOTE_KEY]
 	await _net.pump_until(func() -> bool: return client_remote.turn_input_allowed)
 	assert_bool(client_remote.turn_input_allowed).is_true()
-	var copy := _net.client_arena.actor_for_id(REMOTE_HOSTILE) as EnemySquare
+	var copy := _net.client_arena.actor_for_id(HOSTILE_ID) as EnemySquare
 	assert_object(copy).is_not_null()
 	if copy == null:
 		return
@@ -92,16 +92,30 @@ func _armed_fight(speed: float, strikes: int) -> Dictionary:
 	var fight := await _net.fight(self)
 	if fight.is_empty():
 		return fight
-	var hostile := _net.server_arena.actor_for_id(REMOTE_HOSTILE) as EnemySquare
-	hostile.spends.assign(["big_blow"])
-	hostile.speed = speed
+	# The fixture's own hostile never reaches the client, so one from the spawner replaces it.
+	_net.server_arena.actor_for_id("enemy:at-2000").free()
+	var hostile := _net.server_arena.floor_spawner.spawn_enemy(
+		NetLoopback.REMOTE_AT + Vector2(40.0, 0.0),
+		0,
+		HOSTILE_ID,
+		"husk",
+		{"spends": ["big_blow"], "speed": speed}
+	)
+	hostile.process_mode = Node.PROCESS_MODE_DISABLED
 	hostile.big_blow.strikes = strikes
-	var copy := await _client_copy(REMOTE_HOSTILE, false)
+	var copy := await _client_copy(HOSTILE_ID, false)
 	assert_object(copy).is_not_null()
 	if copy == null:
 		return {}
 	assert_bool(copy.big_blow_tell).is_false()
 	assert_bool((fight[NetLoopback.CLIENT_REMOTE_KEY] as PlayerActor).turn_input_allowed).is_false()
+	# Connecting billed the two players different walks, so the clock is levelled: the
+	# hostile, tracked at the current tick, is then due in the remote's beat.
+	var server_host: PlayerActor = fight[NetLoopback.SERVER_HOST_KEY]
+	var server_remote: PlayerActor = fight[NetLoopback.SERVER_REMOTE_KEY]
+	server_remote.next_at = maxi(
+		server_host.next_at, _net.server_arena.turn_controller.current_tick
+	)
 	_net.open_the_remotes_turn(self, fight)
 	assert_bool(hostile.big_blow_tell).is_true()
 	return fight

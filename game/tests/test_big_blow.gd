@@ -214,6 +214,49 @@ func test_a_strike_refused_for_more_than_range_spends_nothing() -> void:
 		assert_int(_enemy.owed_blow_until_turn).is_equal(0)
 
 
+func test_an_untold_strike_is_never_the_blow() -> void:
+	var power := _power()
+	_turns.begin_battle(_player)
+	_enemy.big_blow.strikes = 1
+	assert_bool(_enemy.big_blow_tell).is_false()
+	_move()
+	assert_float(_lost[0]).is_equal(power)
+	_assert_progress(2, false)
+
+
+## A backlash can turn the strike into another verb: that is no swing.
+func test_another_verb_out_of_range_is_not_a_swing() -> void:
+	_player.global_position = Vector2(-1000.0, 0.0)
+	_enemy.big_blow.open(true)
+	var event := _enemy.verb_controller.resolve("intimidate", {"target": _player})
+	assert_str(event["outcome"]).is_equal("fail")
+	assert_bool(_enemy.big_blow.close()).is_false()
+	_enemy.big_blow.open(true)
+	event = _enemy.verb_controller.resolve("strike", {"target": _player})
+	assert_str(event["outcome"]).is_equal("fail")
+	assert_bool(_enemy.big_blow.close()).is_true()
+
+
+func test_a_players_strike_out_of_reach_is_an_ordinary_miss() -> void:
+	_turns.begin_battle(_player)
+	_step_away()
+	_press("strike", {"target": _enemy})
+	assert_array(_strike_outcomes()).contains(["fail"])
+	_assert_progress(1, false)
+
+
+func test_a_player_parried_by_another_keeps_the_fixed_stagger() -> void:
+	_two_players()
+	_other.blocking = true
+	_other.block_press_is_fresh = true
+	var spec := _player.verb_controller.modified_spec(VerbParams.STRIKE)
+	var outcome := StrikeSwing.resolve(_player, spec, _other, Attack.SHAPE_SWEEP, "")
+	assert_str(outcome).is_equal("fail")
+	assert_int(_player.stagger_remaining_ms()).is_equal(
+		_other.verb_controller.verb_params.parry_stagger_ms
+	)
+
+
 # --- The fight's edge -----------------------------------------------------------
 
 
@@ -294,6 +337,25 @@ func test_a_cancelled_beat_forgets_the_turns_it_owed() -> void:
 	assert_array(_turns._owed_turns).is_empty()
 
 
+func test_a_dead_or_freed_body_owes_nothing() -> void:
+	for gone: String in ["dead", "freed"]:
+		_stand_up([SPEND])
+		_turns.begin_battle(_player)
+		_move(2)
+		_step_away()
+		_turns._cancel_pending_attacks()
+		_turns._prepare_attacks(_player)
+		assert_array(_turns._owed_turns).has_size(1)
+		if gone == "dead":
+			_enemy.hp = 0.0
+			_move()
+			assert_int(_enemy.turns_taken).is_equal(2)
+		else:
+			_enemy.free()
+			_move()
+		assert_bool(_turns._battle_started).is_false()
+
+
 func test_an_unrelated_stumble_commits_no_turn_out_of_reach() -> void:
 	_turns.begin_battle(_player)
 	_move(3)
@@ -309,11 +371,12 @@ func test_an_unrelated_stumble_commits_no_turn_out_of_reach() -> void:
 
 func test_a_blow_from_a_body_soothed_in_that_decision_costs_run_clock_time() -> void:
 	var power := _power()
+	var powers := _record_powers()
 	_enemy.disposition = -0.4
 	_turns.begin_battle(_player)
 	_move()
 	_press("soothe", {"target": _enemy})
-	assert_float(_lost[1]).is_equal(power * 2.0)
+	assert_array(powers).is_equal([power, power * 2.0])
 	assert_int(_enemy.turns_taken).is_equal(2)
 	_assert_on_the_run_clock()
 	_assert_a_new_stumble_forces_nothing()
@@ -342,7 +405,7 @@ func test_a_solo_soothe_after_the_blow_has_nothing_left_to_move() -> void:
 	_turns.begin_battle(_player)
 	_move(2)
 	_press("soothe", {"target": _enemy})
-	assert_float(_lost[2]).is_equal(0.0)
+	assert_array(_strike_outcomes()).is_equal(["success", "success", "fail"])
 	assert_str(_enemy.disposition_kind()).is_not_equal(Actor.DISPOSITION_HOSTILE)
 	assert_int(_enemy.turns_taken).is_equal(3)
 	assert_int(_enemy.stagger_until_tick).is_equal(0)
@@ -407,6 +470,8 @@ func test_a_real_time_strike_is_never_the_blow() -> void:
 
 
 func test_a_spawned_body_arms_only_what_it_bought() -> void:
+	_player.free()
+	_enemy.free()
 	_arena.build_floor(TestSupport.make_floor_doc(POINTS_FIXTURE % ContractLoader.contract_dir()))
 	assert_bool(_due(UNIQUE_ID)).is_true()
 	for actor_id: String in HEAVY_IDS:
@@ -427,6 +492,8 @@ func test_the_tell_draws_a_diamond_of_its_own_colour() -> void:
 	assert_bool(WindupPreview.BIG_BLOW_COLOR.is_equal_approx(ordinary)).is_false()
 	_enemy.hp = 0.0
 	assert_array(preview.big_blow_points()).is_empty()
+	var ownerless: WindupPreview = auto_free(WindupPreview.new())
+	assert_array(ownerless.big_blow_points()).is_empty()
 
 
 # --- Fixtures -------------------------------------------------------------------
@@ -538,7 +605,11 @@ func _rows() -> Array:
 	return EventSink.events().map(
 		func(event: Dictionary) -> Array:
 			return [
-				event["ticks"], event["actor"], event["verb"], event["outcome"], event["target"]
+				event[ContractVocabulary.EVENT_TICKS_FIELD],
+				event["actor"],
+				event["verb"],
+				event["outcome"],
+				event["target"]
 			]
 	)
 
