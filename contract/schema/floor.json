@@ -182,7 +182,7 @@
           "enum": ["grunt", "heavy", "rare", "unique"]
         },
         "spends": {
-          "description": "What this body's points bought (RFC 0021 S1), at most one entry per point its `rank` is worth: `speed` at most twice, `big_blow` at most once, `might` and `guard` as often as the points allow. Needs a `rank`. It may be empty or leave points unspent. Optional, and never null. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); the game keeps them on the body and applies them as no number, since the spawn's other values already hold them. `big_blow` is inert until B2.",
+          "description": "What this body's points bought (RFC 0021 S1), at most one entry per point its `rank` is worth: `speed` at most twice, `big_blow` at most once, `might` and `guard` as often as the points allow. Needs a `rank`. It may be empty or leave points unspent. Optional, and never null. The oracle writes it under `ISEKAI_FLOOR_POINTS` (RFC 0021 A1, default off); the game keeps them on the body and applies them as no number, since the spawn's other values already hold them. `big_blow` arms the body's big blow (D-BIGBLOW).",
           "type": "array",
           "maxItems": 3,
           "items": { "type": "string", "enum": ["might", "speed", "guard", "big_blow"] }
