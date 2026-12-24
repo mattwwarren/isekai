@@ -47,6 +47,10 @@ static func resolve(
 	if target == null:
 		return "fail"
 	var attack := Attack.from_shape(shape, spec.power, damage_type)
+	# D-BIGBLOW: read off the striker, never off the aim, which a client writes (D-AUTH).
+	var striker := attacker as EnemySquare
+	if striker != null:
+		attack.power *= striker.big_blow.swing()
 	if target.is_iframe_active():
 		if target is PlayerActor:
 			Clash.note_chosen_dodge(attacker, target)
@@ -73,7 +77,9 @@ static func resolve(
 		if target is PlayerActor:
 			Clash.note_chosen_block(attacker, target)
 		guard.resolve_parry(attacker)
-		attacker.stagger(guard.verb_params.parry_stagger_ms)
+		# D-LADDER: a big blow's own stumble stands in for the parry's fixed stagger.
+		if striker == null or not striker.big_blow.is_striking():
+			attacker.stagger(guard.verb_params.parry_stagger_ms)
 		_stamp_strike(attacker, target, false)
 		return "fail"
 	var multiplier := 1.0

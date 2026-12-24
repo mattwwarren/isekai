@@ -28,7 +28,9 @@ size = Vector2(24, 24)
 ; the list a typed blow's rider (RFC 0014 B1) lands on, written only on the
 ; authority (ActorAttributes.is_replica guards set_timed, expire_due and clear),
 ; and read by RiderMark so a client draws the mark (RFC 0014 B4). npc_square.tscn
-; deliberately does not list it, as it lists neither attributes nor resist. A
+; deliberately does not list it, as it lists neither attributes nor resist.
+; big_blow_tell is the big blow's tell (RFC 0021 B2), in the mode a player's
+; turn_input_allowed uses, so a client has it as its turn opens. A
 ; replication-config change: server and client must run the same game build.
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_4l6qd"]
 properties/0/path = NodePath(".:position")
@@ -169,6 +171,9 @@ properties/44/replication_mode = 2
 properties/45/path = NodePath(".:clash_mark")
 properties/45/spawn = true
 properties/45/replication_mode = 2
+properties/46/path = NodePath(".:big_blow_tell")
+properties/46/spawn = true
+properties/46/replication_mode = 1
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")

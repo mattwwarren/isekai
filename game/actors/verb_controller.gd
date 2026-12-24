@@ -355,6 +355,9 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	# roll happens here, on the one refusal a roll can answer for. The reason is
 	# kept: a shape is attempted on a pass or a roll, never on a hard refusal.
 	var refusal := "" if outcome == "success" else _gate_fail_reason(verb, effective, target)
+	# D-BIGBLOW: a prepared strike whose target stepped away was still swung.
+	if refusal == "range" and verb == VerbParams.STRIKE and _actor is EnemySquare:
+		(_actor as EnemySquare).big_blow.swing()
 	if refusal == MANA_GATE_REASON:
 		if _roll_the_red(verb, effective, ctx):
 			outcome = "success"
