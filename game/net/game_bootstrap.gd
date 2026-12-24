@@ -177,11 +177,14 @@ var _client_status: Label = null
 ## it to 30..600 and derives the offer TTL. A malformed value keeps the default.
 ##
 ## `--spawn-attributes` (RFC 0012 B3) is the offline mirror's twin of the
-## oracle's `ISEKAI_SPAWN_ATTRIBUTES`: a bare switch, default off, under which
-## the generated offline floors (3 to 10) carry hostile and boss stat blocks.
-## Off, they are byte-identical to before. Host only, like the wait above: a
-## client never loads a floor, and under `--oracle` the oracle's own setting
-## governs. Enabling both is the operator's decision after the baseline report.
+## oracle's `ISEKAI_SPAWN_ATTRIBUTES`: a bare switch, default off, for the
+## generated offline floors (3 to 10). On, the generator derives the block a
+## hostile's points are bought onto, plus `resist`, `blow_type` and the boss's
+## block. Off, the points are bought onto a neutral block, nothing carries
+## `resist` or `blow_type`, and the boss has no block. Host only, like the wait
+## above: a client never loads a floor, and under `--oracle` the oracle's own
+## setting governs. Enabling both is the operator's decision after the baseline
+## report.
 static func parse_launch_mode(
 	args: PackedStringArray,
 	environment_token: String = "",
