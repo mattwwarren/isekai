@@ -17,6 +17,7 @@ import pytest
 from isekai_oracle.balance import clash, stats
 from isekai_oracle.contract.common import MetBy
 from isekai_oracle.contract.validate import CONTRACT_ROOT
+from isekai_oracle.floors import roster
 from isekai_oracle.tests.helpers.contract_fixtures import ClashChanceCase, ClashPickCase, clash_vectors
 
 VECTORS = clash_vectors()
@@ -28,6 +29,19 @@ OPENING_GD = GAME_ROOT / "actors" / "opening_component.gd"
 
 _RATE = re.compile(r"(DODGE|BLOCK|COUNTER): ([\d.]+)")
 _ROW = re.compile(r'^\t"([\w-]+)": \{(.*)\},$', re.MULTILINE)
+
+_QUOTED = re.compile(r'"([\w-]+)"')
+
+APPROVED_RARE = {
+    "husk": (0.06, 0.10, 0.28),
+    "pikeman": (0.06, 0.32, 0.08),
+    "censer-bearer": (0.08, 0.28, 0.08),
+    "kennel-hound": (0.32, 0.04, 0.10),
+    "stitched-choir": (0.28, 0.06, 0.10),
+    "lamp-thief": (0.36, 0.04, 0.08),
+    "no-such-archetype": (0.10, 0.10, 0.10),
+}
+"""A rare or unique ordinary body's row, as (dodge, block, counter): the game's ``APPROVED_RARE``."""
 
 
 def _read(path: Path) -> str:
@@ -110,3 +124,39 @@ def test_the_block_multiplier_and_opening_length_are_the_games() -> None:
 
     assert float(power) == clash.BLOCK_DAMAGE_MULTIPLIER
     assert int(turns) == clash.OPENING_ROUNDS
+
+
+@pytest.mark.parametrize("rank", ["rare", "unique"])
+@pytest.mark.parametrize("archetype", APPROVED_RARE)
+def test_a_rare_or_unique_ordinary_body_reacts_more(archetype: str, rank: str) -> None:
+    rates = clash.base_rates(archetype, rank)
+
+    assert tuple(rates[reaction] for reaction in clash.REACTIONS) == pytest.approx(APPROVED_RARE[archetype])
+    assert sum(rates.values()) <= 0.5
+
+
+def test_every_ordinary_archetype_has_an_approved_rare_row() -> None:
+    assert set(APPROVED_RARE) == {*roster.HOSTILE_ARCHETYPES, "no-such-archetype"}
+
+
+@pytest.mark.parametrize("rank", [None, "", "grunt", "heavy"])
+def test_any_other_rank_keeps_the_archetypes_row(rank: str | None) -> None:
+    for archetype in (*clash.BASE_RATES, "no-such-archetype"):
+        assert clash.base_rates(archetype, rank) == clash.base_rates(archetype)
+
+
+def test_the_bravest_and_the_bosses_keep_their_rows_at_any_rank() -> None:
+    assert set(clash.UNSCALED_ROWS) == {"the-bravest", *roster.BOSS_ARCHETYPES}
+    for archetype in clash.UNSCALED_ROWS:
+        for rank in clash.RARE_RANKS:
+            assert clash.base_rates(archetype, rank) == clash.BASE_RATES[archetype]
+
+
+def test_the_rare_factors_are_the_games() -> None:
+    lead = _captured(r"^const RARE_LEAD_FACTOR := ([\d.]+)$", CLASH_GD)
+    other = _captured(r"^const RARE_OTHER_FACTOR := ([\d.]+)$", CLASH_GD)
+    ranks = _captured(r"^const RARE_RANKS := \[([^\]]*)\]$", CLASH_GD)
+
+    assert float(lead) == clash.RARE_LEAD_FACTOR
+    assert float(other) == clash.RARE_OTHER_FACTOR
+    assert tuple(_QUOTED.findall(ranks)) == clash.RARE_RANKS

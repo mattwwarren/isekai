@@ -23,6 +23,19 @@ const APPROVED := {
 	"the-kennel-master": [0.22, 0.08, 0.15],
 	"": DEFAULT_ROW,
 }
+## A rare or unique ordinary body's row (RFC 0021 B1): the leading reaction times
+## four and the others times two, or all three doubled where none leads.
+const APPROVED_RARE := {
+	"husk": [0.06, 0.10, 0.28],
+	"pikeman": [0.06, 0.32, 0.08],
+	"censer-bearer": [0.08, 0.28, 0.08],
+	"kennel-hound": [0.32, 0.04, 0.10],
+	"stitched-choir": [0.28, 0.06, 0.10],
+	"lamp-thief": [0.36, 0.04, 0.08],
+	"": [0.10, 0.10, 0.10],
+	"nobody": [0.10, 0.10, 0.10],
+}
+const RARE_RANKS := ["rare", "unique"]
 
 var _striker: PlayerActor
 var _target: EnemySquare
@@ -185,6 +198,46 @@ func test_an_unnamed_archetype_takes_the_default_and_rows_are_copies() -> void:
 		assert_dict(Clash.base_rates(archetype)).is_equal(original)
 
 
+func test_a_rare_or_unique_ordinary_body_reacts_more() -> void:
+	var ordinary: Array = LocalFloorGenerator.HOSTILE_ARCHETYPES + ["", "nobody"]
+	assert_array(APPROVED_RARE.keys()).contains_exactly_in_any_order(ordinary)
+	for archetype: String in APPROVED_RARE:
+		for rank: String in RARE_RANKS:
+			var row := Clash.base_rates(archetype, rank)
+			_assert_row(row, APPROVED_RARE[archetype], "%s %s" % [archetype, rank])
+			var total := 0.0
+			for reaction: String in Clash.REACTIONS:
+				total += float(row[reaction])
+			assert_float(total).is_less_equal(0.5)
+
+
+func test_only_an_ordinary_rare_or_unique_moves_a_row() -> void:
+	for archetype: String in APPROVED:
+		for rank: String in ["", "grunt", "heavy"]:
+			assert_dict(Clash.base_rates(archetype, rank)).is_equal(Clash.base_rates(archetype))
+	var special: Array = (
+		LocalFloorGenerator.BOSS_ARCHETYPES + [ContractVocabulary.BRAVEST_ARCHETYPE]
+	)
+	assert_array(special).has_size(5)
+	for archetype: String in special:
+		for rank: String in RARE_RANKS:
+			assert_dict(Clash.base_rates(archetype, rank)).is_equal(Clash.BASE_RATES[archetype])
+
+
+## The draw and `ClashSupport.seed_for` both ask `chances`, which reads the rank off
+## the body.
+func test_the_odds_read_the_targets_rank() -> void:
+	ClashSupport.set_target(_target, 50, 50, 50)
+	ClashSupport.set_striker(_striker, 50, 50)
+	for rank: String in RARE_RANKS:
+		_target.rank = rank
+		_assert_row(Clash.chances("husk", _target, _striker), APPROVED_RARE["husk"], rank)
+	_target.rank = "heavy"
+	_assert_row(Clash.chances("husk", _target, _striker), APPROVED["husk"], "heavy")
+	# A body that is no `EnemySquare` has no rank to read.
+	_assert_row(Clash.chances("", _striker, _striker), DEFAULT_ROW, "no rank")
+
+
 func test_a_husk_reacts_less_than_any_boss() -> void:
 	var husk := Clash.base_rates("husk")
 	for boss: String in LocalFloorGenerator.BOSS_ARCHETYPES:
@@ -286,6 +339,15 @@ func test_the_recorded_vectors_reproduce() -> void:
 
 
 ## The reactions whose chance changes when only `key` on `actor` moves.
+func _assert_row(rates: Dictionary, expected: Array, label: String) -> void:
+	for index: int in Clash.REACTIONS.size():
+		(
+			assert_float(float(rates[Clash.REACTIONS[index]]))
+			. override_failure_message("%s: %s" % [label, rates])
+			. is_equal_approx(float(expected[index]), 1.0e-9)
+		)
+
+
 func _moved_by(actor: Actor, key: String) -> Array[String]:
 	ClashSupport.set_target(_target, 50, 50, 50)
 	ClashSupport.set_striker(_striker, 50, 50)
