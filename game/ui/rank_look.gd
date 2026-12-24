@@ -15,6 +15,10 @@ const SPEND_SEPARATOR := ", "
 const BODY_SCALES := {"heavy": 1.25, "rare": 1.5, "unique": 1.5}
 ## Clear air between the drawn body's lower right corner and the rank word.
 const LABEL_GAP := Vector2(1.0, 2.0)
+## A word closer than this to another body reads as that body's.
+const WORD_ROOM_PX := 8.0
+const WORD_PATH := ^"RankLabel"
+const BAR_PATHS: Array[NodePath] = [^"BodyBar", ^"HpBar", ^"WillBar", ^"ManaBar", ^"TelegraphBar"]
 
 
 ## The word under a body of `rank`, or "" for a grunt and an unranked body.
@@ -39,13 +43,57 @@ static func diamond_radius_of(body: Actor) -> float:
 	return 2.0 * half_extent_of(body)
 
 
-## Where the rank word's top left stands from `body`'s centre: off the lower right corner.
-## Bodies of one encounter spawn a tile apart, first beside this one and then under it
-## (`FloorSpawner.ENTRY_SPAWN_OFFSETS`), so a word straight under it would sit on the next
-## body and seem to name that one. The corner is also where the diamond touches the
-## square, so a word past it is clear of the diamond.
+## Where `body` is drawn, in the world and at rest: no wind-up squash and no height layer.
+static func drawn_rect_of(body: Actor) -> Rect2:
+	var half := Vector2.ONE * half_extent_of(body)
+	return Rect2(body.global_position - half, half * 2.0)
+
+
+## `drawn_rect_of` with the bars shown over it.
+static func region_of(body: Actor) -> Rect2:
+	var region := drawn_rect_of(body)
+	for path: NodePath in BAR_PATHS:
+		var bar := body.get_node_or_null(path) as Control
+		if bar != null and bar.visible:
+			region = region.merge(Rect2(body.global_position + bar.position, bar.size))
+	return region
+
+
+## The node `body`'s rank word is written in, or null for a body that is no hostile.
+static func word_of(body: Actor) -> Label:
+	return body.get_node_or_null(WORD_PATH) as Label
+
+
+## Where `body`'s rank word stands in the world, or an empty rect when it has none. The text's
+## own size: the node is wider than a short word.
+static func word_rect_of(body: Actor) -> Rect2:
+	var word := word_of(body)
+	if word == null or word.text.is_empty():
+		return Rect2()
+	return Rect2(body.global_position + word.position, word.get_minimum_size())
+
+
+## Where the rank word's top left stands from `body`'s centre in the open: off the lower
+## right corner. The corner is also where the diamond touches the square, so a word past it
+## is clear of the diamond.
 static func label_at(body: Actor) -> Vector2:
 	return Vector2.ONE * half_extent_of(body) + LABEL_GAP
+
+
+## The places a rank word of `size` may stand, from `body`'s centre, best first: the lower
+## right corner, the lower left, over the bars, and last on the body itself. Bodies of one
+## encounter spawn a tile apart on both sides of the strongest and then under it
+## (`FloorSpawner.ENTRY_SPAWN_OFFSETS`), which takes both corners; over its own bars a word
+## still heads its own column. On the body nothing can come between them.
+static func word_spots(body: Actor, size: Vector2) -> Array[Vector2]:
+	var corner := label_at(body)
+	var top := region_of(body).position.y - body.global_position.y
+	return [
+		corner,
+		Vector2(-corner.x - size.x, corner.y),
+		Vector2(-size.x * 0.5, top - LABEL_GAP.y - size.y),
+		-size * 0.5,
+	]
 
 
 ## Whether a word or number floating off a blow crosses `word`. A body can be struck from,
