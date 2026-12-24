@@ -1,0 +1,487 @@
+extends GdUnitTestSuite
+
+## Where the words over a ranked body stand once the screen's own panels and a whole
+## encounter are in the way (RFC 0021 B4, #1290): observe's stack can always be read by the
+## player who observed, and a rank word never seems to name the body beside its own. The
+## real arena, camera and local surfaces, in a viewport of each size the game is captured at,
+## with the panels' rects read off their own nodes. `test_rank_look.gd` and
+## `test_observe_weakness.gd` cover the words themselves and where they stand in the open.
+
+const RankLook := preload("res://ui/rank_look.gd")
+const WordRoom := preload("res://ui/word_room.gd")
+const DESKTOP := Vector2(1152.0, 648.0)
+const PHONE := Vector2(844.0, 390.0)
+const PACK: Array[String] = ["unique", "grunt", "grunt", "grunt", "grunt"]
+const HEAVIES: Array[String] = ["heavy", "heavy", "grunt", "grunt"]
+const SPENDS: Array[String] = ["big_blow", "might", "speed"]
+const SCALES := {"heavy": 1.25, "rare": 1.5, "unique": 1.5}
+## A room the camera frames at the zoom the captured rooms have.
+const ROOM := Rect2(-160.0, -160.0, 320.0, 320.0)
+const ZOOM := 2.0
+const BARS := ["BodyBar", "HpBar", "WillBar", "ManaBar", "TelegraphBar"]
+## A word this near another body reads as that body's.
+const READS_AS_ITS_OWN_PX := 6.0
+
+var _arena: Arena
+var _player: PlayerActor
+var _viewport: SubViewport
+
+
+func before_test() -> void:
+	EventSink.clear()
+	DamageNumbers.clear()
+
+
+func after_test() -> void:
+	DamageNumbers.clear()
+	EventSink.clear()
+	TestSupport.assert_input_flag_clear(self)
+
+
+# --- Observe's stack ------------------------------------------------------------
+
+
+## Level with the player on either side, above, and above to the side: everywhere the top
+## panels hide what stands over the body's bars.
+func test_on_a_phone_the_whole_stack_is_read_beside_and_below_the_player() -> void:
+	for at: Vector2 in [
+		Vector2(-90.0, 0.0),
+		Vector2(90.0, 0.0),
+		Vector2(0.0, -64.0),
+		Vector2(60.0, -64.0),
+		Vector2(0.0, -90.0),
+		Vector2(0.0, 70.0),
+	]:
+		for ranks: Array[String] in [["unique"] as Array[String], PACK]:
+			await _build(PHONE, ranks, at)
+			_assert_stack_is_read("%s at %s" % [ranks, at])
+			_arena.free()
+
+
+## The same bodies on a desktop screen, and one low enough for the battle bar.
+func test_on_a_desktop_the_whole_stack_is_read() -> void:
+	for at: Vector2 in [Vector2(-40.0, 70.0), Vector2(90.0, 0.0), Vector2(0.0, -120.0)]:
+		await _build(DESKTOP, PACK, at)
+		_assert_stack_is_read("pack at %s" % at)
+		_arena.free()
+
+
+## A grunt in the row under the heavies has its own stack where they stand.
+func test_a_body_under_another_has_its_stack_clear_of_it() -> void:
+	for size: Vector2 in [DESKTOP, PHONE]:
+		var bodies := await _build(size, HEAVIES, Vector2(-80.0, 0.0), 3)
+		assert_float(bodies[3].global_position.y).is_greater(bodies[0].global_position.y)
+		_assert_stack_is_read("the lower grunt at %s" % size)
+		_arena.free()
+
+
+func test_two_observed_bodies_do_not_share_a_place() -> void:
+	var bodies := await _build(PHONE, HEAVIES, Vector2(-90.0, 0.0))
+	_observe(bodies[1])
+	var stacks := _readout().placed_stacks()
+	assert_array(stacks).has_size(2)
+	assert_bool(_stack_rect(stacks[0]).intersects(_stack_rect(stacks[1]))).is_false()
+
+
+## In the open the stack stands where it always has, over the bars, with nothing drawn to
+## tie it to its body.
+func test_a_stack_nothing_covers_stays_over_its_body() -> void:
+	var bodies := await _build(DESKTOP, ["unique"], Vector2(90.0, 0.0))
+	var stack: Dictionary = _readout().placed_stacks()[0]
+	assert_array(stack["lines"]).is_equal(WeaknessReadout.placed_lines_over(bodies[0]))
+	assert_array(Array(stack["link"])).is_empty()
+
+
+## Moved off its place, a line runs from the stack to the body it is about, and no other.
+func test_a_moved_stack_is_tied_to_its_own_body() -> void:
+	var bodies := await _build(PHONE, PACK, Vector2(-90.0, 0.0))
+	var stack: Dictionary = _readout().placed_stacks()[0]
+	assert_array(stack["lines"]).is_not_equal(WeaknessReadout.placed_lines_over(bodies[0]))
+	var link: PackedVector2Array = stack["link"]
+	assert_int(link.size()).is_equal(2)
+	assert_bool(_stack_rect(stack).grow(1.0).has_point(link[0])).is_true()
+	assert_vector(link[1]).is_equal(bodies[0].global_position)
+	assert_int(_readout().z_index).is_greater(bodies[1].z_index)
+
+
+## The rule is for a body whose points bought something. One without keeps its weakness and
+## lean where they have always been, panels or not.
+func test_a_body_with_no_spends_is_not_moved() -> void:
+	var bodies := await _build(PHONE, ["grunt"], Vector2(0.0, -64.0), -1)
+	bodies[0].spends = []
+	bodies[0].resist = {"heat": -0.5}
+	_observe(bodies[0])
+	var stack: Dictionary = _readout().placed_stacks()[0]
+	assert_array(stack["lines"]).is_equal(WeaknessReadout.placed_lines_over(bodies[0]))
+	assert_array(Array(stack["link"])).is_empty()
+	assert_int(_readout().z_index).is_equal(0)
+
+
+func test_a_moved_stack_still_closes_with_the_window() -> void:
+	var bodies := await _build(PHONE, PACK, Vector2(0.0, -64.0))
+	assert_array(_readout().placed_stacks()).has_size(1)
+	TestSupport.set_tick(_arena, int(bodies[0].observed_by[_player.actor_id]))
+	assert_array(_readout().placed_stacks()).is_empty()
+
+
+## The social circles open over the middle of a phone's screen; the stack leaves them too.
+func test_the_stack_leaves_the_open_social_circles() -> void:
+	await _build(PHONE, PACK, Vector2(90.0, 0.0))
+	_controls()._social_menu_open = true
+	var stack := _stack_rect(_readout().placed_stacks()[0])
+	var radius := TouchLayout.button_radius(_controls())
+	for action: String in TouchControls.SOCIAL_ACTIONS:
+		var centre := _controls().social_button_center(action)
+		assert_bool(StatusSupport.circle_misses_rect(centre, radius, _on_screen(stack))).is_true()
+
+
+## A phone's body-state slot is a panel of its own, left in the band under the pools.
+func test_the_stack_leaves_the_body_state_slot() -> void:
+	await _build(PHONE, ["unique"], Vector2(-120.0, -64.0), -1)
+	var pool := _player.get_node(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
+	StatusSupport.six_states(_player)
+	StatusSupport.quiet(_player, pool)
+	await _settle()
+	var slot := StatusSupport.scaled_rect(pool.status_strip())
+	assert_bool(slot.has_area() and pool.status_strip().is_visible_in_tree()).is_true()
+	_observe(_arena.actors.get_child(-1) as EnemySquare)
+	var stack := _stack_rect(_readout().placed_stacks()[0])
+	assert_bool(_on_screen(stack).intersects(slot)).is_false()
+
+
+## A grunt's empty word is no word: it holds no place, at the world's origin or elsewhere.
+func test_a_grunts_empty_word_holds_no_place() -> void:
+	var bodies := await _build(DESKTOP, ["grunt"], Vector2(0.0, 60.0), -1)
+	_player.global_position = Vector2(60.0, 60.0)
+	await _settle()
+	_observe(bodies[0])
+	var stack: Dictionary = _readout().placed_stacks()[0]
+	assert_bool(_stack_rect(stack).has_point(Vector2.ZERO)).is_true()
+	assert_array(Array(stack["link"])).is_empty()
+
+
+# --- The room to stand in ---------------------------------------------------------
+
+
+func test_a_place_prefers_the_body_then_its_usual_place() -> void:
+	var view := Rect2(0.0, 0.0, 400.0, 400.0)
+	var body := Rect2(180.0, 170.0, 40.0, 40.0)
+	var home := Rect2(170.0, 150.0, 60.0, 20.0)
+	var none: Array[Rect2] = []
+	assert_that(WordRoom.nearest(home, body, view, none, none)).is_equal(home)
+	# The right half of the usual place is taken, so it shifts left and no further.
+	var right: Array[Rect2] = [Rect2(215.0, 0.0, 185.0, 178.0)]
+	assert_that(WordRoom.nearest(home, body, view, right, none)).is_equal(
+		Rect2(154.0, 150.0, 60.0, 20.0)
+	)
+
+
+func test_with_no_clear_place_it_keeps_out_of_the_panels_only() -> void:
+	var view := Rect2(0.0, 0.0, 400.0, 400.0)
+	var body := Rect2(180.0, 180.0, 40.0, 40.0)
+	var home := Rect2(170.0, 150.0, 60.0, 20.0)
+	var top: Array[Rect2] = [Rect2(0.0, 0.0, 400.0, 200.0)]
+	var all: Array[Rect2] = [view]
+	var place := WordRoom.nearest(home, body, view, top, all)
+	assert_float(place.position.y).is_greater_equal(200.0)
+	assert_that(WordRoom.nearest(home, body, view, all, all)).is_equal(home)
+
+
+# --- The rank word --------------------------------------------------------------
+
+
+## Two heavies and two grunts, as the spawner stands them: at the lower right corner the
+## first word sat under one grunt and the second on the other.
+func test_a_heavys_word_does_not_read_as_a_grunts() -> void:
+	for size: Vector2 in [DESKTOP, PHONE]:
+		for at: Vector2 in [Vector2(-80.0, 0.0), Vector2(30.0, 50.0), Vector2(60.0, -40.0)]:
+			var bodies := await _build(size, HEAVIES, at, -1)
+			_assert_words_name_their_own("%s at %s" % [size, at], bodies)
+			_arena.free()
+
+
+func test_a_rares_and_a_uniques_word_do_not_read_as_a_grunts() -> void:
+	for size: Vector2 in [DESKTOP, PHONE]:
+		for rank: String in ["rare", "unique"]:
+			var bodies := await _build(
+				size, [rank, "grunt", "grunt", "grunt", "grunt"], Vector2(-80.0, 0.0), -1
+			)
+			_assert_words_name_their_own("%s at %s" % [rank, size], bodies)
+			_arena.free()
+
+
+## The desktop observe frame: the unique low enough that the battle bar has its corners.
+func test_a_word_the_battle_bar_would_cover_goes_over_the_bars() -> void:
+	var bodies := await _build(DESKTOP, PACK, Vector2(-40.0, 80.0))
+	_assert_words_name_their_own("low on a desktop", bodies)
+	var word := _word(bodies[0])
+	assert_float(word.end.y).is_less(_with_bars(bodies[0]).position.y)
+	assert_bool(word.intersects(_stack_rect(_readout().placed_stacks()[0]))).is_false()
+
+
+## Alone in the open, the word keeps its corner; a body to the lower right sends it to the
+## other one.
+func test_a_word_leaves_its_corner_only_for_a_reason() -> void:
+	var bodies := await _build(DESKTOP, ["heavy"], Vector2(80.0, 0.0), -1)
+	var body := bodies[0]
+	assert_float(_word(body).position.x).is_greater(_drawn(body).end.x)
+	assert_float(_word(body).position.y).is_greater(_drawn(body).end.y)
+
+	_stand("grunt", body.global_position + Vector2(Arena.TILE_PX, Arena.TILE_PX), 1)
+	await _settle()
+	assert_float(_word(body).end.x).is_less(_drawn(body).position.x)
+	assert_float(_word(body).position.y).is_greater(_drawn(body).end.y)
+
+
+## Nothing around the body is free, so the word is written on it.
+func test_a_word_with_nowhere_to_stand_is_on_its_body() -> void:
+	var bodies := await _build(PHONE, PACK, Vector2(-60.0, 0.0), -1)
+	assert_vector(_word(bodies[0]).get_center()).is_equal_approx(
+		bodies[0].global_position, Vector2.ONE * 0.6
+	)
+
+
+## Two words never share a place: the lower heavy's only free spot is where the upper one's
+## word already is.
+func test_a_word_leaves_another_word_its_place() -> void:
+	var bodies := await _build(DESKTOP, ["heavy"], Vector2(-80.0, -60.0), -1)
+	var at := bodies[0].global_position + Vector2(40.0, 80.0)
+	var lower := _stand("heavy", at, 1)
+	for index: int in 3:
+		_stand("grunt", at + FloorSpawner.ENTRY_SPAWN_OFFSETS[index], index + 2)
+	await _settle()
+	assert_float(_word(bodies[0]).position.x).is_greater(_drawn(bodies[0]).end.x)
+	assert_bool(_word(lower).intersects(_word(bodies[0]))).is_false()
+
+
+## Off the screen there is nothing to stand clear of.
+func test_a_body_off_the_screen_keeps_its_words_corner() -> void:
+	var bodies := await _build(PHONE, ["rare"], Vector2(600.0, 0.0), -1)
+	assert_float(_word(bodies[0]).position.x).is_greater(_drawn(bodies[0]).end.x)
+
+
+## With no rank in view the panels are not read at all: with one renamed away, a read would
+## be an error.
+func test_with_no_rank_in_view_the_screen_is_not_read() -> void:
+	await _build(DESKTOP, ["grunt"], Vector2(-80.0, 0.0), -1)
+	var layer := _player.get_node(PlayerLocalSurfaces.POOL_PANEL_LAYER)
+	layer.name = "Elsewhere"
+	_player.get_node("RankWordPlacer")._process(0.0)
+	layer.name = PlayerLocalSurfaces.POOL_PANEL_LAYER
+	assert_object(_player.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_PATH)).is_not_null()
+
+
+## A bar that is not shown takes no room.
+func test_a_hidden_bar_is_no_part_of_a_body() -> void:
+	var bodies := await _build(DESKTOP, ["heavy"], Vector2(-80.0, 0.0), -1)
+	assert_that(RankLook.region_of(bodies[0])).is_equal(_with_bars(bodies[0]))
+	(bodies[0].get_node("BodyBar") as Control).visible = false
+	assert_that(RankLook.region_of(bodies[0])).is_equal(_with_bars(bodies[0]))
+
+
+# --- Support --------------------------------------------------------------------
+
+
+## The real arena in a viewport of `size`, the local player at its origin with the touch
+## controls on a phone, and an encounter of `ranks` whose strongest stands at `at`, the rest
+## where the spawner puts them. `observed` is the body observed, through the real verb.
+func _build(size: Vector2, ranks: Array[String], at: Vector2, observed := 0) -> Array[EnemySquare]:
+	_viewport = auto_free(SubViewport.new())
+	_viewport.size = Vector2i(size)
+	add_child(_viewport)
+	_arena = auto_free(TestSupport.make_arena())
+	_viewport.add_child(_arena)
+	_arena.floor_state.room_rects["room:1"] = ROOM
+	_player = TestSupport.add_player_to_arena(self, _arena, "player:reader")
+	_player.global_position = Vector2.ZERO
+	if size == PHONE:
+		var panel := _player.get_node(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
+		StatusSupport.touch_rig(_player, panel, size, true)
+		_player.screens.battle_action_menu().touch_controls_active = true
+	var bodies: Array[EnemySquare] = []
+	for index: int in ranks.size():
+		var offset := Vector2.ZERO
+		if index > 0:
+			offset = FloorSpawner.ENTRY_SPAWN_OFFSETS[index - 1]
+		bodies.append(_stand(ranks[index], at + offset, index))
+	_arena.turn_controller.enabled = true
+	_arena.turn_controller.begin_battle(_player)
+	await _settle()
+	assert_vector(_viewport.get_canvas_transform().get_scale()).is_equal(Vector2.ONE * ZOOM)
+	if observed >= 0:
+		_observe(bodies[observed])
+		await _settle()
+	return bodies
+
+
+func _stand(rank: String, at: Vector2, index: int) -> EnemySquare:
+	var body: EnemySquare = auto_free(TestSupport.make_enemy("enemy:%d" % index))
+	body.rank = rank
+	body.spends = SPENDS.duplicate()
+	body.archetype = "husk"
+	_arena.actors.add_child(body, true)
+	body.global_position = at
+	body.set_physics_process(false)
+	return body
+
+
+func _observe(body: EnemySquare) -> void:
+	body.mark_observed_by(
+		_player.actor_id, _player.verb_controller.social_params.observed_by_ttl_ms
+	)
+	assert_bool(body.is_observed_by(_player.actor_id)).is_true()
+
+
+## The camera takes a physics tick and the panels up to three frames.
+func _settle() -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	await StatusSupport.settle(self)
+
+
+func _readout() -> WeaknessReadout:
+	return _player.get_node(WeaknessReadout.NODE_NAME) as WeaknessReadout
+
+
+func _controls() -> TouchControls:
+	return _player.get_node_or_null("TouchControlsLayer/TouchControls") as TouchControls
+
+
+func _assert_stack_is_read(label: String) -> void:
+	var stacks := _readout().placed_stacks()
+	assert_array(stacks).override_failure_message(label).has_size(1)
+	var texts: Array = (stacks[0]["lines"] as Array).map(
+		func(line: Dictionary) -> String: return line["text"]
+	)
+	assert_array(texts).is_equal(WeaknessReadout.lines_over(stacks[0]["body"]))
+	var rect := _stack_rect(stacks[0])
+	(
+		assert_array(_covering(rect))
+		. override_failure_message("%s: %s" % [label, _covering(rect)])
+		. is_empty()
+	)
+	for child: Node in _arena.actors.get_children():
+		if child is Actor:
+			var other := child as Actor
+			(
+				assert_bool(rect.intersects(_with_bars(other)))
+				. override_failure_message("%s: meets %s" % [label, other.actor_id])
+				. is_false()
+			)
+			if other == stacks[0]["body"] or other == _player:
+				continue
+			(
+				assert_bool(rect.grow(READS_AS_ITS_OWN_PX).intersects(_drawn(other)))
+				. override_failure_message("%s: reads as %s's" % [label, other.actor_id])
+				. is_false()
+			)
+
+
+## Each shown rank word meets no other body and stands well nearer its own, and no panel
+## has it unless the panel has its body too.
+func _assert_words_name_their_own(label: String, bodies: Array[EnemySquare]) -> void:
+	for body: EnemySquare in bodies:
+		var word := _word(body)
+		if (body.get_node("RankLabel") as Label).text.is_empty():
+			continue
+		if _covering(_drawn(body)).is_empty():
+			assert_array(_covering(word)).override_failure_message(label).is_empty()
+		var on_its_body := word.get_center().distance_to(body.global_position) < 1.0
+		for other: EnemySquare in bodies:
+			if other == body or on_its_body:
+				continue
+			var where := "%s: %s's word %s by %s" % [label, body.actor_id, word, other.actor_id]
+			(
+				assert_bool(word.intersects(_with_bars(other)))
+				. override_failure_message(where)
+				. is_false()
+			)
+			(
+				assert_bool(word.grow(READS_AS_ITS_OWN_PX).intersects(_drawn(other)))
+				. override_failure_message(where)
+				. is_false()
+			)
+
+
+## What on the player's screen covers the world rect `rect`, each read off its own node or
+## circle.
+func _covering(rect: Rect2) -> Array[String]:
+	var found: Array[String] = []
+	var at := _on_screen(rect)
+	if not Rect2(Vector2.ZERO, Vector2(_viewport.size)).encloses(at):
+		found.append("off the screen")
+	var turn := _player.get_node(PlayerLocalSurfaces.TURN_STRIP_LAYER + "/TurnStrip") as TurnStrip
+	if turn.panel_rect().intersects(at):
+		found.append("turn strip")
+	var pool := _player.get_node(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
+	var controls := _controls()
+	if controls == null:
+		if StatusSupport.scaled_rect(pool.get_node("Panel") as Control).intersects(at):
+			found.append("pool panel")
+		var menu := _player.screens.battle_action_menu()
+		assert_bool(menu.visible).is_true()
+		if StatusSupport.scaled_rect(menu._panel).intersects(at):
+			found.append("battle bar")
+		return found
+	if StatusSupport.top_row_rect(pool).intersects(at):
+		found.append("pool row")
+	var width := (
+		ThemeDB
+		. fallback_font
+		. get_string_size(
+			controls.turn_status_text(),
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1.0,
+			TouchControls.LABEL_FONT_SIZE
+		)
+		. x
+	)
+	if TouchLayout.status_rect(controls, width).intersects(at):
+		found.append("status line")
+	found.append_array(StatusSupport.discs_touching(controls, at))
+	for action: String in controls.visible_button_actions():
+		var chips := controls.button_center(action) + Vector2(-20.0, 0.0)
+		var drop := TouchVerbCost.SECOND_ROW_Y_PX + VerbCostChip.CHIP_HEIGHT_PX * 0.5
+		if Rect2(chips, Vector2(40.0, drop)).intersects(at):
+			found.append("%s's cost" % action)
+	return found
+
+
+func _on_screen(rect: Rect2) -> Rect2:
+	return _viewport.get_canvas_transform() * rect
+
+
+func _stack_rect(stack: Dictionary) -> Rect2:
+	var font := ThemeDB.fallback_font
+	var rect := Rect2()
+	for line: Dictionary in stack["lines"]:
+		var size := font.get_string_size(
+			line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1.0, WeaknessReadout.FONT_SIZE
+		)
+		var top := Vector2(0.0, font.get_ascent(WeaknessReadout.FONT_SIZE))
+		var own := Rect2(line["at"] - top, size)
+		rect = own if not rect.has_area() else rect.merge(own)
+	return rect
+
+
+func _word(body: EnemySquare) -> Rect2:
+	var label := body.get_node("RankLabel") as Label
+	return Rect2(label.global_position, label.get_minimum_size())
+
+
+## The body at rest, not mid-squash.
+func _drawn(body: Actor) -> Rect2:
+	var rank := (body as EnemySquare).rank if body is EnemySquare else ""
+	var size := (
+		(body.get_node("VisualOffset/Body") as ColorRect).size * float(SCALES.get(rank, 1.0))
+	)
+	return Rect2(body.global_position - size * 0.5, size)
+
+
+func _with_bars(body: Actor) -> Rect2:
+	var rect := _drawn(body)
+	for bar: String in BARS:
+		var control := body.get_node_or_null(bar) as Control
+		if control != null and control.visible:
+			rect = rect.merge(Rect2(body.global_position + control.position, control.size))
+	return rect

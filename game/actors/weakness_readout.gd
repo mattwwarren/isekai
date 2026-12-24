@@ -2,6 +2,8 @@ class_name WeaknessReadout
 extends Node2D
 
 const RankLook := preload("res://ui/rank_look.gd")
+const HudCover := preload("res://ui/hud_cover.gd")
+const WordRoom := preload("res://ui/word_room.gd")
 const NODE_NAME := "WeaknessReadout"
 
 ## Observe's second payoff (RFC 0012 B5, D-TYPE). While a body's reveal for this
@@ -39,6 +41,13 @@ const MARGIN_PX := 6.0
 const ABOVE_BARS_PX := 55.0
 ## Muted, so the phrase reads as a note on the body rather than a warning on it.
 const TEXT_COLOR := Color(0.9, 0.85, 0.3, 0.9)
+## The line from a stack that had to leave its body, in the text's colour, and the dot it
+## ends in on the body.
+const LINK_WIDTH_PX := 1.0
+const LINK_DOT_PX := 2.5
+## Over the bodies and their bars, as the rank words are: hostiles join the tree after the
+## player, and the line to a body in a crowd crosses the ones beside it.
+const SPENDS_Z_INDEX := 1
 
 var owner_actor: PlayerActor = null
 
@@ -50,6 +59,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	z_index = 0 if visible_spends().is_empty() else SPENDS_Z_INDEX
 	queue_redraw()
 
 
@@ -141,19 +151,39 @@ static func placed_lines_over(body: Actor) -> Array[Dictionary]:
 	return placed
 
 
-## Every stack `_draw()` puts on screen: its body, and its lines as `placed_lines_over`
-## gives them.
+## Every stack `_draw()` puts on screen: its body, its lines as `placed_lines_over` gives
+## them, and `link`, the line that ties a moved stack to its body, else empty.
+##
+## A body with a spend line has its stack read whole wherever it stands on the screen: when a
+## panel, another body or another word is in its place over the bars, it goes to the nearest
+## clear one. Without spends the lines stay where they have always been.
 func placed_stacks() -> Array[Dictionary]:
 	var stacks: Array[Dictionary] = []
+	var taken: Array[Rect2] = []
 	for body in _observed():
 		var lines := placed_lines_over(body)
-		if not lines.is_empty():
-			stacks.append({"body": body, "lines": lines})
+		if lines.is_empty():
+			continue
+		var home := _rect_of(lines)
+		var at := home
+		if not _spend_line_of(body).is_empty():
+			at = _clear_place(home, body, taken)
+			for line: Dictionary in lines:
+				line["at"] += at.position - home.position
+		var link := PackedVector2Array()
+		if at != home:
+			link = WordRoom.link(at, body.global_position)
+		taken.append(at)
+		stacks.append({"body": body, "lines": lines, "link": link})
 	return stacks
 
 
 func _draw() -> void:
 	for stack: Dictionary in placed_stacks():
+		var link: PackedVector2Array = stack["link"]
+		if not link.is_empty():
+			draw_line(to_local(link[0]), to_local(link[1]), TEXT_COLOR, LINK_WIDTH_PX)
+			draw_circle(to_local(link[1]), LINK_DOT_PX, TEXT_COLOR)
 		for line: Dictionary in stack["lines"]:
 			draw_string(
 				ThemeDB.fallback_font,
@@ -164,6 +194,32 @@ func _draw() -> void:
 				FONT_SIZE,
 				TEXT_COLOR
 			)
+
+
+## Where the stack at `home` over `body` can be read, clear of the stacks already placed.
+func _clear_place(home: Rect2, body: Actor, placed: Array[Rect2]) -> Rect2:
+	var hidden := HudCover.world_rects(owner_actor)
+	hidden.append_array(placed)
+	var crowd: Array[Rect2] = [RankLook.region_of(owner_actor)]
+	for peer: Actor in owner_actor.peers():
+		crowd.append(RankLook.region_of(peer))
+		crowd.append(RankLook.drawn_rect_of(peer).grow(RankLook.WORD_ROOM_PX))
+		var word := RankLook.word_rect_of(peer)
+		if word.has_area():
+			crowd.append(word)
+	var view := HudCover.world_view(owner_actor)
+	return WordRoom.nearest(home, RankLook.region_of(body), view, hidden, crowd)
+
+
+## The rect the drawn `lines` fill.
+static func _rect_of(lines: Array[Dictionary]) -> Rect2:
+	var font := ThemeDB.fallback_font
+	var rect := Rect2()
+	for line: Dictionary in lines:
+		var size := font.get_string_size(line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1.0, FONT_SIZE)
+		var own := Rect2(line["at"] - Vector2(0.0, font.get_ascent(FONT_SIZE)), size)
+		rect = rect.merge(own) if rect.has_area() else own
+	return rect
 
 
 ## The reaction `body` leans to, or "". Only an `EnemySquare` has an archetype.
