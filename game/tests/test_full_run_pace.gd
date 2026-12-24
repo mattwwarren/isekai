@@ -498,25 +498,32 @@ func _rungs(row: Dictionary) -> Array:
 	return [row["rung_turned"], row["rung_stumble"], row["rung_chip"], row["rung_backlash"]]
 
 
+## One rung announced, with a measurement of the battle's shape.
+func _land(striker: String, rung: String) -> void:
+	_turns.clash_rung_landed.emit(
+		striker, rung, {"pressure": 0.5, "contributors": ["e:1"], "points": 0}
+	)
+
+
 ## #1220: the battle announces each rung, and the pace counts it per floor and fight.
 func test_rungs_are_counted_per_floor_and_fight() -> void:
 	var pace := FullRunPace.new()
 	var floor := [0]
 	pace.attach(_turns, func() -> int: return floor[0])
 	# With no fight open, a rung is in no count.
-	_turns.clash_rung_landed.emit(_ME, Clash.CHIP)
+	_land(_ME, Clash.CHIP)
 	assert_array(_rungs(pace._open_rungs)).is_equal([0, 0, 0, 0])
 
 	_turns.phase_changed.emit(TurnBasedCombat.Phase.PLAYER, 1)
 	for rung: String in [Clash.TURNED, Clash.TURNED, Clash.STUMBLE]:
-		_turns.clash_rung_landed.emit(_ME, rung)
+		_land(_ME, rung)
 	# A second start while open is a restart: nothing carries into the next fight.
 	_turns.phase_changed.emit(TurnBasedCombat.Phase.PLAYER, 1)
-	_turns.clash_rung_landed.emit(_ME, Clash.CHIP)
+	_land(_ME, Clash.CHIP)
 	pace.poll(0, 0.0, 0.0)
 	floor[0] = 1
 	_turns.phase_changed.emit(TurnBasedCombat.Phase.PLAYER, 1)
-	_turns.clash_rung_landed.emit(_ME, Clash.BACKLASH)
+	_land(_ME, Clash.BACKLASH)
 	pace.poll(0, 0.0, 0.0)
 
 	var out := pace.report()
@@ -527,7 +534,7 @@ func test_rungs_are_counted_per_floor_and_fight() -> void:
 
 	pace.begin_fight(2)
 	pace.detach()
-	_turns.clash_rung_landed.emit(_ME, Clash.CHIP)
+	_land(_ME, Clash.CHIP)
 	pace.end_fight(0.0, 0.0)
 	assert_array(_rungs(pace.report()["2"])).is_equal([0, 0, 0, 0])
 
@@ -540,8 +547,8 @@ func test_only_the_players_own_rungs_are_counted() -> void:
 	var pace := FullRunPace.new()
 	pace.attach(_turns, func() -> int: return 0, player)
 	pace.begin_fight(0)
-	_turns.clash_rung_landed.emit("enemy:betrayer", Clash.STUMBLE)
-	_turns.clash_rung_landed.emit(_ME, Clash.TURNED)
+	_land("enemy:betrayer", Clash.STUMBLE)
+	_land(_ME, Clash.TURNED)
 	pace.end_fight(0.0, 0.0)
 
 	assert_array(_rungs(pace.report()["0"])).is_equal([1, 0, 0, 0])

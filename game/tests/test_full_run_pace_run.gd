@@ -238,6 +238,10 @@ func test_the_pace_report_is_byte_stable_across_two_runs_with_the_ledger() -> vo
 		var bucket: Dictionary = first["result"]["pace"][key]
 		assert_bool(bucket.has("strikes_landed")).is_true()
 		assert_bool(bucket.has("hostiles_per_fight")).is_true()
+		# #1288: an offline floor is unranked, so no rank-derived figure appears.
+		for row: Dictionary in [bucket] + bucket["ends"]:
+			for field: String in ["points", "ranks", "spends", "encounters", "builds"]:
+				assert_bool(row.has(field)).override_failure_message(field).is_false()
 	assert_str(JSON.stringify(first["result"]["pace"])).is_equal(
 		JSON.stringify(second["result"]["pace"])
 	)

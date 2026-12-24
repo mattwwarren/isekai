@@ -65,13 +65,16 @@ func _sample() -> void:
 
 ## The strike Event alone, as for a blow that was dodged or countered.
 func _struck(target: Actor, outcome := "fail") -> void:
-	var event := TestSupport.make_event(
-		{
-			ContractVocabulary.EVENT_ACTOR_FIELD: _player.actor_id,
-			ContractVocabulary.EVENT_VERB_FIELD: VerbParams.STRIKE,
-			ContractVocabulary.EVENT_OUTCOME_FIELD: outcome,
-			ContractVocabulary.EVENT_TARGET_FIELD: target.actor_id,
-		}
+	var event := (
+		TestSupport
+		. make_event(
+			{
+				ContractVocabulary.EVENT_ACTOR_FIELD: _player.actor_id,
+				ContractVocabulary.EVENT_VERB_FIELD: VerbParams.STRIKE,
+				ContractVocabulary.EVENT_OUTCOME_FIELD: outcome,
+				ContractVocabulary.EVENT_TARGET_FIELD: target.actor_id,
+			}
+		)
 	)
 	_pace.note_event(_player.actor_id, event)
 
