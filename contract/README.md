@@ -354,8 +354,10 @@ only when its archetype resists something; no persona does. Only `heat`,
 `chill` and `shock` are ever derived; `dark` and `light` never are. A floor
 stored without a block is never given one. The game's offline mirror (B3) is
 gated by its own `--spawn-attributes` switch (parsed key
-`spawn_attributes`), independent of the oracle's setting: off by default, unlike
-the oracle's, and off it generates byte-identical floors with neither key.
+`spawn_attributes`), independent of the oracle's setting and off by default,
+unlike the oracle's. The switch governs the derived block, `resist`,
+`blow_type` and the boss's block. A ranked hostile carries the `attributes` its
+points bought either way (RFC 0021 B3), onto a neutral block when it is off.
 
 A value off the scale and a value out of the range are refused with distinct
 signals. On the oracle, pydantic reports `type == "attribute_outside_scale"`
@@ -918,11 +920,14 @@ on encounters instead of placing one pack in each chamber:
 
 ### The point pool parity vectors
 
-`fixtures/point_pool/01_tables.json` holds the constants the oracle spends a
-pool with (`oracle/isekai_oracle/floors/encounters.py`), for the offline
-generator (B3) to re-type. A flat directory with no schema, like the stat
-block's, held to the oracle by `test_point_pool_parity.py`; it has no game twin
-until B3. Its keys:
+`fixtures/point_pool/01_tables.json` holds the constants both runtimes spend a
+pool with: the oracle in `oracle/isekai_oracle/floors/encounters.py`, and the
+game's offline generator in `game/floors/local_encounters.gd` (B3). A flat
+directory with no schema, like the stat block's, held to the oracle by
+`test_point_pool_parity.py` and to the game by `test_local_encounters.gd`. The
+offline generator and the bundled floors write the fields with no setting to
+turn them off, and offline there is no `roster_mix` and no world's answer. Its
+keys:
 
 - `_reason` — annotation, stripped by the loaders.
 - `pool_base`, `pool_per_floor` — the pool: `pool_base + pool_per_floor * floor`.
@@ -933,14 +938,19 @@ until B3. Its keys:
 - `rare_grunts_min`, `rare_grunts_max` — the grunts beside a rare.
 - `bias_weight` — what the floor's biased mix weighs; each other mix weighs 1.
 - `unique_chance` — how often a rare is a unique.
-- `expected_strike`, `rank_strikes`, `hp_margin` — a body's hp:
+- `plain_strike` — an untrained player's strike, `{str, power, factor}`. A
+  floor's expected strike is
+  `power * factor * gap(str, min(100, attribute base))`, rounded down.
+- `rank_strikes`, `hp_margin` — a body's hp:
   `hp_margin[0] * rank_strikes * expected_strike / hp_margin[1]`, rounded down.
 - `rank_points`, `spend_caps` — copies of the schema's tables; `spend_order` —
   the order a draw lists the spends in.
 - `might_str`, `might_strike_power`, `speed_base`, `speed_step`, `guard_con` —
   what a spend buys; `grunt_con_margin` — how far a grunt's `con` may stand
   above the floor's attribute base; `neutral_attribute` — a body with no block.
-- `by_floor` — worked `{floor, pool, cap, strike_power, hp_max}` rows.
+- `by_floor` — worked `{floor, pool, cap, strike_power, con_base,
+  expected_strike, hp_max}` rows; `con_base` is the floor's attribute base, held
+  to 100, so the last two stop falling at floor 54.
 
 The draws are not in it: Python's do not port.
 
@@ -1964,18 +1974,20 @@ block lands whichever switch produced it. It emits no event and logs nothing.
   read the server's values. Nothing yet reads `resist` in combat: B4 (#700),
   typed strikes, is its first reader.
 - The game's offline mirror, `LocalFloorGenerator`, derives blocks for the
-  floors it generates (3 to 10 in play; the bundled floors 0 to 2 carry none)
-  only under the `--spawn-attributes` launch switch (parsed key
+  floors it generates (3 to 10 in play) only under the `--spawn-attributes` launch switch (parsed key
   `spawn_attributes`, `GameBootstrap.SPAWN_ATTRIBUTES_KEY`). It is off by
-  default, unlike the oracle's `ISEKAI_SPAWN_ATTRIBUTES`, which now ships on,
-  and off its floors are byte-identical to a build without it. It is host only:
-  a client never loads a floor, and under `--oracle` the oracle's own setting
-  governs.
+  default, unlike the oracle's `ISEKAI_SPAWN_ATTRIBUTES`, which now ships on. Off,
+  no body carries `resist` or `blow_type` and the boss has no block, but every
+  ranked hostile still carries `attributes`: its spends bought onto a neutral
+  block (RFC 0021 B3). The bundled floors 0 to 2 author theirs the same way and
+  the switch never touches them. It is host only: a client never loads a floor,
+  and under `--oracle` the oracle's own setting governs.
 - On, the mirror is deterministic from the seed: each body draws from its own
-  stream keyed on its kind and room (`spawn-attributes:<room>`,
-  `boss-attributes:<room>`), so a block shifts no draw the floor already makes
-  (D-FLOOR) and the floor without its blocks is the gate-off floor. The draws
-  do not equal the oracle's: only the tables and constants port.
+  stream, a hostile's keyed on its encounter and its place in it
+  (`spawn-attributes:<encounter>:<member>`) and the boss's on its room
+  (`boss-attributes:<room>`), so a block shifts no draw the floor already makes
+  (D-FLOOR). Switch on and off give the same rooms, ranks, spends, hp and count.
+  The draws do not equal the oracle's: only the tables and constants port.
 
 ## The stat block parity vectors (RFC 0012 B3)
 

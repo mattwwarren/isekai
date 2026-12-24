@@ -137,13 +137,22 @@ Add `--skip-intro` to drop the opening cards and the First Loan:
 godot --path game -- --skip-intro --floor=3
 ```
 
-Add `--spawn-attributes` to give the offline sandbox's generated floors (3 to
-10; the bundled floors 0 to 2 never carry one) a stat block on every hostile
-and the boss: six attributes and an archetype's resistance (RFC 0012 B3), the
-offline switch that does not follow the oracle's `ISEKAI_SPAWN_ATTRIBUTES`,
-which now defaults on. The sandbox stays off unless you pass this flag, and off
-the floors are exactly as before. It applies on the host only and does
-nothing under `--oracle`, where the oracle's own setting decides:
+Every offline floor but a boss floor holds ranked encounters (RFC 0021 B3): the
+bundled floors 0 to 2 author theirs, and the generator spends a pool of points
+on floors 3 to 10. There is no setting for it. A host sends its floors to the
+peers that join it, so every peer needs a build with RFC 0021 B1, B2 and B4
+before any host runs a build with B3: an older game refuses the floor, or plays
+a rare as a grunt.
+
+Each ranked hostile carries the six attributes its points bought, on a bundled
+floor and a generated one. Add `--spawn-attributes` to buy them onto a stat
+block derived from the floor and the archetype instead of a neutral one, and to
+give generated floors an archetype's resistance and typed blow and the boss a
+stat block (RFC 0012 B3). It changes neither the bundled floors nor which rooms,
+ranks, spends, HP or counts a floor has. It does not follow the oracle's
+`ISEKAI_SPAWN_ATTRIBUTES`, which now defaults on: the sandbox stays off unless
+you pass this flag. It applies on the host only and does nothing under
+`--oracle`, where the oracle's own setting decides:
 
 ```
 godot --path game -- --skip-intro --floor=3 --spawn-attributes
