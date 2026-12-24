@@ -165,7 +165,7 @@ func test_a_moved_stack_is_tied_to_its_own_body() -> void:
 	var link: PackedVector2Array = stack["link"]
 	assert_int(link.size()).is_equal(2)
 	assert_bool(_stack_rect(stack).grow(1.0).has_point(link[0])).is_true()
-	assert_vector(link[1]).is_equal(bodies[0].global_position)
+	_assert_link_is_clear("moved", stack)
 	assert_int(_readout().z_index).is_greater(bodies[1].z_index)
 
 
@@ -503,6 +503,7 @@ func _assert_stack_is_read(label: String) -> void:
 		. override_failure_message("%s: %s" % [label, _covering(rect)])
 		. is_empty()
 	)
+	_assert_link_is_clear(label, stacks[0])
 	for child: Node in _arena.actors.get_children():
 		if child is Actor:
 			var other := child as Actor
@@ -518,6 +519,35 @@ func _assert_stack_is_read(label: String) -> void:
 				. override_failure_message("%s: reads as %s's" % [label, other.actor_id])
 				. is_false()
 			)
+
+
+## A line ends on its own body and no other, and neither it nor its dot is on a rank word.
+## Walked point by point, so it shares no geometry with the code that picks it.
+func _assert_link_is_clear(label: String, stack: Dictionary) -> void:
+	var link: PackedVector2Array = stack["link"]
+	if link.is_empty():
+		return
+	var body: EnemySquare = stack["body"]
+	assert_bool(_drawn(body).has_point(link[1])).override_failure_message(label).is_true()
+	var steps := ceili(link[0].distance_to(link[1]) * 4.0) + 1
+	for child: Node in _arena.actors.get_children():
+		if child != body and child is Actor:
+			var on_it := _drawn(child as Actor).has_point(link[1])
+			assert_bool(on_it).override_failure_message(label).is_false()
+		if not child is EnemySquare or (child.get_node("RankLabel") as Label).text.is_empty():
+			continue
+		var word := _word(child as EnemySquare)
+		var nearest := INF
+		for step: int in steps + 1:
+			var point := link[0].lerp(link[1], float(step) / steps)
+			nearest = minf(nearest, point.distance_to(point.clamp(word.position, word.end)))
+		(
+			assert_float(nearest)
+			. override_failure_message("%s: the line is on %s's word" % [label, child.name])
+			. is_greater_equal(
+				WeaknessReadout.LINK_DOT_PX if child == body else WeaknessReadout.LINK_WIDTH_PX
+			)
+		)
 
 
 ## Each shown rank word meets no other body and stands well nearer its own, and no panel

@@ -176,7 +176,7 @@ func placed_stacks() -> Array[Dictionary]:
 				line["at"] += at.position - home.position
 		var link := PackedVector2Array()
 		if at != home:
-			link = WordRoom.link(at, body.global_position)
+			link = _link(at, body)
 		taken.append(at)
 		stacks.append({"body": body, "lines": lines, "link": link})
 	return stacks
@@ -219,6 +219,21 @@ func _clear_place(home: Rect2, body: Actor, view: Rect2, placed: Array[Rect2]) -
 		_searches += 1
 		_places[id] = [key, WordRoom.nearest(home, region, view, hidden, crowd)]
 	return _places[id][1]
+
+
+## The line from the stack at `at` to `body`, clear of the rank word `body` shows.
+func _link(at: Rect2, body: Actor) -> PackedVector2Array:
+	var words: Array[Rect2] = []
+	var others: Array[Rect2] = [RankLook.drawn_rect_of(owner_actor)]
+	for peer: Actor in owner_actor.peers():
+		if peer == body:
+			continue
+		others.append(RankLook.drawn_rect_of(peer))
+		var word := RankLook.word_rect_of(peer)
+		if word.has_area():
+			words.append(word)
+	var own := RankLook.word_rect_of(body)
+	return WordRoom.link(at, RankLook.drawn_rect_of(body), LINK_DOT_PX, own, words, others)
 
 
 ## The rect the drawn `lines` fill.

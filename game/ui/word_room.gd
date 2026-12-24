@@ -9,6 +9,8 @@ const STEP_PX := 8.0
 ## What a pixel off the usual place costs beside a pixel further from the body, so of two
 ## places equally near it the one nearer the usual place wins.
 const DRIFT_COST := 0.1
+## How many places across and down a body a line may end.
+const LINK_ENDS := 5
 
 
 static func is_clear(rect: Rect2, view: Rect2, taken: Array[Rect2]) -> bool:
@@ -55,7 +57,46 @@ static func _gap(a: Rect2, b: Rect2) -> float:
 	return (a.position - b.end).max(b.position - a.end).max(Vector2.ZERO).length()
 
 
-## The line that ties `word` to the body centred on `body` once it has left its usual place,
-## from the nearest point of the word.
-static func link(word: Rect2, body: Vector2) -> PackedVector2Array:
-	return PackedVector2Array([body.clamp(word.position, word.end), body])
+## The line that ties `stack` to `body` once it has left its usual place, ending in a dot of
+## radius `dot` on the body: the shortest one whose line and dot miss `own`, the body's rank
+## word, and that ends on no body of `others`. Of those, one that crosses none of `words`, the
+## other rank words, is taken first. Empty when there is none.
+static func link(
+	stack: Rect2, body: Rect2, dot: float, own: Rect2, words: Array[Rect2], others: Array[Rect2]
+) -> PackedVector2Array:
+	var ends := body.grow(-dot)
+	var best := PackedVector2Array()
+	var best_cost := Vector2(INF, INF)
+	for index: int in LINK_ENDS * LINK_ENDS:
+		var share := Vector2(index % LINK_ENDS, floorf(float(index) / LINK_ENDS)) / (LINK_ENDS - 1)
+		var to := ends.position + ends.size * share
+		var from := to.clamp(stack.position, stack.end)
+		if own.has_area() and _meets(from, to, own.grow(dot)):
+			continue
+		if others.any(func(other: Rect2) -> bool: return other.has_point(to)):
+			continue
+		var crossed := words.filter(
+			func(word: Rect2) -> bool: return _meets(from, to, word.grow(dot))
+		)
+		var cost := Vector2(crossed.size(), from.distance_to(to))
+		if cost < best_cost:
+			best = PackedVector2Array([from, to])
+			best_cost = cost
+	return best
+
+
+## Whether the segment from `from` to `to` has any point in `rect`.
+static func _meets(from: Vector2, to: Vector2, rect: Rect2) -> bool:
+	if rect.has_point(from) or rect.has_point(to):
+		return true
+	var corners: Array[Vector2] = [
+		rect.position,
+		Vector2(rect.end.x, rect.position.y),
+		rect.end,
+		Vector2(rect.position.x, rect.end.y),
+	]
+	for side: int in corners.size():
+		var next := corners[(side + 1) % corners.size()]
+		if Geometry2D.segment_intersects_segment(from, to, corners[side], next) != null:
+			return true
+	return false
