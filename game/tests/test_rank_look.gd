@@ -129,6 +129,16 @@ func test_a_rank_scales_the_drawn_body() -> void:
 		assert_float(RankLook.half_extent_of(body)).is_equal(BODY_PX * 0.5 * float(SCALES[rank]))
 
 
+## A player and an NPC have no rank, and the same marks are drawn around them.
+func test_a_body_that_is_no_hostile_is_drawn_at_its_own_size() -> void:
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:plain")
+	var npc: NPCSquare = auto_free(
+		TestSupport.add_npc_to_arena(_arena, "npc:plain", Vector2(0.0, -80.0))
+	)
+	for body: Actor in [player, npc]:
+		assert_float(RankLook.half_extent_of(body)).is_equal(body.half_extent())
+
+
 func test_the_rank_size_composes_with_the_squash_and_the_height_layer() -> void:
 	for rank: String in SCALES:
 		for layer: int in [HeightLayer.GROUND, HeightLayer.CROUCHED, HeightLayer.AIRBORNE]:
