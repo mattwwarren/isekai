@@ -8,7 +8,7 @@ extends RefCounted
 const STEP_PX := 8.0
 ## What a pixel off the usual place costs beside a pixel further from the body. Enough that a
 ## stack goes up over its body's own word sooner than off to its side.
-const DRIFT_COST := 0.25
+const DRIFT_COST := 0.5
 ## How many places across and down a body a line may end, and a stack it may start.
 const LINK_ENDS := 5
 

@@ -183,6 +183,18 @@ func test_a_stack_raised_over_its_own_word_is_not_tied() -> void:
 	assert_array(Array(stack["link"])).is_empty()
 
 
+## Level with the player on a desktop, its word is all that is in the stack's place, and the
+## room straight over that word is clear.
+func test_a_stack_with_room_above_its_word_goes_straight_up() -> void:
+	var bodies := await _build(DESKTOP, PACK, Vector2(-100.0, -2.0))
+	var stack: Dictionary = _readout().placed_stacks()[0]
+	var home := _stack_rect({"lines": WeaknessReadout.placed_lines_over(bodies[0])})
+	var rect := _stack_rect(stack)
+	assert_float(rect.position.x).is_equal_approx(home.position.x, 0.1)
+	assert_float(rect.end.y).is_less(_word(bodies[0]).position.y)
+	assert_array(Array(stack["link"])).is_empty()
+
+
 ## The rule is for a body whose points bought something. One without keeps its weakness and
 ## lean where they have always been, panels or not.
 func test_a_body_with_no_spends_is_not_moved() -> void:
