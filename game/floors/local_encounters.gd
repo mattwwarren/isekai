@@ -147,7 +147,8 @@ static func floor_bias(seed: int, floor: int) -> String:
 ## where off buys onto a neutral one. No unique takes a name in `taken_names`.
 ##
 ## Each encounter's size has a lower bound that still lets the rooms after it hold
-## the rest, so the whole pool is placed whenever it fits.
+## the rest, so the whole pool is placed whenever it fits. Once it is spent, every
+## room left draws the one mix that fits zero points: no grunts.
 static func generate(
 	seed: int, floor: int, rooms: Array[String], stat_blocks: bool, taken_names: Array
 ) -> Array:
@@ -159,8 +160,6 @@ static func generate(
 	var remaining := pool(floor)
 	var placed := {}
 	for index: int in order.size():
-		if remaining == 0:
-			break
 		var chip := index == 0
 		var high := mini(most, remaining)
 		var low := mini(high, maxi(1, remaining - most * (order.size() - index - 1)))
