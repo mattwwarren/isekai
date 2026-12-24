@@ -172,7 +172,7 @@ func placed_stacks() -> Array[Dictionary]:
 				line["at"] += at.position - home.position
 		var link := PackedVector2Array()
 		if at != home:
-			link = WordRoom.link(at, body.global_position)
+			link = WordRoom.link(at, RankLook.drawn_rect_of(body).grow(-LINK_DOT_PX))
 		taken.append(at)
 		stacks.append({"body": body, "lines": lines, "link": link})
 	return stacks

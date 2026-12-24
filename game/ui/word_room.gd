@@ -55,7 +55,8 @@ static func _gap(a: Rect2, b: Rect2) -> float:
 	return (a.position - b.end).max(b.position - a.end).max(Vector2.ZERO).length()
 
 
-## The line that ties `word` to the body centred on `body` once it has left its usual place,
-## from the nearest point of the word.
-static func link(word: Rect2, body: Vector2) -> PackedVector2Array:
-	return PackedVector2Array([body.clamp(word.position, word.end), body])
+## The line that ties `word` to `body` once it has left its usual place: from its nearest
+## point to the nearest of the body, short of whatever is written across the body's middle.
+static func link(word: Rect2, body: Rect2) -> PackedVector2Array:
+	var from := body.get_center().clamp(word.position, word.end)
+	return PackedVector2Array([from, from.clamp(body.position, body.end)])

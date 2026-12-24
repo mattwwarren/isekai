@@ -109,7 +109,9 @@ func test_a_moved_stack_is_tied_to_its_own_body() -> void:
 	var link: PackedVector2Array = stack["link"]
 	assert_int(link.size()).is_equal(2)
 	assert_bool(_stack_rect(stack).grow(1.0).has_point(link[0])).is_true()
-	assert_vector(link[1]).is_equal(bodies[0].global_position)
+	assert_bool(_drawn(bodies[0]).has_point(link[1])).is_true()
+	assert_bool(_drawn(bodies[1]).has_point(link[1])).is_false()
+	assert_bool(_word(bodies[0]).grow(WeaknessReadout.LINK_DOT_PX).has_point(link[1])).is_false()
 	assert_int(_readout().z_index).is_greater(bodies[1].z_index)
 
 
