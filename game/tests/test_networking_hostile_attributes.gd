@@ -13,7 +13,10 @@ const FIXTURE_FORMAT := "%s/fixtures/floor/valid/%s"
 const BLOCK_FIXTURE := "09_hostile_attributes_and_resist.json"
 const BASIC_FIXTURE := "01_basic.json"
 const VECTORS_FORMAT := "%s/fixtures/gap_curve/01_vectors.json"
+const POINTS_FIXTURE := "20_point_pool_full.json"
 const HOSTILE_ID := TestSupport.ROOM_ONE_HOSTILE_ID
+const UNIQUE_ID := "enemy:room:3:1:0"
+const UNRANKED_ID := "enemy:room:3:2:0"
 const HIGH := 75.0
 const LOW := 25.0
 
@@ -130,6 +133,52 @@ func test_a_client_applying_a_block_changes_nothing() -> void:
 
 	assert_dict(client_hostile.attributes).is_equal(expected)
 	assert_dict(client_hostile.resist).is_equal(_as_floats(spawn[ActorAttributes.RESIST_KEY]))
+
+
+## A spawn's rank and the rest travel in the spawn payload, never by synchronizer
+## (RFC 0021 B1), so a live client and one that joins mid-floor are both asked.
+func test_a_live_client_reads_the_point_fields() -> void:
+	var connected := await _net.build_after_connect(_fixture(POINTS_FIXTURE))
+	assert_bool(connected).override_failure_message("loopback never connected").is_true()
+	if connected:
+		await _assert_point_fields_on_the_client()
+
+
+func test_a_late_joiner_reads_the_point_fields() -> void:
+	var doc := _fixture(POINTS_FIXTURE)
+	var peer_id := await _net.late_join(func() -> void: _net.server_arena.build_floor(doc))
+	assert_int(peer_id).override_failure_message("late joiner never connected").is_greater(0)
+	if peer_id > 0:
+		await _assert_point_fields_on_the_client()
+
+
+func _assert_point_fields_on_the_client() -> void:
+	# [actor id, rank, encounter, spends, speed, unique name]
+	var expected := [
+		[HOSTILE_ID, "heavy", "encounter:world-1:4:0", ["might", "guard"], 1.0, ""],
+		[
+			UNIQUE_ID,
+			"unique",
+			"encounter:world-1:4:1",
+			["speed", "speed", "big_blow"],
+			2.0,
+			"Harrow of the Ninth Kennel",
+		],
+		[UNRANKED_ID, "", "", [], 1.0, ""],
+	]
+	for row: Array in expected:
+		var body := (
+			await _net.client_actor_when(row[0], func(_actor: Actor) -> bool: return true)
+			as EnemySquare
+		)
+		assert_object(body).override_failure_message("no client copy of %s" % row[0]).is_not_null()
+		if body == null:
+			continue
+		assert_str(body.rank).is_equal(row[1])
+		assert_str(body.encounter).is_equal(row[2])
+		assert_array(body.spends).is_equal(row[3])
+		assert_float(body.speed).is_equal(row[4])
+		assert_str(body.unique_name).is_equal(row[5])
 
 
 func _assert_live(row: Dictionary) -> void:

@@ -69,9 +69,10 @@ var feedback_params: FeedbackParams = preload("res://resources/defaults/feedback
 	"res://resources/defaults/downed_panel_params.tres"
 )
 ## How often this body acts on the timeline clock (D-SPEED): 2.0 acts twice for
-## every action of a body at 1.0. Every body this RFC ships stays at 1.0. Only a
-## positive finite value is kept: anything else is refused with a `push_error` and
-## reads as 1.0, so no body can ever get a zero or endless interval on the clock.
+## every action of a body at 1.0. A body stays at 1.0 unless its spawn supplies a
+## speed (RFC 0021 B1). Only a positive finite value is kept: anything else is refused
+## with a `push_error` and reads as 1.0, so no body can ever get a zero or endless
+## interval on the clock.
 @export var speed := 1.0:
 	set(value):
 		if not is_finite(value) or value <= 0.0:

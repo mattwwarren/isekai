@@ -40,6 +40,11 @@ const FLOOR_CLEAR_XP_BASE := 25
 ## pre-D-HEAL doc. A real floor carries the number, because how much a kill is
 ## worth is what the descent stops paying as it deepens.
 const KILL_HEAL_FRACTION := 1.0
+## What one point of a ranked body is worth of the whole defeat XP and of the floor's
+## heal (D-HEAL). Apart from each other and from `DefeatRefund.POINT_REFUND_SHARE`, so
+## each can be tuned alone.
+const POINT_XP_SHARE := 1.0 / 3.0
+const POINT_HEAL_SHARE := 1.0 / 3.0
 ## The one figure `ember_spent` ever names (D-CHORUS is diegesis, not a ledger
 ## of individuals). Revisit if a later ticket gives the dead distinguishable
 ## identities.
@@ -261,16 +266,19 @@ func add_experience(amount: int) -> int:
 ## The authority records each actor once per floor. This is separate from
 ## `add_experience` so a replicated death, a delayed fade, and a social break
 ## cannot pay twice, while recurring generated actor ids on later floors can
-## still award XP. A fodder room holds several bodies where one stood, so each
-## pays its share and the room's total holds (#1217).
-func record_defeat(actor_id: String, floor: int, tier := 0) -> int:
+## still award XP. A fodder room holds several unranked bodies where one stood, so
+## each pays its share and the room's total holds (#1217). A ranked body pays by its
+## `points` on every floor instead, and never by that head-count too.
+func record_defeat(actor_id: String, floor: int, tier := 0, points := 0) -> int:
 	var defeat_key := "%d:%s" % [floor, actor_id]
 	if actor_id.is_empty() or defeated_actor_ids.has(defeat_key):
 		return 0
 	defeated_actor_ids[defeat_key] = true
 	var amount := DEFEAT_XP_BASE + maxi(0, floor) * DEFEAT_XP_FLOOR_STEP
 	amount += maxi(0, int(tier)) * DEFEAT_XP_FLOOR_STEP
-	if floor <= LocalFloorGenerator.FODDER_FLOOR_MAX:
+	if points > 0:
+		amount = roundi(amount * (points * POINT_XP_SHARE))
+	elif floor <= LocalFloorGenerator.FODDER_FLOOR_MAX:
 		amount = roundi(float(amount) / LocalFloorGenerator.FODDER_HOSTILES_PER_ROOM)
 	return add_experience(amount)
 
@@ -337,12 +345,13 @@ func _record_hostile_defeat(
 	):
 		return 0
 	var tier := (actor as EnemySquare).tier if actor is EnemySquare else 0
-	var gained := record_defeat(actor.actor_id, floor, tier)
+	var points := (actor as EnemySquare).points if actor is EnemySquare else 0
+	var gained := record_defeat(actor.actor_id, floor, tier, points)
 	if gained <= 0:
 		return 0
 	print("progress: gained %d XP for defeating %s" % [gained, actor.actor_id])
-	_heal_victor(victor, arena)
-	DefeatRefund.pay(victor, arena.floor_state.floor_doc)
+	_heal_victor(victor, arena, points)
+	DefeatRefund.pay(victor, arena.floor_state.floor_doc, points)
 	arena._sync_run_state_to_all_players()
 	arena.run_level_up._present_level_up_screens()
 	return gained
@@ -351,11 +360,13 @@ func _record_hostile_defeat(
 ## The kill heals its author, by the share the floor itself sets (D-HEAL). Paid
 ## from the same once-per-defeat ledger as the XP so a replicated death cannot
 ## heal twice, and only a player benefits: an enemy finishing an NPC is not a
-## kill the run rewards.
-func _heal_victor(victor: Actor, arena: Arena) -> void:
+## kill the run rewards. A ranked body's `points` scale the share.
+func _heal_victor(victor: Actor, arena: Arena, points := 0) -> void:
 	if not victor is PlayerActor or victor.hp_max <= 0.0:
 		return
 	var fraction := float(arena.floor_state.floor_doc.get("heal_on_kill", KILL_HEAL_FRACTION))
+	if points > 0:
+		fraction *= points * POINT_HEAL_SHARE
 	var offered := victor.hp_max * fraction
 	var restored := minf(victor.hp_max, victor.hp + offered)
 	var healed := maxf(0.0, restored - victor.hp)

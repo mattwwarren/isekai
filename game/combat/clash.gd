@@ -4,8 +4,9 @@ extends RefCounted
 ## The odds that a struck body reacts, the draw of one reaction (RFC 0020 S1),
 ## the reaction itself (B1), and what a drawn counter costs its striker (B2):
 ## `StrikeSwing.resolve` calls `react` on a blow that is about to reach its target,
-## and `answer_counter` when that drew a counter. D-CLASH, D-ODDS, D-REACT,
-## D-PRESSURE and D-LADDER are that RFC's proposals, not yet in `ARCHITECTURE.md`.
+## and `answer_counter` when that drew a counter. The rules are `ARCHITECTURE.md`'s
+## D-CLASH, D-ODDS, D-REACT, D-PRESSURE and D-LADDER. A ranked body (RFC 0021 B1)
+## reacts by its rare row (D-ODDS) and presses by its points (D-PRESSURE, D-LADDER).
 ##
 ## Stateless, like `RedRoll`: every entry point is static. `draw` takes its
 ## `RandomNumberGenerator` from the caller; `react` hands it the striker's own
@@ -63,6 +64,12 @@ const BASE_RATES := {
 }
 ## For a body with no row of its own, such as an NPC.
 const DEFAULT_BASE_RATES := {DODGE: 0.05, BLOCK: 0.05, COUNTER: 0.05}
+## The ranks whose ordinary bodies react more (D-ODDS): the leading reaction's rate
+## times the first factor, the others' times the second. Starting values, and every
+## scaled row still sums to at most 0.5. The oracle's twin holds the same three.
+const RARE_RANKS := ["rare", "unique"]
+const RARE_LEAD_FACTOR := 4.0
+const RARE_OTHER_FACTOR := 2.0
 
 ## D-LADDER's rungs, in rising order of what the counter costs the striker.
 const TURNED := "turned"
@@ -80,8 +87,9 @@ const CHIP_PRESSURE := 2.0
 const BACKLASH_PRESSURE := 2.6
 ## The HP the chip rung takes.
 const CHIP_DAMAGE := 4.0
-## What one body's gap counts for in the pressure. Every gap is below 1.0, so a
-## lone boss needs the weight to press harder than three fodder.
+## What one body's gap counts for in the pressure: a ranked body counts `BODY_WEIGHT`
+## once per point. Every gap is below 1.0, so a lone boss needs the weight to press
+## harder than three fodder.
 const BODY_WEIGHT := 1.0
 const BOSS_WEIGHT := 5.0
 ## The backlash pick's own stream, so it moves no reaction or red roll draw.
@@ -90,9 +98,24 @@ const BACKLASH_TAG := "clash_backlash"
 const META_KEY := "clash_record"
 
 
-## `archetype`'s row, or the default, as a copy the caller may edit.
-static func base_rates(archetype: String) -> Dictionary:
-	return BASE_RATES.get(archetype, DEFAULT_BASE_RATES).duplicate()
+## `archetype`'s row, or the default, as a copy the caller may edit. A rare or unique
+## `rank` scales it, except for a boss and the bravest. A flat row has no leading
+## reaction, so all three take the lesser factor.
+static func base_rates(archetype: String, rank := "") -> Dictionary:
+	var rates: Dictionary = BASE_RATES.get(archetype, DEFAULT_BASE_RATES).duplicate()
+	if not rank in RARE_RANKS or _keeps_its_row(archetype):
+		return rates
+	var leading := leading_reaction(rates)
+	for reaction: String in REACTIONS:
+		rates[reaction] *= RARE_LEAD_FACTOR if reaction == leading else RARE_OTHER_FACTOR
+	return rates
+
+
+static func _keeps_its_row(archetype: String) -> bool:
+	return (
+		archetype == ContractVocabulary.BRAVEST_ARCHETYPE
+		or archetype in LocalFloorGenerator.BOSS_ARCHETYPES
+	)
 
 
 ## The reaction a body of `archetype` leans to, which observe names; "" when it
@@ -126,9 +149,11 @@ static func chance(base_rate: float, target_value: float, striker_value: float) 
 
 
 ## `{dodge, block, counter, none}` for `striker`'s blow on `target`, summing to
-## 1.0. Attributes are read live, so a timed modifier moves the odds.
+## 1.0. Attributes are read live, so a timed modifier moves the odds, and the rank is
+## read off `target`.
 static func chances(archetype: String, target: Actor, striker: Actor) -> Dictionary:
-	return chances_with(base_rates(archetype), target, striker)
+	var rank := (target as EnemySquare).rank if target is EnemySquare else ""
+	return chances_with(base_rates(archetype, rank), target, striker)
 
 
 ## `chances` from explicit base `rates`: the seam the golden vectors drive.
@@ -313,14 +338,21 @@ static func _joins(body: Actor, striker: Actor) -> bool:
 
 
 static func _press_of(body: Actor, striker: Actor) -> float:
-	var weight := BOSS_WEIGHT if body.actor_id == FloorSpawner.BOSS_ACTOR_ID else BODY_WEIGHT
 	return (
-		weight
+		_weight_of(body)
 		* GapCurve.gap(
 			ActorAttributes.effective(body, ActorAttributes.STR),
 			ActorAttributes.effective(striker, ActorAttributes.CON)
 		)
 	)
+
+
+## The boss's own weight, a ranked body's points, or one body's (D-PRESSURE).
+static func _weight_of(body: Actor) -> float:
+	if body.actor_id == FloorSpawner.BOSS_ACTOR_ID:
+		return BOSS_WEIGHT
+	var points := (body as EnemySquare).points if body is EnemySquare else 0
+	return points * BODY_WEIGHT if points > 0 else BODY_WEIGHT
 
 
 ## D-REACT's eligibility: standing, unbroken, not under a shock's delay, not already

@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 
-## What a drawn counter costs its striker (RFC 0020 B2; D-PRESSURE and D-LADDER are
-## that RFC's proposals). The draw is never stubbed: a case that needs a counter
-## searches run seeds for a stream that draws one (`ClashSupport.seed_for`).
+## What a drawn counter costs its striker (RFC 0020 B2; D-PRESSURE and D-LADDER). The
+## draw is never stubbed: a case that needs a counter searches run seeds for a stream
+## that draws one (`ClashSupport.seed_for`).
 
 const ROOMY_HP := ClashSupport.ROOMY_HP
 ## The most `str` a floor-zero husk is generated with: base 50, bias 3, jitter 4.
@@ -54,6 +54,60 @@ func test_a_boss_alone_reaches_backlash() -> void:
 	_stand_up(1, strength)
 	_countered_strike()
 	assert_array(_rungs).is_equal([[_player.actor_id, Clash.TURNED]])
+
+
+## Between equals each point presses 0.5, so the rungs count points and not bodies
+## (RFC 0021 B1): 3 stumble, 4 chip and 6 draw a backlash. The first rank counters.
+func test_ranked_bodies_press_by_their_points() -> void:
+	# [ranks in reach, pressure, rung, stumbles, hp lost, takes a backlash]
+	var cases := [
+		[["grunt"], 0.5, Clash.TURNED, false, 0.0, false],
+		[["heavy"], 1.0, Clash.TURNED, false, 0.0, false],
+		[["rare"], 1.5, Clash.STUMBLE, true, 0.0, false],
+		[["unique"], 1.5, Clash.STUMBLE, true, 0.0, false],
+		[["grunt", "heavy"], 1.5, Clash.STUMBLE, true, 0.0, false],
+		[["rare", "grunt"], 2.0, Clash.CHIP, true, 4.0, false],
+		[["rare", "rare"], 3.0, Clash.BACKLASH, false, 0.0, true],
+	]
+	for case: Array in cases:
+		var ranks: Array = case[0]
+		_stand_up(ranks.size(), 50)
+		for index: int in ranks.size():
+			_husks[index].rank = ranks[index]
+		(
+			assert_float(Clash.pressure(_player, _husks[0]))
+			. override_failure_message(str(ranks))
+			. is_equal_approx(case[1], 0.0001)
+		)
+		assert_str(_countered_strike()["outcome"]).is_equal("fail")
+		assert_array(_rungs).is_equal([[_player.actor_id, case[2]]])
+		_assert_cost(_player, case[3], case[4], case[5])
+
+
+func test_a_ranked_peer_out_of_reach_adds_nothing() -> void:
+	_stand_up(2, 50)
+	_husks[0].rank = "rare"
+	_husks[1].rank = "rare"
+	_husks[1].global_position = Vector2(400.0, 0.0)
+	assert_float(Clash.pressure(_player, _husks[0])).is_equal_approx(1.5, 0.0001)
+	_countered_strike()
+	assert_array(_rungs).is_equal([[_player.actor_id, Clash.STUMBLE]])
+
+
+## The weights a legacy floor has always had. The boss keeps its own even if it were
+## given a rank.
+func test_unranked_bodies_and_the_boss_keep_their_weights_on_every_floor() -> void:
+	for floor: int in range(0, 11):
+		var strength := LocalFloorGenerator.boss_attribute_base(floor)
+		var gap := GapCurve.gap(float(strength), ActorAttributes.NEUTRAL)
+		_stand_up(1, strength)
+		assert_float(Clash.pressure(_player, _husks[0])).is_equal_approx(gap, 0.0001)
+		_husks[0].archetype = ContractVocabulary.BRAVEST_ARCHETYPE
+		assert_float(Clash.pressure(_player, _husks[0])).is_equal_approx(gap, 0.0001)
+		_stand_up(1, strength, FloorSpawner.BOSS_ACTOR_ID)
+		assert_float(Clash.pressure(_player, _husks[0])).is_equal_approx(5.0 * gap, 0.0001)
+		_husks[0].rank = "rare"
+		assert_float(Clash.pressure(_player, _husks[0])).is_equal_approx(5.0 * gap, 0.0001)
 
 
 ## The pair is `str` against `con`, read live on both sides.

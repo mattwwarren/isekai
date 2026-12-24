@@ -832,8 +832,12 @@ Proposals D-RANK, D-ENCOUNTER, D-SPEND, D-FLOORPOINTS and D-POINTWRITER, not yet
 in ARCHITECTURE.md. A hostile `spawn` may carry five optional keys, and a floor
 one. S1 accepts, checks and preserves them. The oracle writes them (A1,
 `oracle/isekai_oracle/floors/encounters.py`) under `ISEKAI_FLOOR_POINTS`, which
-is off by default; see "What the oracle writes" below. Nothing applies them yet:
-until B1, B2 and B4 the game accepts them and ignores them.
+is off by default; see "What the oracle writes" below. The game keeps all five on
+the body, set on every peer before it enters the tree (B1). `rank` sets how hard the
+body presses, its rare reaction rates and what its defeat pays, and `speed` is applied
+as written, ranked or not. `spends` is applied as no number, because the spawn's other
+values already hold what it bought, and `big_blow` is inert until B2. No rule reads
+`encounter` or `name`, and `name` is not shown until B4.
 
 - `encounter` is a non-empty string, the id of the group the entry belongs to.
 - `rank` is `grunt`, `heavy`, `rare` or `unique`, worth 1, 2, 3 and 3 points a

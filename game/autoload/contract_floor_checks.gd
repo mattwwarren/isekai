@@ -55,7 +55,7 @@ const DEFEAT_SHARE_MAX := 1.0
 const DEFEAT_SHARE_OUTSIDE_RANGE := "defeat_share_outside_range (0..1)"
 ## What only a hostile spawn may carry (RFC 0021 S1), each optional and never
 ## null: `rank` and `encounter` together, `spends` and `name` only with a rank.
-## Read and checked here; nothing applies them yet.
+## Read and checked here; `FloorSpawner` puts them on the body (B1).
 const POINT_KEYS := ["encounter", "rank", "spends", "speed", "name"]
 const HOSTILE_ACTOR_KIND := "hostile"
 const NAMED_RANK := "unique"

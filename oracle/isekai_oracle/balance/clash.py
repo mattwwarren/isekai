@@ -1,8 +1,9 @@
 """The odds that a struck enemy reacts, and the draw of one reaction (RFC 0020 A2).
 
-D-CLASH, D-ODDS and D-OPENING are that RFC's proposals, not yet in
-ARCHITECTURE.md. A chance is a base rate times twice the gap curve, held to
-``CEILING``; one sample is walked over the three chances in ``REACTIONS`` order.
+The rules are ARCHITECTURE.md's D-CLASH, D-ODDS and D-OPENING. A chance is a
+base rate times twice the gap curve, held to ``CEILING``; one sample is walked
+over the three chances in ``REACTIONS`` order. The higher rates of a rare or
+unique ordinary body (RFC 0021 B1) are D-ODDS's too; no caller passes a rank yet.
 
 This is a deliberate copy of ``game/combat/clash.gd`` (D-SPLIT). Which two
 attributes a reaction is read off is contract, and is read from
@@ -74,10 +75,46 @@ past 1.0 and need no normalising.
 DEFAULT_BASE_RATES: Mapping[str, float] = _row(0.05, 0.05, 0.05)
 """For a body with no row of its own, which is every enemy a production caller simulates."""
 
+RARE_RANKS: Final[tuple[str, ...]] = ("rare", "unique")
+"""The ranks whose ordinary bodies react more (D-ODDS)."""
 
-def base_rates(archetype: str) -> Mapping[str, float]:
-    """``archetype``'s row, or the default for one the table does not name."""
-    return BASE_RATES.get(archetype, DEFAULT_BASE_RATES)
+RARE_LEAD_FACTOR: Final[float] = 4.0
+"""What a rare row multiplies the leading reaction's rate by."""
+
+RARE_OTHER_FACTOR: Final[float] = 2.0
+"""What a rare row multiplies every other rate by, and all three of a flat row."""
+
+UNSCALED_ROWS: Final[tuple[str, ...]] = (
+    "the-bravest",
+    "the-warden",
+    "the-choirmaster",
+    "the-first-descender",
+    "the-kennel-master",
+)
+"""The special bodies, which keep their own rows at any rank.
+
+``balance`` imports nothing from ``floors``, so a test ties the bosses here to
+``floors.roster.BOSS_ARCHETYPES``.
+"""
+
+
+def _leading_reaction(rates: Mapping[str, float]) -> MetBy | None:
+    """The reaction with the highest rate, the first in ``REACTIONS`` on a tie, or none when all are equal."""
+    if len({rates[reaction] for reaction in REACTIONS}) == 1:
+        return None
+    return max(REACTIONS, key=lambda reaction: rates[reaction])
+
+
+def base_rates(archetype: str, rank: str | None = None) -> Mapping[str, float]:
+    """``archetype``'s row, or the default for one the table does not name, scaled for a rare or unique ``rank``."""
+    rates = BASE_RATES.get(archetype, DEFAULT_BASE_RATES)
+    if rank not in RARE_RANKS or archetype in UNSCALED_ROWS:
+        return rates
+    leading = _leading_reaction(rates)
+    dodge, block, counter = (
+        rates[reaction] * (RARE_LEAD_FACTOR if reaction is leading else RARE_OTHER_FACTOR) for reaction in REACTIONS
+    )
+    return _row(dodge, block, counter)
 
 
 def chance(base_rate: float, target_value: float, striker_value: float) -> float:

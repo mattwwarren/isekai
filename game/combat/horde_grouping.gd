@@ -5,8 +5,8 @@ extends RefCounted
 ## tick, read as one entry. Blind to strike range and to resolution — it answers
 ## only "who shares this clock entry", which `TimelineClock` already decided.
 
-## Speeds within the same quarter share a band. Every body ships at 1.0 today
-## (D-SPEED), so this only matters once speeds are derived.
+## Speeds within the same quarter share a band. A body is at 1.0 unless its spawn
+## supplies a speed (D-SPEED), so this only parts bodies on a floor that does.
 const SPEED_BAND_WIDTH := 0.25
 
 
