@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 
-## What a drawn counter costs its striker (RFC 0020 B2; D-PRESSURE and D-LADDER are
-## that RFC's proposals). The draw is never stubbed: a case that needs a counter
-## searches run seeds for a stream that draws one (`ClashSupport.seed_for`).
+## What a drawn counter costs its striker (RFC 0020 B2; D-PRESSURE and D-LADDER). The
+## draw is never stubbed: a case that needs a counter searches run seeds for a stream
+## that draws one (`ClashSupport.seed_for`).
 
 const ROOMY_HP := ClashSupport.ROOMY_HP
 ## The most `str` a floor-zero husk is generated with: base 50, bias 3, jitter 4.

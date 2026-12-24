@@ -1,4 +1,4 @@
-"""The sim's twin of the clash odds and draw (RFC 0020 A2, proposal D-ODDS, not yet in ARCHITECTURE.md).
+"""The sim's twin of the clash odds and draw (RFC 0020 A2, D-ODDS).
 
 The shared vectors in ``contract/fixtures/clash_vectors/`` run through the
 production functions here. The base rates, the block column and the opening's

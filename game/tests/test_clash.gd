@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 
-## The clash odds and the seeded draw (RFC 0020 S1; D-CLASH and D-ODDS are that
-## RFC's proposals). `clash_vectors.json` was recorded from a Godot run that did
-## not call `Clash`, so it can disagree with the module.
+## The clash odds and the seeded draw (RFC 0020 S1; D-CLASH and D-ODDS).
+## `clash_vectors.json` was recorded from a Godot run that did not call `Clash`, so it
+## can disagree with the module.
 
 const VECTORS := "res://tests/fixtures/clash_vectors.json"
 const DRAWS_PER_VECTOR := 16

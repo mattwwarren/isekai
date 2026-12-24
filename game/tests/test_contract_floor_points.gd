@@ -4,8 +4,8 @@ extends GdUnitTestSuite
 # point_total, on the game side (RFC 0021 S1). The fixture sweep in
 # `test_contract_floor.gd` picks the fixtures up by glob; this suite pins why
 # each invalid one is refused, the sum and the finiteness no schema can state,
-# and that the game's points and caps are the schema's. Nothing applies the
-# fields yet. The oracle's twin is `test_floor_point_pool.py`.
+# and that the game's points and caps are the schema's. What a body does with the
+# fields is `test_rank_spawns.gd`'s. The oracle's twin is `test_floor_point_pool.py`.
 
 const FULL := "20_point_pool_full.json"
 const VALID_FIXTURES := [
