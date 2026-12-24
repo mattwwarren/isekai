@@ -1,6 +1,7 @@
 class_name WeaknessReadout
 extends Node2D
 
+const RankLook := preload("res://ui/rank_look.gd")
 const NODE_NAME := "WeaknessReadout"
 
 ## Observe's second payoff (RFC 0012 B5, D-TYPE). While a body's reveal for this
@@ -13,6 +14,9 @@ const NODE_NAME := "WeaknessReadout"
 ## counter`, one line above the weakness when both show. It is derived here from the
 ## replicated `archetype` through `Clash.lean_of`, never from the live odds, and shown
 ## whatever the body's disposition, since a soothed body can still react.
+##
+## And it names what a body's points bought (RFC 0021 B4), `fast, fast, crushing`, one word
+## a purchase, above the other two and never a figure. That line only a ranked body has.
 ##
 ## Nothing new is replicated. The word is derived on this peer from the body's
 ## replicated `resist` through `Attack.weakness_of`, the one decider B4's own
@@ -31,6 +35,8 @@ const NODE_NAME := "WeaknessReadout"
 const FONT_SIZE := 10
 ## Clear air between the top of the body and the baseline of the text.
 const MARGIN_PX := 6.0
+## The same baseline for a body with a spend line: over its bars, whose top is 49 px up.
+const ABOVE_BARS_PX := 55.0
 ## Muted, so the phrase reads as a note on the body rather than a warning on it.
 const TEXT_COLOR := Color(0.9, 0.85, 0.3, 0.9)
 
@@ -78,6 +84,17 @@ func visible_leans() -> Array[Dictionary]:
 	return leans
 
 
+## Every observed peer whose points bought something, as `visible_words` gives a weakness:
+## its id, the line of words and where it is.
+func visible_spends() -> Array[Dictionary]:
+	var spends: Array[Dictionary] = []
+	for body in _observed():
+		var line := _spend_line_of(body)
+		if not line.is_empty():
+			spends.append({"actor_id": body.actor_id, "word": line, "at": body.global_position})
+	return spends
+
+
 ## The phrase the player reads. Static so a test pins the copy without a viewport.
 static func text_for(word: String) -> String:
 	return "weak to %s" % word
@@ -96,25 +113,56 @@ static func lines_over(body: Actor) -> Array[String]:
 	var lean := _lean_of(body)
 	if not lean.is_empty():
 		lines.append(lean_text_for(lean))
+	var spends := _spend_line_of(body)
+	if not spends.is_empty():
+		lines.append(spends)
 	return lines
 
 
+## How far above `body`'s centre the first line's baseline stands. Three lines would run
+## through the bars, so a body with a spend line starts its stack over them.
+static func first_line_lift(body: Actor) -> float:
+	if _spend_line_of(body).is_empty():
+		return body.half_extent() + MARGIN_PX
+	return ABOVE_BARS_PX
+
+
+## Each of `lines_over` with `at`, the global left end of its baseline: centred over the
+## body and stacked upward from `first_line_lift`.
+static func placed_lines_over(body: Actor) -> Array[Dictionary]:
+	var placed: Array[Dictionary] = []
+	var lift := first_line_lift(body)
+	for text: String in lines_over(body):
+		var size := ThemeDB.fallback_font.get_string_size(
+			text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, FONT_SIZE
+		)
+		placed.append({"text": text, "at": body.global_position - Vector2(size.x * 0.5, lift)})
+		lift += size.y
+	return placed
+
+
 func _draw() -> void:
-	var font := ThemeDB.fallback_font
 	for body in _observed():
-		var lift := body.half_extent() + MARGIN_PX
-		for text: String in lines_over(body):
-			var size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, FONT_SIZE)
-			# `draw_string` anchors on the baseline and left edge, so the measured width
-			# centres the text over the body.
-			var at := to_local(body.global_position) - Vector2(size.x * 0.5, lift)
-			draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, FONT_SIZE, TEXT_COLOR)
-			lift += size.y
+		for line: Dictionary in placed_lines_over(body):
+			draw_string(
+				ThemeDB.fallback_font,
+				to_local(line["at"]),
+				line["text"],
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1.0,
+				FONT_SIZE,
+				TEXT_COLOR
+			)
 
 
 ## The reaction `body` leans to, or "". Only an `EnemySquare` has an archetype.
 static func _lean_of(body: Actor) -> String:
 	return Clash.lean_of((body as EnemySquare).archetype) if body is EnemySquare else ""
+
+
+## What `body`'s points bought, in words, or "". Only an `EnemySquare` has spends.
+static func _spend_line_of(body: Actor) -> String:
+	return RankLook.spend_line((body as EnemySquare).spends) if body is EnemySquare else ""
 
 
 ## Observed peers that have a weakness to name.

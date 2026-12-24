@@ -199,6 +199,22 @@ color = Color(0.72, 0.24, 0.28, 1)
 
 ; Draws the wind-up outline and the incoming shape's preview above the body and
 ; below the bars. `enemy_square.gd::_ready()` hands it its owner.
+; The rank word off the body's lower right corner (RFC 0021 B4), filled and placed by `enemy_square.gd`
+; from `rank_look.gd`. On the root and not under VisualOffset, like the bars, so a
+; knockback does not shake it.
+[node name="RankLabel" type="Label" parent="." unique_id=1290000001]
+visible = false
+z_index = 1
+offset_left = 13.0
+offset_top = 14.0
+offset_right = 53.0
+offset_bottom = 28.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.909804, 0.886275, 0.823529, 1)
+theme_override_colors/font_outline_color = Color(0.0705882, 0.0784314, 0.109804, 1)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 10
+
 [node name="WindupPreview" type="Node2D" parent="." unique_id=1488938247]
 script = ExtResource("6_wnd57")
 

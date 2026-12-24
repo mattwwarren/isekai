@@ -7,6 +7,7 @@ extends Node2D
 ## baked into `player_actor.tscn`: that scene replicates to every peer, and a
 ## ring in it would show every player what everyone else is aiming at.
 
+const RankLook := preload("res://ui/rank_look.gd")
 const NODE_NAME := "StrikeTargetMarker"
 ## Above the bodies, as `BreakMarker` does, so the ring is not hidden by its body.
 const DRAW_LAYER := 1
@@ -44,13 +45,20 @@ func marker_color() -> Color:
 	return NEUTRAL_COLOR
 
 
+## Clear of the target as it is drawn, which a rank makes larger than its collision box
+## (RFC 0021 B4); 0 with nothing to mark.
+func ring_radius_px() -> float:
+	var target := current_target()
+	return 0.0 if target == null else RankLook.half_extent_of(target) + RING_PADDING_PX
+
+
 func _draw() -> void:
 	var target := current_target()
 	if target == null:
 		return
 	draw_arc(
 		to_local(target.global_position),
-		target.half_extent() + RING_PADDING_PX,
+		ring_radius_px(),
 		0.0,
 		TAU,
 		RING_POINTS,

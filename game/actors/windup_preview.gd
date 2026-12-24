@@ -10,6 +10,7 @@ extends Node2D
 ## Split into pure queries and `_draw()` for the same reason `AttentionLine` is:
 ## a headless run has no viewport to read a drawing back out of.
 
+const RankLook := preload("res://ui/rank_look.gd")
 const KIND_NONE := ""
 const KIND_ARC := "arc"
 const KIND_LINE := "line"
@@ -73,14 +74,14 @@ func preview_radius_px() -> float:
 	return owner_enemy.strike_reach_px() + owner_enemy.half_extent()
 
 
-## The big blow's tell, a closed diamond around the body, or empty while there is none.
+## The big blow's tell, a closed diamond around the body as drawn, or empty while there is none.
 ## Reads only replicated values, so it is the same on every peer; the ordinary tell above
 ## lives on the authority.
 func big_blow_points() -> PackedVector2Array:
 	if owner_enemy == null or not owner_enemy.big_blow_tell or owner_enemy.hp <= 0.0:
 		return PackedVector2Array()
 	var center := to_local(owner_enemy.global_position)
-	var radius := 2.0 * owner_enemy.half_extent()
+	var radius := RankLook.diamond_radius_of(owner_enemy)
 	var points := PackedVector2Array()
 	for direction: Vector2 in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT, Vector2.UP]:
 		points.append(center + direction * radius)

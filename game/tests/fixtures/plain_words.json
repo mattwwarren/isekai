@@ -142,5 +142,14 @@
     "lean_counter": "leans to counter",
     "opening": "Opening"
   },
+  "rank_words": {
+    "heavy": "Heavy",
+    "rare": "Rare",
+    "unique": "Unique",
+    "might": "strong",
+    "speed": "fast",
+    "guard": "tough",
+    "big_blow": "crushing"
+  },
   "known_violations": []
 }

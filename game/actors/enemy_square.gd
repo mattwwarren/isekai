@@ -8,6 +8,7 @@ extends Actor
 enum State { IDLE, APPROACH, TELEGRAPH, RESOLVE, COOLDOWN }
 
 const BigBlow := preload("res://combat/big_blow.gd")
+const RankLook := preload("res://ui/rank_look.gd")
 const IDLE_MS := 700
 const COOLDOWN_MS := 900
 
@@ -39,7 +40,8 @@ var encounter := ""
 ## What its points bought. The spawn's numbers already hold it, so none of it is applied as
 ## a number; `big_blow` arms the body's big blow.
 var spends: Array[String] = []
-## A unique's own name, apart from `persona_name` because nothing shows it yet.
+## A unique's own name. The spawner also makes it the `persona_name`, which is what the
+## screens read.
 var unique_name := ""
 ## What `rank` is worth, and 0 for an unranked body.
 var points: int:
@@ -65,6 +67,7 @@ var _turn_attack_pending := false
 
 @onready var _telegraph_bar: ProgressBar = $TelegraphBar
 @onready var _windup_preview: WindupPreview = $WindupPreview
+@onready var _rank_label: Label = $RankLabel
 
 
 func _ready() -> void:
@@ -72,6 +75,17 @@ func _ready() -> void:
 	telegraph_params = telegraph_params.duplicate(true)
 	enemy_params = enemy_params.duplicate(true)
 	_windup_preview.owner_enemy = self
+	_rank_label.text = RankLook.word_for(rank)
+	_rank_label.visible = not _rank_label.text.is_empty()
+	_rank_label.position = RankLook.label_at(self)
+
+
+## On every peer. The rank word is for before the fight, so it gives way while a blow's
+## word or number crosses it, and comes back after.
+func _process(delta: float) -> void:
+	super(delta)
+	if not _rank_label.text.is_empty():
+		_rank_label.visible = not RankLook.is_crossed(_rank_label)
 
 
 ## One fixed physics step per frame, never the engine-reported `delta`: a count
@@ -319,12 +333,14 @@ func windup_outline_width_px() -> float:
 ## rather than the body's resting bounds and the two read as one shape. Built
 ## from the drawn body's own rect, which carries the height offset with it.
 func windup_outline_rect() -> Rect2:
-	var size := _body.size * squash_scale()
+	# The rank's size stands in for the body's own, in the size and in the pivot alike.
+	var drawn := RankLook.scale_for(rank)
+	var size := _body.size * drawn * squash_scale()
 	# The body's own global position, not this square's plus the body's local
 	# one: `Body` hangs off `VisualOffset`, which the knockback and shiver tweens
 	# drive, and re-composing the transform by hand skips that displacement — so
 	# the outline would lag the pose it traces by the whole lurch.
-	var center := _body.global_position + _body.pivot_offset
+	var center := _body.global_position + _body.pivot_offset * drawn
 	return Rect2(center - size * 0.5, size)
 
 
@@ -523,10 +539,11 @@ func _tell_overridden_by_body_color() -> bool:
 ## Composed rather than assigned: `super()` has already written the height
 ## scale, and a square that is both crouched and mid-tell owes the viewer both
 ## readings. `Vector2 * Vector2` is component-wise in Godot, so one write
-## carries the squash and the height together.
+## carries the squash and the height together, and the rank's size with them
+## (RFC 0021 B4), which is drawn only for the same reason the squash is.
 func _update_body_visual() -> void:
 	super()
-	_body.scale = squash_scale() * HeightLayer.scale(height_layer)
+	_body.scale = squash_scale() * HeightLayer.scale(height_layer) * RankLook.scale_for(rank)
 
 
 ## The tell has to be drawn from the same number `telegraph_progress()`

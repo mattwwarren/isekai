@@ -17,6 +17,8 @@ extends Node
 ## what actually reach every peer and the fields are what the visuals watch. A
 ## signal at the resolution site would fire on exactly one process.
 
+const RankLook := preload("res://ui/rank_look.gd")
+
 ## Every field this component diffs is stamped by `VerbController` and
 ## replicated by both scenes' server-owned `SceneReplicationConfig`.
 var _prev_dodge_at_ms := 0
@@ -165,9 +167,9 @@ func _spawn_afterimage() -> void:
 	var params := _actor.feedback_params
 	var image := DodgeAfterimage.new()
 	image.at = _actor.global_position
-	# Derived from the collision shape rather than read off the drawn rect, so a
-	# resized body (`EnemySquare.resize_body`) carries the trail with it.
-	image.body_size = Vector2.ONE * _actor.half_extent() * 2.0
+	# Derived from the collision shape and the rank rather than read off the drawn
+	# rect, so a resized body (`EnemySquare.resize_body`) carries the trail with it.
+	image.body_size = Vector2.ONE * RankLook.half_extent_of(_actor) * 2.0
 	image.tint = _actor.body_color()
 	image.fade_ms = params.dodge_afterimage_fade_ms
 	add_child(image)

@@ -174,6 +174,7 @@ func _apply_point_fields(enemy: EnemySquare, fields: Dictionary) -> void:
 	enemy.encounter = String(fields.get("encounter", ""))
 	enemy.spends.assign(fields.get("spends", []))
 	enemy.unique_name = String(fields.get("name", ""))
+	enemy.persona_name = enemy.unique_name
 	if fields.has("speed"):
 		enemy.speed = float(fields["speed"])
 

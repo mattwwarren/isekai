@@ -40,6 +40,7 @@ extends GdUnitTestSuite
 # rewords a baselined string edits `plain_words.json` in the same change.
 
 const ClashWords = preload("res://ui/clash_words.gd")
+const RankLook = preload("res://ui/rank_look.gd")
 const ROOT := "res://"
 ## Third-party code, test suites and the dev harness are not player-facing.
 const SKIPPED := ["res://addons", "res://tests", "res://tools"]
@@ -381,9 +382,9 @@ func test_data_file_is_well_formed() -> void:
 	var data := _data()
 	var keys := data.keys()
 	keys.sort()
-	var expected := ["allow_files", "clash_words", "known_violations", "retired"]
+	var expected := ["allow_files", "clash_words", "known_violations", "rank_words", "retired"]
 	if data.has("_comment"):
-		expected = ["_comment", "allow_files", "clash_words", "known_violations", "retired"]
+		expected.push_front("_comment")
 		assert_bool(data["_comment"] is String).is_true()
 	assert_array(keys).is_equal(expected)
 	var seen: Array[String] = []
@@ -616,16 +617,24 @@ func test_the_clash_words_match_the_screens_and_the_glossary() -> void:
 		spoken["lean_" + reaction] = WeaknessReadout.lean_text_for(reaction)
 	spoken["opening"] = StatusReadout.NAMES["opening"]["name"]
 	assert_dict(data.get("clash_words", {})).is_equal(spoken)
+	_assert_the_glossary_says(spoken.values(), data["retired"])
 
-	var says := {}
-	for table: Dictionary in glossary_tables(_glossary()):
-		var column: int = table["header"].find(SAY_HEADER)
-		for row: Array in table["rows"]:
-			if column >= 0 and column < row.size():
-				says[row[column]] = true
-	for word: String in spoken.values():
-		assert_bool(says.has(word)).override_failure_message("no Say cell: %s" % word).is_true()
-		assert_array(retired_hits(word, data["retired"])).override_failure_message(word).is_empty()
+
+## A rank's word and the word for each thing its points buy (RFC 0021 B4), held the same
+## way, with one for every spend and every rank a floor may write but the plain grunt.
+func test_the_rank_words_match_the_screens_and_the_glossary() -> void:
+	var data := _data()
+	var spoken := RankLook.RANK_WORDS.duplicate()
+	spoken.merge(RankLook.SPEND_WORDS)
+	assert_dict(data.get("rank_words", {})).is_equal(spoken)
+	_assert_the_glossary_says(spoken.values(), data["retired"])
+
+	var ranks := ContractFloorChecks.RANK_POINTS.keys()
+	ranks.erase("grunt")
+	assert_array(RankLook.RANK_WORDS.keys()).contains_exactly_in_any_order(ranks)
+	assert_array(RankLook.SPEND_WORDS.keys()).contains_exactly_in_any_order(
+		ContractFloorChecks.SPENDS
+	)
 
 
 func test_glossary_table_reader_splits_on_unescaped_pipes_only() -> void:
@@ -691,6 +700,19 @@ func baseline_counts(data: Dictionary) -> Dictionary:
 	for row: Dictionary in data["known_violations"]:
 		counts["%s|%s" % [row["file"], row["id"]]] = int(row["count"])
 	return counts
+
+
+## Every one of `words` is a Say cell of the glossary and hits no retired word.
+func _assert_the_glossary_says(words: Array, retired: Array) -> void:
+	var says := {}
+	for table: Dictionary in glossary_tables(_glossary()):
+		var column: int = table["header"].find(SAY_HEADER)
+		for row: Array in table["rows"]:
+			if column >= 0 and column < row.size():
+				says[row[column]] = true
+	for word: String in words:
+		assert_bool(says.has(word)).override_failure_message("no Say cell: %s" % word).is_true()
+		assert_array(retired_hits(word, retired)).override_failure_message(word).is_empty()
 
 
 func _allow_list_is_approved(rows: Array) -> bool:

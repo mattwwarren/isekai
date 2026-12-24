@@ -16,6 +16,7 @@ extends Node
 ## number). One tick produces at most one of them.
 
 const ClashWords = preload("res://ui/clash_words.gd")
+const RankLook := preload("res://ui/rank_look.gd")
 
 ## How many legs the shake is cut into before it settles. Enough that the jitter
 ## reads as a rattle rather than as one shove, few enough that a 120ms shake
@@ -206,7 +207,7 @@ func _spawn_mist() -> void:
 		return
 	var mist := MistDissolve.new()
 	mist.owner_actor = _actor
-	mist.half_extent_px = _actor.half_extent()
+	mist.half_extent_px = RankLook.half_extent_of(_actor)
 	mist.color = MistDissolve.color_for(_actor)
 	_actor.add_child(mist)
 	_mist = mist

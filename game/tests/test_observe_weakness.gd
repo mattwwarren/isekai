@@ -286,6 +286,130 @@ func test_a_body_with_a_weakness_and_a_lean_shows_both() -> void:
 	assert_array(WeaknessReadout.lines_over(_enemy)).is_equal(["weak to heat"])
 
 
+# --- What a body's points bought (RFC 0021 B4) ----------------------------------
+
+
+func test_an_observed_body_names_each_spend_in_order_with_repeats() -> void:
+	_build_scene({})
+	_enemy.rank = "unique"
+	_enemy.spends = ["speed", "speed", "big_blow"]
+	assert_array(_readout.visible_spends()).is_empty()
+
+	_observe()
+
+	var spends := _readout.visible_spends()
+	assert_array(spends).has_size(1)
+	assert_str(spends[0]["actor_id"]).is_equal(_enemy.actor_id)
+	assert_str(spends[0]["word"]).is_equal("fast, fast, crushing")
+	assert_vector(spends[0]["at"]).is_equal(_enemy.global_position)
+	assert_array(spends[0].keys()).is_equal(["actor_id", "word", "at"])
+
+
+func test_each_spend_has_its_own_word() -> void:
+	_build_scene({})
+	var words := {"might": "strong", "speed": "fast", "guard": "tough", "big_blow": "crushing"}
+	for spend: String in ContractFloorChecks.SPENDS:
+		_enemy.spends = [spend]
+		assert_array(WeaknessReadout.lines_over(_enemy)).is_equal([words[spend]])
+
+
+## No lean and no weakness: the spends stand alone.
+func test_spends_show_with_no_lean_and_no_weakness() -> void:
+	_build_scene({}, "")
+	_enemy.spends = ["might"]
+	_observe()
+	assert_array(_readout.visible_words()).is_empty()
+	assert_array(_readout.visible_leans()).is_empty()
+	assert_array(_readout.visible_spends()).has_size(1)
+	assert_array(WeaknessReadout.lines_over(_enemy)).is_equal(["strong"])
+
+
+func test_a_body_with_no_spends_shows_no_spend_line() -> void:
+	_build_scene({"heat": -0.5}, "husk")
+	_enemy.rank = "grunt"
+	_observe()
+	assert_bool(_enemy.is_observed_by(_player.actor_id)).is_true()
+	assert_array(_readout.visible_spends()).is_empty()
+	assert_array(WeaknessReadout.lines_over(_enemy)).is_equal(["weak to heat", "leans to counter"])
+
+
+func test_the_spends_stack_above_the_weakness_and_the_lean() -> void:
+	_build_scene({"heat": -0.5}, "husk")
+	_enemy.spends = ["guard", "might"]
+	assert_array(WeaknessReadout.lines_over(_enemy)).is_equal(
+		["weak to heat", "leans to counter", "tough, strong"]
+	)
+
+
+func test_another_players_observe_shows_no_spends() -> void:
+	_build_scene({})
+	_enemy.spends = ["might"]
+	var other := TestSupport.add_player_to_arena(self, _arena, "player:other")
+	_enemy.mark_observed_by(other.actor_id, other.verb_controller.social_params.observed_by_ttl_ms)
+	assert_array(_readout.visible_spends()).is_empty()
+
+
+func test_the_spends_close_with_the_observe_window() -> void:
+	_build_scene({})
+	_enemy.spends = ["might"]
+	_observe()
+	var deadline := int(_enemy.observed_by[_player.actor_id])
+
+	TestSupport.set_tick(_arena, deadline - 1)
+	assert_array(_readout.visible_spends()).has_size(1)
+	TestSupport.set_tick(_arena, deadline)
+	assert_array(_readout.visible_spends()).is_empty()
+
+
+func test_the_spend_line_contains_no_digit_and_no_rate() -> void:
+	_build_scene({})
+	_enemy.rank = "unique"
+	_enemy.spends.assign(ContractFloorChecks.SPENDS)
+	var digits := RegEx.create_from_string("[0-9%]")
+	for text: String in WeaknessReadout.lines_over(_enemy):
+		assert_object(digits.search(text)).override_failure_message(text).is_null()
+
+
+## With a spend line the whole stack starts above the bars; without one it stands where it
+## always has.
+func test_the_stack_clears_the_bars_only_when_there_are_spends() -> void:
+	_build_scene({"heat": -0.5}, "husk")
+	var plain := _enemy.half_extent() + WeaknessReadout.MARGIN_PX
+	assert_float(WeaknessReadout.first_line_lift(_enemy)).is_equal(plain)
+
+	_enemy.spends = ["might"]
+	var top := 0.0
+	for bar: String in ["BodyBar", "HpBar", "WillBar", "ManaBar", "TelegraphBar"]:
+		top = minf(top, (_enemy.get_node(bar) as Control).position.y)
+	assert_float(top).is_less(0.0)
+	# The lift is a baseline, so the letters' descent has to clear the bars too.
+	var descent := ThemeDB.fallback_font.get_descent(WeaknessReadout.FONT_SIZE)
+	assert_float(WeaknessReadout.first_line_lift(_enemy) - descent).is_greater(-top)
+
+
+## Where the lines are drawn: the first at the body's lift, each later one above the last,
+## and every one centred on the body.
+func test_the_lines_are_placed_upward_from_the_bodys_lift() -> void:
+	_build_scene({"heat": -0.5}, "husk")
+	for spends: Array in [[], ["might"]]:
+		_enemy.spends.assign(spends)
+		var placed := WeaknessReadout.placed_lines_over(_enemy)
+		var texts: Array = placed.map(func(line: Dictionary) -> String: return line["text"])
+		assert_array(texts).is_equal(WeaknessReadout.lines_over(_enemy))
+
+		var above := _enemy.global_position.y - WeaknessReadout.first_line_lift(_enemy)
+		assert_float(placed[0]["at"].y).is_equal_approx(above, 0.01)
+		for line: Dictionary in placed:
+			var size := ThemeDB.fallback_font.get_string_size(
+				line["text"], HORIZONTAL_ALIGNMENT_LEFT, -1.0, WeaknessReadout.FONT_SIZE
+			)
+			assert_float(line["at"].y).is_equal_approx(above, 0.01)
+			assert_float(line["at"].x + size.x * 0.5).is_equal_approx(
+				_enemy.global_position.x, 0.01
+			)
+			above -= size.y
+
+
 ## A local scene with the one hostile in reach. The readout is the one
 ## `PlayerLocalSurfaces` attaches to the offline authoritative body, so building
 ## the scene also exercises the attachment.

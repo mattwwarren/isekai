@@ -179,6 +179,7 @@ func _assert_point_fields_on_the_client() -> void:
 		assert_array(body.spends).is_equal(row[3])
 		assert_float(body.speed).is_equal(row[4])
 		assert_str(body.unique_name).is_equal(row[5])
+		assert_str(body.persona_name).is_equal(row[5])
 
 
 func _assert_live(row: Dictionary) -> void:
