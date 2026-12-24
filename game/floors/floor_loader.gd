@@ -106,10 +106,11 @@ func is_offline() -> bool:
 ## Called once at startup by `GameBootstrap`, from the launch args. An empty
 ## base URL is the offline sandbox; an empty token matches the oracle's own
 ## "the check is disabled" default rather than sending a header it would reject.
-## `spawn_attributes` is `--spawn-attributes` (RFC 0012 B3, default off): the
-## offline generator derives hostile and boss stat blocks only with it on, and
-## only for the floors it generates; bundled floors and the oracle's are as
-## served. Every call re-assigns it, so nothing is sticky.
+## `spawn_attributes` is `--spawn-attributes` (RFC 0012 B3, default off): only with
+## it on does the offline generator derive the block a hostile's points are bought
+## onto, `resist`, `blow_type` and the boss's block; off, the points are bought onto
+## a neutral block. Bundled floors and the oracle's are as served. Every call
+## re-assigns it, so nothing is sticky.
 func configure(
 	oracle_base_url: String,
 	world_id: String,

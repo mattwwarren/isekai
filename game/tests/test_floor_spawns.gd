@@ -351,9 +351,10 @@ func test_the_local_generator_emits_the_toughness_and_heal_fields_the_contract_r
 				assert_str(String(spawn["actor_kind"])).is_not_equal("hostile")
 		else:
 			assert_bool(spawns.is_empty()).is_false()
+			# What each body's points make of these is `test_local_encounters.gd`'s.
 			for spawn in spawns:
-				assert_int(int(spawn["hp_max"])).is_equal(LocalFloorGenerator.hostile_hp_max(floor))
-				assert_int(int(spawn["strike_power"])).is_equal(
+				assert_int(int(spawn["hp_max"])).is_greater(0)
+				assert_int(int(spawn["strike_power"])).is_greater_equal(
 					LocalFloorGenerator.hostile_strike_power(floor)
 				)
 		assert_float(float(doc["heal_on_kill"])).is_equal_approx(
@@ -366,37 +367,27 @@ func test_the_local_generator_emits_the_toughness_and_heal_fields_the_contract_r
 
 
 ## D-FODDER: flat and untelegraphed through floor four, ramping to the first
-## boss floor's 100/12 and past it. Pinned as absolute numbers rather than
-## against the curve functions, so a curve rewritten to a different shape is a
-## failure here rather than a test that agrees with whatever it is handed.
-func test_the_toughness_curve_is_flat_through_the_fodder_floors_then_ramps() -> void:
+## boss floor's 12 and past it. Hit points follow rank, not this curve. Pinned as
+## absolute numbers rather than against the curve functions, so a curve rewritten
+## to a different shape is a failure here rather than a test that agrees with
+## whatever it is handed.
+func test_the_strike_curve_is_flat_through_the_fodder_floors_then_ramps() -> void:
 	for floor: int in range(0, 5):
-		assert_int(LocalFloorGenerator.hostile_hp_max(floor)).is_equal(10)
 		assert_int(LocalFloorGenerator.hostile_strike_power(floor)).is_equal(9)
 		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
 		for spawn in doc["spawns"]:
 			assert_int(int(spawn["telegraph_tier"])).is_equal(0)
 
 	# Mid-ramp. Strike power carries only three points across six floors, so
-	# rounding lands it on 12 a floor early; HP has the range to stay strictly
-	# under until the boss floor. The curve is pinned at its endpoints and
-	# required to never fall, which is the property that matters.
-	assert_int(LocalFloorGenerator.hostile_hp_max(7)).is_greater(30)
-	assert_int(LocalFloorGenerator.hostile_hp_max(7)).is_less(100)
+	# rounding lands it on 12 a floor early. The curve is pinned at its endpoints
+	# and required to never fall, which is the property that matters.
 	assert_int(LocalFloorGenerator.hostile_strike_power(7)).is_greater(9)
 	assert_int(LocalFloorGenerator.hostile_strike_power(7)).is_less(12)
 
-	assert_int(LocalFloorGenerator.hostile_hp_max(10)).is_greater_equal(100)
 	assert_int(LocalFloorGenerator.hostile_strike_power(10)).is_greater_equal(12)
-	assert_int(LocalFloorGenerator.hostile_hp_max(11)).is_greater(100)
 	assert_int(LocalFloorGenerator.hostile_strike_power(11)).is_greater(12)
 
 	for floor: int in range(1, 21):
-		(
-			assert_int(LocalFloorGenerator.hostile_hp_max(floor))
-			. override_failure_message("hp_max fell at floor %d" % floor)
-			. is_greater_equal(LocalFloorGenerator.hostile_hp_max(floor - 1))
-		)
 		(
 			assert_int(LocalFloorGenerator.hostile_strike_power(floor))
 			. override_failure_message("strike_power fell at floor %d" % floor)

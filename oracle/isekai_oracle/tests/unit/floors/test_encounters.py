@@ -15,7 +15,7 @@ from functools import cache
 
 import pytest
 
-from isekai_oracle.balance import fight, gap
+from isekai_oracle.balance import fight, gap, stats
 from isekai_oracle.contract.common import ActorKind, DamageType, FloorEventKind, RoomKind
 from isekai_oracle.contract.floor import (
     ATTRIBUTE_NEUTRAL,
@@ -127,10 +127,17 @@ def _expected_block(case: _Case, floor: int, key: str, spawn: Spawn, stat_blocks
     return expected_attributes(stat_block.HOSTILE_KIND, case.seed, floor, key, spawn.archetype)
 
 
+def _plain_strike(strength: int, con: int) -> float:
+    """What the game's plain strike deals: its power, times the opposition factor and gap.
+
+    Never ``encounters.expected_strike``, which already holds the factor and a gap.
+    """
+    return stats.PLAYER_STATS[stats.STRIKE_POWER] * fight.STRIKE_OPPOSITION_FACTOR * gap.gap(strength, con)
+
+
 def _one_strike(floor: int, con: int) -> float:
-    """The game's plain strike at equal footing: the expected strike, times the opposition factor and gap."""
-    opposed = gap.gap(curves.attribute_base(floor), con)
-    return encounters.expected_strike(floor) * fight.STRIKE_OPPOSITION_FACTOR * opposed
+    """The plain strike at equal footing: a player whose ``str`` has kept up with the floor's attribute base."""
+    return _plain_strike(curves.attribute_base(floor), con)
 
 
 def _places_the_whole_pool_up_to_the_rooms_capacity(floor: int, stat_blocks: bool) -> None:
@@ -292,10 +299,22 @@ class TestTables:
     def test_the_cap_climbs_by_band(self, floor: int, cap: int) -> None:
         assert encounters.encounter_cap(floor) == cap
 
-    @pytest.mark.parametrize("floor", [0, 5, 31])
-    @pytest.mark.parametrize(("rank", "hp_max"), [("grunt", 10), ("heavy", 20), ("rare", 50), ("unique", 50)])
-    def test_a_ranks_hp_is_five_sixths_of_its_strikes(self, floor: int, rank: Rank, hp_max: int) -> None:
-        assert encounters.rank_hp_max(floor, rank) == hp_max
+    @pytest.mark.parametrize(
+        ("floor", "strike"),
+        [(0, 12), (4, 12), (5, 11), (8, 11), (9, 10), (10, 10), (31, 6), (53, 2), (54, 2), (OVERFLOW_FLOOR, 2)],
+    )
+    def test_the_expected_strike_falls_with_the_floors_con_and_stops_at_the_scale(
+        self, floor: int, strike: int
+    ) -> None:
+        assert encounters.expected_strike(floor) == strike
+
+    @pytest.mark.parametrize(
+        ("floor", "hp_maxes"),
+        [(0, (10, 20, 50, 50)), (5, (9, 18, 45, 45)), (9, (8, 16, 41, 41)), (31, (5, 10, 25, 25)), (54, (1, 3, 8, 8))],
+    )
+    def test_a_ranks_hp_is_five_sixths_of_its_strikes(self, floor: int, hp_maxes: tuple[int, ...]) -> None:
+        ranks: tuple[Rank, ...] = ("grunt", "heavy", "rare", "unique")
+        assert tuple(encounters.rank_hp_max(floor, rank) for rank in ranks) == hp_maxes
 
     def test_the_point_total_counts_ranked_bodies_only(self) -> None:
         (spawn, *_) = _sweep(3)[0].spawns
@@ -525,6 +544,17 @@ class TestAGruntFallsToOneStrike:
                         con = encounters.resolve_build(floor, "grunt", block, spends).attributes.con
                         assert con <= base + 8
                         assert _one_strike(floor, con) >= encounters.rank_hp_max(floor, "grunt")
+
+    def test_an_untrained_player_leaves_one_standing_on_three_deep_floors_only(self) -> None:
+        """T2's neutral scenario: ``str`` 50 against the toughest grunt. E1 owns the three exceptions."""
+        survivors = {
+            floor
+            for floor in range(101)
+            if _plain_strike(ATTRIBUTE_NEUTRAL, min(ATTRIBUTE_SCALE_MAX, curves.attribute_base(floor) + 8))
+            < encounters.rank_hp_max(floor, "grunt")
+        }
+
+        assert survivors == {30, 31, 37}
 
 
 class TestStatBlocksAndTheAnswer:

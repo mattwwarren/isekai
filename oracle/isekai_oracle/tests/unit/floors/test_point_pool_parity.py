@@ -1,10 +1,10 @@
-"""The point pool parity file against the oracle's own constants (RFC 0021 A1).
+"""The point pool parity file against the oracle's own constants (RFC 0021 A1, B3).
 
 ``contract/fixtures/point_pool/01_tables.json`` carries the constants
 ``floors.encounters`` spends a floor's pool with, plus worked per-floor rows.
-The game's offline generator (B3) re-types them against the same file; until
-then the file is their only twin. The draws are not bit-portable between the
-two runtimes, so no stream or draw is in it.
+The game's offline generator re-types them in ``game/floors/local_encounters.gd``,
+held to the same file by ``game/tests/test_local_encounters.gd``. The draws are
+not bit-portable between the two runtimes, so no stream or draw is in it.
 """
 
 from __future__ import annotations
@@ -14,17 +14,19 @@ from typing import Any
 
 import pytest
 
+from isekai_oracle.balance import fight, stats
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.floor import ATTRIBUTE_NEUTRAL, RANK_POINTS, SPEND_CAPS
+from isekai_oracle.contract.floor import ATTRIBUTE_NEUTRAL, ATTRIBUTE_SCALE_MAX, RANK_POINTS, SPEND_CAPS
 from isekai_oracle.floors import curves, encounters
 
 POINT_POOL_DIR = validate.FIXTURE_DIR / "point_pool"
 TABLES_FILE = "01_tables.json"
 RETUNE = (
-    "RETUNE: edit contract/fixtures/point_pool/01_tables.json and isekai_oracle/floors/encounters.py "
-    "(and, once B3 ships, the game's offline generator) in the same change"
+    "RETUNE: edit contract/fixtures/point_pool/01_tables.json, isekai_oracle/floors/encounters.py "
+    "and game/floors/local_encounters.gd in the same change"
 )
-ROW_FLOORS = (0, 1, 2, 4, 5, 9, 15)
+ROW_FLOORS = (0, 1, 2, 4, 5, 8, 9, 10, 15, 20, 30, 31, 37, 53, 54, 55, 100)
+"""The shallow expected-strike bands' edges, the deep grunt exceptions, and the scale's saturation at 54."""
 KEYS = (
     "pool_base",
     "pool_per_floor",
@@ -37,7 +39,7 @@ KEYS = (
     "rare_grunts_max",
     "bias_weight",
     "unique_chance",
-    "expected_strike",
+    "plain_strike",
     "rank_points",
     "rank_strikes",
     "hp_margin",
@@ -73,7 +75,11 @@ def _expected() -> dict[str, Any]:
         "rare_grunts_max": encounters.RARE_GRUNTS_MAX,
         "bias_weight": encounters.BIAS_WEIGHT,
         "unique_chance": encounters.UNIQUE_CHANCE,
-        "expected_strike": encounters.EXPECTED_STRIKE,
+        "plain_strike": {
+            "str": ATTRIBUTE_NEUTRAL,
+            "power": stats.PLAYER_STATS[stats.STRIKE_POWER],
+            "factor": fight.STRIKE_OPPOSITION_FACTOR,
+        },
         "rank_points": dict(RANK_POINTS),
         "rank_strikes": dict(encounters.RANK_STRIKES),
         "hp_margin": list(encounters.HP_MARGIN),
@@ -92,6 +98,8 @@ def _expected() -> dict[str, Any]:
                 "pool": encounters.floor_pool(floor),
                 "cap": encounters.encounter_cap(floor),
                 "strike_power": curves.hostile_strike_power(floor),
+                "con_base": min(ATTRIBUTE_SCALE_MAX, curves.attribute_base(floor)),
+                "expected_strike": encounters.expected_strike(floor),
                 "hp_max": {rank: encounters.rank_hp_max(floor, rank) for rank in RANK_POINTS},
             }
             for floor in ROW_FLOORS

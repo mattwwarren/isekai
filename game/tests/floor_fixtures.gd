@@ -315,6 +315,14 @@ static func read_doc(path: String) -> Dictionary:
 	return doc
 
 
+## The hostile entries of a floor document's `spawns`, in document order.
+static func hostile_spawns(doc: Dictionary) -> Array:
+	return doc["spawns"].filter(
+		func(spawn: Dictionary) -> bool:
+			return spawn["actor_kind"] == FloorSpawner.HOSTILE_ACTOR_KIND
+	)
+
+
 ## The hostile bodies standing in `room_id` of `arena`'s built floor. A floor's
 ## spawns carry their room in their actor id, so a suite can ask for one room's
 ## bodies without re-deriving the embedding to find them by position.
