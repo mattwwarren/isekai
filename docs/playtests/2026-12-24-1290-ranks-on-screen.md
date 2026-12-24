@@ -52,7 +52,7 @@ same. One encounter of it is used:
 
 ## How it was captured
 
-- **Revision.** `dev/1314` at `cf8a8e7b`, Godot 4.7.2, on a desktop display.
+- **Revision.** `dev/1314` at `db66f549`, Godot 4.7.2, on a desktop display.
 - **Tool.** `game/tools/rank_capture/`, a scripted arena: the real arena, floor
   builder, spawner, turn clock and player surfaces, without the bootstrap or an
   oracle.
@@ -91,38 +91,39 @@ no line.
 
 - **The unique** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-observe.png),
   [touch](captures/2026-12-24-1290-ranks-on-screen/touch-observe.png)), low on the
-  screen: "crushing, strong, fast" over "leans to dodge". On touch the two lines
-  stand straight over "Unique" with no line. On desktop they stand up and to the
-  left, and the line passes left of "Unique" to the body's upper left. The body is
-  61 px left of the player and 79 px below; centred over it the words would touch
+  screen: "crushing, strong, fast" over "leans to dodge", straight over "Unique"
+  with no line. On desktop the lines sit a few px left of the body's centre, clear of
   the player's own square.
 - **Level** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-observe-level.png),
-  [touch](captures/2026-12-24-1290-ranks-on-screen/touch-observe-level.png)): up and
-  to the right. The line comes in to the body's top right, clear of "Unique".
+  [touch](captures/2026-12-24-1290-ranks-on-screen/touch-observe-level.png)): on desktop
+  straight over "Unique" with no line. On touch the panels hide that room, so the
+  lines are up and to the right, and the line comes in to the body's top right,
+  clear of "Unique".
 - **Above** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-observe-above.png),
   [touch](captures/2026-12-24-1290-ranks-on-screen/touch-observe-above.png)): the
   lines are right of the body, below "Unique". The first letter touches the corner
   of a grunt's big blow diamond and is still readable.
 - **A heavy with three lines** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-heavies-observe.png),
   [touch](captures/2026-12-24-1290-ranks-on-screen/touch-heavies-observe.png)):
-  "strong, crushing", "leans to block" and "weak to chill", up and to the left.
-  On touch the two "Heavy" words stand side by side, each over its own body's bars,
-  with so little room between them that they can be read as one, "HeavyHeavy". The
-  line passes under both.
+  "strong, crushing", "leans to block" and "weak to chill", up and to the left with
+  a line. On touch the two "Heavy" words stand side by side, each over its own
+  body's bars, with so little room between them that they can be read as one,
+  "HeavyHeavy". The line passes under both.
 - **The same, level** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-heavies-observe-level.png),
   [touch](captures/2026-12-24-1290-ranks-on-screen/touch-heavies-observe-level.png)):
-  on touch the only near place is under the grunt below. The line crosses that
-  grunt and ends on the heavy under its "Heavy".
+  on desktop straight over "Heavy" with no line. On touch the only near place is
+  under the grunt below; the line crosses that grunt and ends on the heavy under
+  its "Heavy".
 - **The same, above** ([desktop](captures/2026-12-24-1290-ranks-on-screen/desktop-heavies-observe-above.png),
   [touch](captures/2026-12-24-1290-ranks-on-screen/touch-heavies-observe-above.png)):
-  the hardest case. On touch the heavy itself is behind the pool row and status
-  line. The three lines are readable beside them, and the line to the body goes
-  under the status line with its dot.
+  on desktop straight over "Heavy" with no line. Touch is the hardest case: the
+  heavy itself is behind the pool row and status line. The three lines are readable
+  beside them, and the line to the body goes under the status line with its dot.
 
 **Two positions compared, not kept here.** The same desktop `observe` of the unique
-with `--angle=-21.8 --gap=83.7`, the body 100 px left of the player and 40 px below:
-the words stand straight over "Unique" and nothing is drawn to tie them. With
-`--angle=-52.3 --gap=75.8`, 61 and 79 px, the frame matches `desktop-observe`.
+with `--angle=-21.8 --gap=83.7`, the body 100 px left of the player and 40 px below,
+and with `--angle=-52.3 --gap=75.8`, 61 and 79 px. In both the words stand over
+"Unique" and nothing is drawn to tie them.
 
 ### Rank words
 
