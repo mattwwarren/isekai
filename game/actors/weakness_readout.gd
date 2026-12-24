@@ -141,9 +141,20 @@ static func placed_lines_over(body: Actor) -> Array[Dictionary]:
 	return placed
 
 
-func _draw() -> void:
+## Every stack `_draw()` puts on screen: its body, and its lines as `placed_lines_over`
+## gives them.
+func placed_stacks() -> Array[Dictionary]:
+	var stacks: Array[Dictionary] = []
 	for body in _observed():
-		for line: Dictionary in placed_lines_over(body):
+		var lines := placed_lines_over(body)
+		if not lines.is_empty():
+			stacks.append({"body": body, "lines": lines})
+	return stacks
+
+
+func _draw() -> void:
+	for stack: Dictionary in placed_stacks():
+		for line: Dictionary in stack["lines"]:
 			draw_string(
 				ThemeDB.fallback_font,
 				to_local(line["at"]),
