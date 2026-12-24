@@ -25,6 +25,8 @@ extends Node
 ## there, and a lookup rooted here would resolve against this component's own
 ## empty child list.
 
+const RankWordPlacer := preload("res://actors/rank_word_placer.gd")
+
 ## The origin flow's layer, and the two lookups under it. This class creates the
 ## layer, so it owns the name; `PlayerScreens`, `PlayerActor` and the tests read
 ## the paths from here rather than spelling them again.
@@ -62,6 +64,7 @@ func attach_all() -> void:
 	_attach_pool_panel()
 	_attach_attention_line()
 	_attach_weakness_readout()
+	_attach_rank_word_placer()
 	_attach_skill_notices()
 	_attach_social_radial()
 	_attach_strike_target_marker()
@@ -103,6 +106,15 @@ func _attach_weakness_readout() -> void:
 	readout.name = WeaknessReadout.NODE_NAME
 	readout.owner_actor = _player
 	_player.add_child(readout)
+
+
+## The rank words belong to the bodies they name; where they can be read is this player's own
+## screen's business (RFC 0021 B4).
+func _attach_rank_word_placer() -> void:
+	var placer := RankWordPlacer.new()
+	placer.name = RankWordPlacer.NODE_NAME
+	placer.owner_actor = _player
+	_player.add_child(placer)
 
 
 ## The body's own proficiency steps and evolutions (#782). A plain `Node`, so its
