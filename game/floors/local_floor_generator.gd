@@ -6,20 +6,24 @@ extends RefCounted
 ## The oracle remains the authority when `--oracle` is supplied. This small
 ## generator exists so a local run does not hit a hard wall at floor 2 while
 ## someone is tuning the verbs. It follows the oracle's important guarantees:
-## one connected room graph, seeded geometry, increasing roster pressure, and
-## the boss cadence of D-CADENCE -- a boss every tenth floor, a miniboss event
+## one connected room graph, seeded geometry, a pool of points spent on ranked
+## encounters, and the boss cadence of D-CADENCE -- a boss every tenth floor, a miniboss event
 ## halfway between, and nothing but the stairs on the floors in between. A boss
-## floor places no hostile pack, so the boss is its only hostile body, and a
-## miniboss event's room holds none either (D-CADENCE as amended by #1043). It is
+## floor has no pool, so the boss is its only hostile body, and a miniboss event's
+## room holds no encounter either (D-CADENCE as amended by #1043). Any other chamber
+## may stand empty once the pool is spent. What the pool buys is `LocalEncounters`'
+## (RFC 0021 B3): every hostile it places is ranked, whatever the switch below says,
+## so an offline host's peers all need a build that reads ranks (README.md). It is
 ## intentionally data-first: Arena still only builds a validated floor document
 ## and never makes layout decisions itself.
 ##
 ## The stat block (RFC 0012 B3) is the re-typed twin of
 ## `oracle/isekai_oracle/floors/stat_block.py`, with its parity fixture at
 ## `contract/fixtures/stat_block/`, and gated by `--spawn-attributes` (the
-## `spawn_attributes` argument of `build`), default off: off, `build` is
-## byte-identical to a build without the twin, as the oracle's producer is with
-## `ISEKAI_SPAWN_ATTRIBUTES` off. Only the tables and constants port; Python's
+## `spawn_attributes` argument of `build`), default off: off, a hostile's spends are
+## bought onto a neutral block, no body carries `resist` or `blow_type`, and the
+## boss has no block. The rooms, ranks, spends, hp and counts are the same either
+## way. Only the tables and constants port; Python's
 ## `randint` is not bit-portable here, so the draws never equal the oracle's.
 ## The same switch also types a tabled archetype's blow (RFC 0014 B5,
 ## `BLOW_TYPE_BY_ARCHETYPE`), drawing nothing, so no random stream shifts.
@@ -31,7 +35,6 @@ const BRAVEST_SALT := 0x7A9
 const ROOM_COUNT_BASE := 7
 const ROOM_COUNT_MAX := 26
 const EXTRA_EDGES_MAX := 4
-const HOSTILES_PER_ROOM_MAX := 8
 const TELEGRAPH_TIER_MAX := 5
 
 ## The boss cadence (D-CADENCE): a boss lands on every tenth floor from ten on,
@@ -39,20 +42,18 @@ const TELEGRAPH_TIER_MAX := 5
 const BOSS_FLOOR_INTERVAL := 10
 const MINIBOSS_FLOOR_OFFSET := 5
 
-## The toughness curve (D-FODDER). The opening floors are deliberately soft --
-## flat, telegraph-free, and two rooms longer, so a new descent is a place to
-## learn the verbs rather than a wall. A fodder hostile falls to one plain player
-## strike at equal attributes, and a room holds three (RFC 0020 D-ONEHIT); that
-## head-count also divides a fodder body's XP (`RunState.record_defeat`). From
-## floor five the curve ramps, from a base of its own, to the first boss floor's
-## 100/12 and keeps climbing at the same slope past it.
+## The fodder band and the strike curve (D-FODDER). The opening floors are
+## deliberately soft -- flat, telegraph-free, and two rooms longer, so a new descent
+## is a place to learn the verbs rather than a wall. From floor five a hostile's
+## strike ramps to the first boss floor's 12 and keeps climbing at the same slope.
+## What a hostile can take is its rank's (`LocalEncounters.hp_max`), not a curve here.
+## `FODDER_HOSTILES_PER_ROOM` is no head-count of this generator's: it divides the XP
+## of an unranked fodder body (`RunState.record_defeat`), which a floor stored before
+## ranks still holds three to a room.
 const FODDER_FLOOR_MAX := 4
-const FODDER_HP_MAX := 10
 const FODDER_STRIKE_POWER := 9
 const FODDER_EXTRA_ROOMS := 2
 const FODDER_HOSTILES_PER_ROOM := 3
-const HP_RAMP_BASE := 30
-const HP_MAX_PER_FLOOR := 70.0 / 6.0
 const STRIKE_POWER_PER_FLOOR := 3.0 / 6.0
 
 ## The heal ramp (D-HEAL): a kill restores the whole bar while the floors are
@@ -164,16 +165,16 @@ static func is_miniboss_floor(floor: int) -> bool:
 	return floor % BOSS_FLOOR_INTERVAL == MINIBOSS_FLOOR_OFFSET
 
 
-## How much damage an ordinary hostile on `floor` takes before it falls (D-FODDER).
-static func hostile_hp_max(floor: int) -> int:
-	if floor <= FODDER_FLOOR_MAX:
-		return FODDER_HP_MAX
-	return HP_RAMP_BASE + roundi(HP_MAX_PER_FLOOR * (floor - FODDER_FLOOR_MAX))
-
-
-## What one ordinary hostile's strike takes off the player on `floor` (D-FODDER).
+## What one ordinary hostile's strike takes off the player on `floor` (D-FODDER),
+## before any `might` its points buy.
 static func hostile_strike_power(floor: int) -> int:
 	return FODDER_STRIKE_POWER + roundi(STRIKE_POWER_PER_FLOOR * maxi(0, floor - FODDER_FLOOR_MAX))
+
+
+## How far ahead an ordinary hostile on `floor` telegraphs. Fodder floors read
+## untelegraphed: the tells arrive with the curve.
+static func hostile_telegraph_tier(floor: int) -> int:
+	return 0 if floor <= FODDER_FLOOR_MAX else mini(floor / 3, TELEGRAPH_TIER_MAX)
 
 
 ## The share of max HP a credited kill restores on `floor` (D-HEAL).
@@ -203,12 +204,12 @@ static func boss_attribute_base(floor: int) -> int:
 ## One body's stat block: `attributes` (six integers in
 ## `ActorAttributes.ATTRIBUTE_KEYS` order) and, for a tabled archetype, `resist`.
 ## `kind` is `HOSTILE_ATTRIBUTE_KIND` or `BOSS_ATTRIBUTE_KIND`, and `key` the
-## body's room. The draws come from the body's own stream, so a block shifts no
-## draw the floor already makes (D-FLOOR).
+## body's `<encounter>:<member>`, or the boss's room. The draws come from the body's own
+## stream, so a block shifts no draw the floor already makes (D-FLOOR).
 static func spawn_stat_block(
 	seed: int, floor: int, kind: String, key: String, archetype: String
 ) -> Dictionary:
-	var rng := _rng(seed, floor, _stable_hash("%s:%s" % [kind, key]))
+	var rng := keyed_rng(seed, floor, kind, key)
 	var base := boss_attribute_base(floor) if kind == BOSS_ATTRIBUTE_KIND else attribute_base(floor)
 	var bias: Dictionary = ATTRIBUTE_BIAS_BY_ARCHETYPE.get(archetype, {})
 	var attributes := {}
@@ -296,56 +297,25 @@ static func build(world: String, floor: int, seed: int, spawn_attributes := fals
 			)
 		)
 
-	# Fodder floors read flat and untelegraphed: the tells arrive with the curve.
-	var tier := 0 if fodder_floor else mini(floor / 3, TELEGRAPH_TIER_MAX)
-	# Mirrors curves.hostiles_per_room: three on a fodder floor (#1217), then from
-	# one, the step landing on 6, 11, 16, not 5, 10, 15 (#1039).
-	var count := FODDER_HOSTILES_PER_ROOM
-	if not fodder_floor:
-		count = mini(1 + (floor - 1) / 5, HOSTILES_PER_ROOM_MAX)
-	var hp_max := hostile_hp_max(floor)
-	var strike_power := hostile_strike_power(floor)
-	# The events draw from their own stream and need only the rooms and the
-	# stairs, so they come first: a miniboss event's room is vacated below.
+	# The events draw from their own stream and need only the rooms and the stairs, so
+	# they come first: a miniboss event's room is left out before any point is spent,
+	# and its bravest's name before any unique is named.
 	var event_result := _events(world, floor, seed, rooms, stairs_room)
 	var vacant := {}
+	var taken_names: Array = []
 	for event in event_result:
 		if event["kind"] == ContractVocabulary.MINIBOSS_EVENT_KIND:
 			vacant[event["room"]] = true
-	# D-CADENCE as amended by #1043: a boss floor places no pack, so the boss is
-	# its only hostile body, and a miniboss event's room holds none. Every
-	# chamber still makes its one archetype draw, so no other chamber's draw
-	# shifts.
-	var roster_rng := _rng(seed, floor, 0x2C3)
-	var spawns: Array = []
+			taken_names.append(event.get("name"))
+	var open_rooms: Array[String] = []
 	for room in rooms:
-		if room["kind"] != "chamber":
-			continue
-		var archetype: String = HOSTILE_ARCHETYPES[roster_rng.randi_range(
-			0, HOSTILE_ARCHETYPES.size() - 1
-		)]
-		if boss_floor or vacant.has(room["id"]):
-			continue
-		var hostile := {
-			"room": room["id"],
-			"actor_kind": "hostile",
-			"archetype": archetype,
-			"telegraph_tier": tier,
-			"count": count,
-			"persona_id": null,
-			"hp_max": hp_max,
-			"strike_power": strike_power,
-		}
-		if spawn_attributes:
-			hostile.merge(
-				spawn_stat_block(
-					seed, floor, HOSTILE_ATTRIBUTE_KIND, room["id"], hostile["archetype"]
-				)
-			)
-			# Not in `spawn_stat_block`: the boss shares it and must stay untyped.
-			if BLOW_TYPE_BY_ARCHETYPE.has(hostile["archetype"]):
-				hostile[ContractFloorChecks.BLOW_TYPE_KEY] = BLOW_TYPE_BY_ARCHETYPE[hostile["archetype"]]
-		spawns.append(hostile)
+		if room["kind"] == "chamber" and not vacant.has(room["id"]):
+			open_rooms.append(room["id"])
+	# D-CADENCE as amended by #1043: a boss floor has no pool, so the boss is its only
+	# hostile body.
+	var spawns: Array = []
+	if not boss_floor:
+		spawns = LocalEncounters.generate(seed, floor, open_rooms, spawn_attributes, taken_names)
 
 	var doc := {
 		"id": "floor:%s:%d" % [world, floor],
@@ -381,7 +351,25 @@ static func build(world: String, floor: int, seed: int, spawn_attributes := fals
 					seed, floor, BOSS_ATTRIBUTE_KIND, stairs_room, doc["boss"]["archetype"]
 				)
 			)
+	else:
+		_state_points(doc)
 	return doc
+
+
+## Writes the points `doc`'s spawns hold as its `point_total`. What the rooms had no
+## space for is dropped, and said once.
+static func _state_points(doc: Dictionary) -> void:
+	var floor: int = doc["floor"]
+	var pool := LocalEncounters.pool(floor)
+	var placed := LocalEncounters.point_total(doc["spawns"])
+	doc[ContractFloorChecks.POINT_TOTAL_FIELD] = placed
+	if placed < pool:
+		print(
+			(
+				"floor_points_unplaced: floor=%d pool=%d placed=%d unplaced=%d"
+				% [floor, pool, placed, pool - placed]
+			)
+		)
 
 
 static func _events(
@@ -472,6 +460,12 @@ static func _has_edge(edges: Array, candidate: Array) -> bool:
 		):
 			return true
 	return false
+
+
+## The stream of one entity on a floor, `kind` naming what it draws: the oracle's
+## `keyed_random`. Nothing else draws from it, so no draw shifts another (D-FLOOR).
+static func keyed_rng(seed: int, floor: int, kind: String, key: String) -> RandomNumberGenerator:
+	return _rng(seed, floor, _stable_hash("%s:%s" % [kind, key]))
 
 
 static func _rng(seed: int, floor: int, salt: int) -> RandomNumberGenerator:

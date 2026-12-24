@@ -53,10 +53,73 @@
       "actor_kind": "hostile",
       "archetype": "husk",
       "telegraph_tier": 0,
-      "count": 3,
+      "count": 1,
       "persona_id": null,
       "hp_max": 10,
-      "strike_power": 9
+      "strike_power": 9,
+      "rank": "grunt",
+      "encounter": "encounter:0:0",
+      "spends": [
+        "guard"
+      ],
+      "speed": 1.0,
+      "attributes": {
+        "dex": 50,
+        "str": 50,
+        "wis": 50,
+        "cha": 50,
+        "con": 58,
+        "lck": 50
+      }
+    },
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 0,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 9,
+      "rank": "grunt",
+      "encounter": "encounter:0:0",
+      "spends": [
+        "guard"
+      ],
+      "speed": 1.0,
+      "attributes": {
+        "dex": 50,
+        "str": 50,
+        "wis": 50,
+        "cha": 50,
+        "con": 58,
+        "lck": 50
+      }
+    },
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 0,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 20,
+      "strike_power": 12,
+      "rank": "heavy",
+      "encounter": "encounter:0:0",
+      "spends": [
+        "might",
+        "guard"
+      ],
+      "speed": 1.0,
+      "attributes": {
+        "dex": 50,
+        "str": 58,
+        "wis": 50,
+        "cha": 50,
+        "con": 58,
+        "lck": 50
+      }
     },
     {
       "room": "room:0",
@@ -69,6 +132,7 @@
       "strike_power": 9
     }
   ],
+  "point_total": 4,
   "personas": [],
   "rumors": [],
   "checkpoint": "room:2",

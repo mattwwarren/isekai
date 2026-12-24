@@ -9,9 +9,12 @@ extends GdUnitTestSuite
 ##
 ## Derivation is gated like the producer's `ISEKAI_SPAWN_ATTRIBUTES`: the
 ## `--spawn-attributes` switch, parsed as `spawn_attributes`, carried by
-## `FloorLoader.configure` into `build`'s fourth argument, default off. Off, the
-## generator is byte-identical to main, which the captured digests pin. Applying
-## a block a document carries is never gated (`test_hostile_stat_block.gd`).
+## `FloorLoader.configure` into `build`'s fourth argument, default off. Every
+## hostile is ranked and carries the `attributes` its points bought either way
+## (RFC 0021 B3, `test_local_encounters.gd`); the switch governs the derived block
+## those are bought onto, `resist`, `blow_type` and the boss's block. The captured
+## digests pin everything on a floor but its encounters. Applying a block a document
+## carries is never gated (`test_hostile_stat_block.gd`).
 
 const DIGEST_WORLD := "world-1"
 const DIGEST_SEED := 4242
@@ -34,10 +37,15 @@ const DIGEST_SEED := 4242
 ## moved, and putting its hostiles' `count` back to 1 and `hp_max` to 30
 ## reproduces the digest it had. Floor 5 was added then, captured from the
 ## generator before the change, to hold the first floor past the fodder band.
+##
+## Re-captured under #1289 (ranked encounters): floors 3, 5 and 7 digest the document
+## without `spawns` and `point_total`, taken from the generator before the change, so
+## rooms, edges, events and the rest did not move. Floor 10 is a boss floor, has
+## neither encounter nor points, and keeps the digest it had.
 const MAIN_DIGESTS := {
-	3: "563bffee1a6b6134534376b789e653458ef13f8d80a6727f289bd3f25f47222e",
-	5: "5765d8c758118d708deea046126346fccd6e5458b5d960035bea5c08c1ae7223",
-	7: "d574136559198587361bb289555ebbda4176ae8d405fcb21219878b0a90777bb",
+	3: "7001c00dd5a8a041c4579385e741ac1f617122e9d1e794065bb8f2b47048075f",
+	5: "1df6750d5237d90a0975862e5c2afa8c64a550aaf409eb2963aede579319e045",
+	7: "eb654a7ff118b134346e29eca7677df5fa27a0743397297eccdd90c93000d06d",
 	10: "4bd0b562c3d576fd09fdf053a3b3bd2ba62c4c89d710df1486b1d88e879554e2",
 }
 
@@ -52,6 +60,20 @@ const RETUNE := (
 const BLOCK_AND_BLOW_KEYS := (
 	ContractFloorChecks.STAT_BLOCK_KEYS + [ContractFloorChecks.BLOW_TYPE_KEY]
 )
+## What a hostile holds that the switch may not move.
+const SWITCH_FREE_KEYS := [
+	"room",
+	"encounter",
+	"archetype",
+	"rank",
+	"spends",
+	"name",
+	"hp_max",
+	"count",
+	"speed",
+	"strike_power",
+	"telegraph_tier",
+]
 const SEEDS := [4242, 7, 991]
 const EVENT_SEEDS := [4242, 7, 991, 1, 2, 3, 4, 5, 6, 8, 9, 10]
 const LOCAL_FLOOR_MAX := 10
@@ -181,8 +203,8 @@ func test_the_base_rows_equal_the_files() -> void:
 # --- The gate --------------------------------------------------------------
 
 
-## R3: off by default, and off is main, byte for byte: digest identity on floors
-## 3, 5, 7 and 10, and no block key on floors 0 to 10.
+## R3: off by default, and off is main but for its encounters: digest identity on
+## floors 3, 5, 7 and 10, and nothing derived on floors 0 to 10.
 func test_the_default_build_digests_to_main() -> void:
 	for floor: int in MAIN_DIGESTS:
 		var omitted := _digest(
@@ -204,15 +226,19 @@ func test_the_default_build_digests_to_main() -> void:
 			LocalFloorGenerator.build(DIGEST_WORLD, floor, DIGEST_SEED),
 			LocalFloorGenerator.build(DIGEST_WORLD, floor, DIGEST_SEED, false),
 		]:
-			assert_bool(_has_any_block(doc)).override_failure_message("floor %d" % floor).is_false()
+			(
+				assert_bool(_has_any_derived(doc))
+				. override_failure_message("floor %d" % floor)
+				. is_false()
+			)
 
 
-## D-FLOOR: the block draws from its own stream, so the gate-on floor stripped of
-## its blocks is main's floor exactly.
+## D-FLOOR: the switch draws only from streams of its own, so nothing on a gate-on
+## floor but the blocks differs from main.
 func test_a_gate_on_floor_stripped_of_its_blocks_digests_to_main() -> void:
 	for floor: int in MAIN_DIGESTS:
 		var doc := LocalFloorGenerator.build(DIGEST_WORLD, floor, DIGEST_SEED, true)
-		assert_bool(_has_any_block(doc)).is_true()
+		assert_bool(_has_any_derived(doc)).is_true()
 		var stripped := _digest(_stripped(doc))
 		(
 			assert_str(stripped)
@@ -221,93 +247,129 @@ func test_a_gate_on_floor_stripped_of_its_blocks_digests_to_main() -> void:
 		)
 
 
-## #1217: three on every fodder floor. #1039: past them the headcount is
-## `1 + max(0, floor - 1) / 5`, the step on 6, 11, 16, ...
-## Floors chosen to be neither boss floors (10, 20, 30) nor multiples of five, so
-## the assertion holds whether or not #1043 has emptied the miniboss room.
-func test_the_hostile_headcount_steps_after_every_fifth_floor() -> void:
-	var expected := {0: 3, 4: 3, 6: 2, 9: 2, 11: 3, 16: 4}
-	for floor: int in expected:
-		var hostiles := _hostile_spawns(LocalFloorGenerator.build(DIGEST_WORLD, floor, DIGEST_SEED))
-		(
-			assert_int(hostiles.size())
-			. override_failure_message("floor %d has no hostile spawn" % floor)
-			. is_greater(0)
-		)
-		for spawn: Dictionary in hostiles:
+## The switch changes what a body is, never which bodies there are.
+func test_the_switch_moves_no_room_rank_spend_hp_or_count() -> void:
+	for seed: int in SEEDS:
+		for floor: int in LOCAL_FLOOR_MAX + 1:
+			var off := LocalFloorGenerator.build(DIGEST_WORLD, floor, seed)
+			var on := LocalFloorGenerator.build(DIGEST_WORLD, floor, seed, true)
 			(
-				assert_int(int(spawn["count"]))
-				. override_failure_message("floor %d hostile count" % floor)
-				. is_equal(expected[floor])
+				assert_str(JSON.stringify(on["spawns"].map(_shape_of)))
+				. override_failure_message("seed %d floor %d" % [seed, floor])
+				. is_equal(JSON.stringify(off["spawns"].map(_shape_of)))
+			)
+			assert_int(on.get(ContractFloorChecks.POINT_TOTAL_FIELD, -1)).is_equal(
+				off.get(ContractFloorChecks.POINT_TOTAL_FIELD, -1)
 			)
 
 
-## #1039: the 5-to-6 step, on chambers that are not the miniboss event's room. The
-## room set may be empty, and the test never assumes the miniboss room holds a hostile.
-func test_the_step_lands_on_six_outside_the_miniboss_room() -> void:
-	var seen_floor_five := 0
-	for seed_value: int in [DIGEST_SEED, 6]:
-		var floor_five := LocalFloorGenerator.build(DIGEST_WORLD, 5, seed_value)
-		var miniboss_rooms := _miniboss_rooms(floor_five)
-		for spawn: Dictionary in _hostile_spawns(floor_five):
-			if miniboss_rooms.has(String(spawn["room"])):
-				continue
-			seen_floor_five += 1
-			(
-				assert_int(int(spawn["count"]))
-				. override_failure_message("floor 5 seed %d room %s" % [seed_value, spawn["room"]])
-				. is_equal(1)
-			)
-		for spawn: Dictionary in _hostile_spawns(
-			LocalFloorGenerator.build(DIGEST_WORLD, 6, seed_value)
-		):
-			(
-				assert_int(int(spawn["count"]))
-				. override_failure_message("floor 6 seed %d" % seed_value)
-				. is_equal(2)
-			)
-	(
-		assert_int(seen_floor_five)
-		. override_failure_message("no non-miniboss hostile on floor 5")
-		. is_greater(0)
-	)
-
-
-func _hostile_spawns(doc: Dictionary) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for spawn: Dictionary in doc["spawns"]:
-		if String(spawn.get("actor_kind", "")) == FloorSpawner.HOSTILE_ACTOR_KIND:
-			out.append(spawn)
-	return out
-
-
-func _miniboss_rooms(doc: Dictionary) -> Array[String]:
-	var rooms: Array[String] = []
-	for event: Dictionary in doc["events"]:
-		if String(event["kind"]) == ContractVocabulary.MINIBOSS_EVENT_KIND:
-			rooms.append(String(event["room"]))
-	return rooms
+func _shape_of(spawn: Dictionary) -> Array:
+	return SWITCH_FREE_KEYS.map(func(key: String) -> Variant: return spawn.get(key))
 
 
 # --- Derivation, flag on ---------------------------------------------------
 
 
+## The raw block, before any spend: `might` and `guard` leave the envelope by design.
 func test_every_gate_on_hostile_block_lies_inside_the_files_envelope() -> void:
 	var tables := _tables()
 	for seed: int in SEEDS:
 		for floor: int in LOCAL_FLOOR_MAX + 1:
+			var where := "seed %d floor %d" % [seed, floor]
 			var doc := LocalFloorGenerator.build(DIGEST_WORLD, floor, seed, true)
-			var hostiles := 0
-			for spawn: Dictionary in doc["spawns"]:
-				if String(spawn["actor_kind"]) != FloorSpawner.HOSTILE_ACTOR_KIND:
+			var encounters := _encounters(doc)
+			for encounter: String in encounters:
+				for member: int in encounters[encounter].size():
+					var spawn: Dictionary = encounters[encounter][member]
+					var raw := _raw_block(seed, floor, spawn, member)
+					raw["archetype"] = spawn["archetype"]
+					if spawn.has(ContractFloorChecks.BLOW_TYPE_KEY):
+						raw[ContractFloorChecks.BLOW_TYPE_KEY] = spawn[
+							ContractFloorChecks.BLOW_TYPE_KEY
+						]
+					_assert_block(tables, raw, floor, false, where)
+			# A boss floor holds no hostile (D-CADENCE as amended by #1043).
+			assert_bool(encounters.is_empty()).override_failure_message(where).is_equal(
+				LocalFloorGenerator.is_boss_floor(floor)
+			)
+
+
+## Every gate-on body is its own drawn block with its spends bought onto it once. The
+## chip encounter's `str` is the next test's.
+func test_every_gate_on_hostile_is_its_block_with_its_spends() -> void:
+	for seed: int in SEEDS:
+		for floor: int in LOCAL_FLOOR_MAX + 1:
+			var doc := LocalFloorGenerator.build(DIGEST_WORLD, floor, seed, true)
+			var encounters := _encounters(doc)
+			for encounter: String in encounters:
+				for member: int in encounters[encounter].size():
+					var spawn: Dictionary = encounters[encounter][member]
+					var raw := _raw_block(seed, floor, spawn, member)
+					var build := _bought(raw, floor, spawn)
+					var attributes: Dictionary = spawn["attributes"].duplicate()
+					if encounter == "encounter:%d:0" % floor:
+						attributes["str"] = build["attributes"]["str"]
+					var where := "seed %d floor %d %s:%d" % [seed, floor, encounter, member]
+					assert_dict(attributes).override_failure_message(where).is_equal(
+						build["attributes"]
+					)
+					assert_float(spawn["speed"]).is_equal(build["speed"])
+					assert_int(spawn["strike_power"]).is_equal(build["strike_power"])
+					assert_dict(spawn.get("resist", {})).override_failure_message(where).is_equal(
+						raw.get("resist", {})
+					)
+
+
+## The chip encounter's one raise: on its first body alone, upward, and by the least
+## that reaches `Clash.CHIP_PRESSURE`.
+func test_the_chip_raise_is_the_least_and_on_the_first_body_alone() -> void:
+	var raised := 0
+	for seed: int in range(1, 61):
+		for floor: int in [3, 5, 9]:
+			var where := "seed %d floor %d" % [seed, floor]
+			var doc := LocalFloorGenerator.build(DIGEST_WORLD, floor, seed, true)
+			var chip: Array = _encounters(doc)["encounter:%d:0" % floor]
+			for member: int in chip.size():
+				var spawn: Dictionary = chip[member]
+				var build := _bought(_raw_block(seed, floor, spawn, member), floor, spawn)
+				var lift: int = spawn["attributes"]["str"] - build["attributes"]["str"]
+				if member > 0:
+					assert_int(lift).override_failure_message(where).is_equal(0)
 					continue
-				hostiles += 1
-				_assert_block(tables, spawn, floor, false, "seed %d floor %d" % [seed, floor])
-			# A boss floor holds no hostile pack (D-CADENCE as amended by #1043).
-			if LocalFloorGenerator.is_boss_floor(floor):
-				assert_int(hostiles).override_failure_message("floor %d" % floor).is_equal(0)
-			else:
-				assert_int(hostiles).override_failure_message("floor %d" % floor).is_greater(0)
+				assert_int(lift).override_failure_message(where).is_greater_equal(0)
+				if lift == 0:
+					continue
+				raised += 1
+				spawn["attributes"]["str"] -= 1
+				(
+					assert_float(LocalEncounters.pressure(chip))
+					. override_failure_message(where)
+					. is_less(Clash.CHIP_PRESSURE)
+				)
+				spawn["attributes"]["str"] += 1
+	assert_int(raised).override_failure_message("no chip group was raised").is_greater(0)
+
+
+## Encounter id to its bodies, in member order.
+func _encounters(doc: Dictionary) -> Dictionary:
+	var encounters := {}
+	for spawn: Dictionary in FloorFixtures.hostile_spawns(doc):
+		(encounters.get_or_add(spawn["encounter"], []) as Array).append(spawn)
+	return encounters
+
+
+func _raw_block(seed: int, floor: int, spawn: Dictionary, member: int) -> Dictionary:
+	return LocalFloorGenerator.spawn_stat_block(
+		seed,
+		floor,
+		LocalFloorGenerator.HOSTILE_ATTRIBUTE_KIND,
+		"%s:%d" % [spawn["encounter"], member],
+		spawn["archetype"]
+	)
+
+
+func _bought(raw: Dictionary, floor: int, spawn: Dictionary) -> Dictionary:
+	return LocalEncounters.resolve_build(floor, spawn["rank"], raw["attributes"], spawn["spends"])
 
 
 func test_the_boss_block_rides_the_boss_curve() -> void:
@@ -419,17 +481,20 @@ func test_the_loader_derives_only_when_configured_to() -> void:
 	loader.load_floor(5)
 
 	assert_int(loaded.size()).is_equal(4 + FloorLoader.LOCAL_FLOOR_COUNT)
-	assert_bool(_has_any_block(loaded[0])).is_false()
-	assert_bool(_hostiles_all_carry_blocks(loaded[1])).is_true()
+	assert_bool(_has_any_derived(loaded[0])).is_false()
+	assert_str(_digest(loaded[1])).is_not_equal(_digest(loaded[0]))
 	var boss_floor: Dictionary = loaded[2]
 	assert_bool(_carries_a_block(boss_floor["boss"])).is_true()
 	for index: int in FloorLoader.LOCAL_FLOOR_COUNT:
 		(
-			assert_bool(_has_any_block(loaded[3 + index]))
+			assert_bool(_has_any_derived(loaded[3 + index]))
 			. override_failure_message("bundled floor %d" % index)
 			. is_false()
 		)
-	assert_bool(_has_any_block(loaded[-1])).override_failure_message("sticky flag").is_false()
+		assert_bool(_hostiles_all_carry_attributes(loaded[3 + index])).is_true()
+	assert_str(_digest(loaded[-1])).override_failure_message("sticky flag").is_equal(
+		_digest(loaded[0])
+	)
 
 
 # --- A booted game ---------------------------------------------------------
@@ -448,13 +513,19 @@ func test_a_booted_game_with_the_switch_fills_every_hostile_store() -> void:
 		)
 
 
-func test_a_booted_game_without_the_switch_leaves_every_hostile_store_empty() -> void:
+## Off, a body still has the neutral block its points were bought onto, and nothing
+## derived beside it.
+func test_a_booted_game_without_the_switch_derives_no_resist_or_blow_type() -> void:
 	_bootstrap = TestSupport.boot_game(self, _net.server_root, 0, _boot_args(false))
 
 	var hostiles := _room_hostiles(_bootstrap.arena)
 	assert_array(hostiles).is_not_empty()
 	for hostile: Actor in hostiles:
-		assert_dict(hostile.attributes).override_failure_message(hostile.actor_id).is_empty()
+		(
+			assert_float(ActorAttributes.value(hostile.attributes, "dex"))
+			. override_failure_message(hostile.actor_id)
+			. is_equal(ActorAttributes.NEUTRAL)
+		)
 		assert_dict(hostile.resist).override_failure_message(hostile.actor_id).is_empty()
 		(
 			assert_str((hostile as EnemySquare).blow_type)
@@ -602,41 +673,41 @@ func _carries_a_block(body: Dictionary) -> bool:
 	return false
 
 
-func _has_any_block(doc: Dictionary) -> bool:
-	var bodies: Array = []
-	bodies.append_array(doc["spawns"])
-	bodies.append_array(doc["personas"])
+## True when `doc` holds anything only the switch derives: a `resist` or `blow_type`
+## anywhere, or `attributes` on a body that is no ranked hostile.
+func _has_any_derived(doc: Dictionary) -> bool:
+	var bodies: Array = doc["personas"].duplicate()
 	if doc.has("boss"):
 		bodies.append(doc["boss"])
-	for body: Dictionary in bodies:
-		if _carries_a_block(body):
-			return true
-	return false
-
-
-func _hostiles_all_carry_blocks(doc: Dictionary) -> bool:
-	var hostiles := 0
 	for spawn: Dictionary in doc["spawns"]:
-		if String(spawn["actor_kind"]) != FloorSpawner.HOSTILE_ACTOR_KIND:
-			continue
-		hostiles += 1
-		if not spawn.has(ActorAttributes.ATTRIBUTES_KEY):
-			return false
-	return hostiles > 0
+		var body := spawn.duplicate()
+		if spawn["actor_kind"] == FloorSpawner.HOSTILE_ACTOR_KIND:
+			body.erase(ActorAttributes.ATTRIBUTES_KEY)
+		bodies.append(body)
+	return bodies.any(_carries_a_block)
+
+
+func _hostiles_all_carry_attributes(doc: Dictionary) -> bool:
+	var hostiles := FloorFixtures.hostile_spawns(doc)
+	return (
+		not hostiles.is_empty()
+		and hostiles.all(
+			func(spawn: Dictionary) -> bool: return spawn.has(ActorAttributes.ATTRIBUTES_KEY)
+		)
+	)
 
 
 func _stripped(doc: Dictionary) -> Dictionary:
 	var copy := doc.duplicate(true)
 	# RFC 0015 A3: the golden digests predate `pool_on_defeat`; it is asserted separately.
 	copy.erase(ContractFloorChecks.POOL_ON_DEFEAT_FIELD)
-	var bodies: Array = []
-	bodies.append_array(copy["spawns"])
-	bodies.append_array(copy["personas"])
+	# #1289: a floor with a pool digests without what the pool bought.
+	if copy.has(ContractFloorChecks.POINT_TOTAL_FIELD):
+		copy.erase(ContractFloorChecks.POINT_TOTAL_FIELD)
+		copy.erase("spawns")
 	if copy.has("boss"):
-		bodies.append(copy["boss"])
-	for body: Dictionary in bodies:
 		for key: String in BLOCK_AND_BLOW_KEYS:
-			body.erase(key)
+			copy["boss"].erase(key)
 	return copy
 
 

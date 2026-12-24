@@ -824,6 +824,7 @@ func _assert_relocated_once_to_the_placement(fight: Dictionary) -> void:
 	var stale := client_remote.position
 	var doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
 	doc["spawns"] = []
+	doc.erase("point_total")
 	doc["events"] = []
 
 	_net.server_arena.build_floor(doc)

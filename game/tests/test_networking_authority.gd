@@ -129,11 +129,11 @@ func test_a_client_joining_after_startup_receives_the_existing_floor_roster() ->
 		func() -> bool:
 			return (
 				_net.client_arena.actor_for_id("enemy:room:1:0:0") != null
-				and _net.client_arena.actor_for_id("npc:room:0:1:0") != null
+				and _net.client_arena.actor_for_id("npc:room:0:3:0") != null
 			)
 	)
 	assert_object(_net.client_arena.actor_for_id("enemy:room:1:0:0")).is_not_null()
-	assert_object(_net.client_arena.actor_for_id("npc:room:0:1:0")).is_not_null()
+	assert_object(_net.client_arena.actor_for_id("npc:room:0:3:0")).is_not_null()
 
 
 func test_a_delayed_initial_floor_document_does_not_delete_a_preloaded_roster() -> void:
@@ -161,14 +161,14 @@ func test_a_delayed_initial_floor_document_does_not_delete_a_preloaded_roster() 
 		func() -> bool:
 			return (
 				_net.client_arena.actor_for_id("enemy:room:1:0:0") != null
-				and _net.client_arena.actor_for_id("npc:room:0:1:0") != null
+				and _net.client_arena.actor_for_id("npc:room:0:3:0") != null
 			)
 	)
 
 	# Deliver the document only after the roster is already in the client tree.
 	_net.client_arena.build_floor(floor_doc)
 	assert_object(_net.client_arena.actor_for_id("enemy:room:1:0:0")).is_not_null()
-	assert_object(_net.client_arena.actor_for_id("npc:room:0:1:0")).is_not_null()
+	assert_object(_net.client_arena.actor_for_id("npc:room:0:3:0")).is_not_null()
 
 
 func test_the_server_floor_document_reaches_a_remote_client_before_play_starts() -> void:
@@ -178,6 +178,7 @@ func test_the_server_floor_document_reaches_a_remote_client_before_play_starts()
 	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
 	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
 	floor_doc["spawns"] = []
+	floor_doc.erase("point_total")
 	floor_doc["events"] = []
 	_net.server_arena.build_floor(floor_doc)
 
@@ -214,6 +215,7 @@ func test_floor_clear_state_reaches_a_remote_stairs_marker() -> void:
 	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
 	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
 	floor_doc["spawns"] = []
+	floor_doc.erase("point_total")
 	floor_doc["events"] = []
 	_net.server_arena.build_floor(floor_doc)
 
@@ -248,6 +250,7 @@ func test_a_remote_peer_builds_the_checkpoint_marker() -> void:
 	await _net.pump_until(func() -> bool: return _net.server_api.get_peers().has(peer_id))
 	var floor_doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
 	floor_doc["spawns"] = []
+	floor_doc.erase("point_total")
 	floor_doc["events"] = []
 	_net.server_arena.build_floor(floor_doc)
 
