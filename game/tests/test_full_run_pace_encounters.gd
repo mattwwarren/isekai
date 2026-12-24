@@ -214,6 +214,39 @@ func test_a_dodged_or_countered_target_is_read_off_its_event() -> void:
 	assert_array(_last_end()["builds"]).is_equal([_build(rare, 3, [])])
 
 
+func test_a_body_is_read_once_a_fight_and_again_in_the_next() -> void:
+	var rare := _husk("enemy:rare", Vector2(40.0, 0.0), "rare", "enc:a", ["guard"])
+	_pace.begin_fight(0)
+	_sample()
+	rare.spends.append("might")
+	_sample()
+	_struck(rare)
+	assert_array(_last_end()["builds"]).is_equal([_build(rare, 3, ["guard"])])
+	_pace.begin_fight(0)
+	_sample()
+	assert_array(_last_end()["builds"]).is_equal([_build(rare, 3, ["guard", "might"])])
+
+
+func test_a_player_outside_any_arena_meets_no_build() -> void:
+	var rare := _husk("enemy:rare", Vector2(40.0, 0.0), "rare", "enc:a")
+	_arena.actors.remove_child(auto_free(_player))
+	_pace.begin_fight(0)
+	_struck(rare)
+	var floor_report := _close()
+	assert_int(floor_report["hostiles"]).is_equal(1)
+	_assert_absent(floor_report, RANK_KEYS)
+
+
+func test_a_counter_keeps_its_own_list_of_contributors() -> void:
+	var contributors: Array[String] = ["enemy:a"]
+	_pace.begin_fight(0)
+	_arena.turn_controller.clash_rung_landed.emit(
+		_player.actor_id, Clash.TURNED, {"pressure": 0.5, "contributors": contributors, "points": 0}
+	)
+	contributors.append("enemy:late")
+	assert_array(_last_end()["counters"][0]["contributors"]).is_equal(["enemy:a"])
+
+
 func test_a_legacy_fight_has_no_rank_keys_and_counter_keys_only_after_a_counter() -> void:
 	var plain := _husk("enemy:plain", Vector2(40.0, 0.0))
 	_pace.begin_fight(0)

@@ -369,8 +369,8 @@ func _on_strike_dealt(
 	target: Actor, damage: float, power: float, blocked: bool, damage_type: String
 ) -> void:
 	# Before the plain-strike filter: a lethal or blocked blow's target is met too.
-	if _open:
-		_meet(target)
+	# Outside a fight this needs no guard, since `begin_fight` drops what it kept.
+	_meet(target)
 	var spec_power := _player.verb_controller.modified_spec(VerbParams.STRIKE).power
 	if (
 		not _open
