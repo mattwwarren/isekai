@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 ## `test_observe_weakness.gd` cover the words themselves and where they stand in the open.
 
 const RankLook := preload("res://ui/rank_look.gd")
+const HudCover := preload("res://ui/hud_cover.gd")
 const WordRoom := preload("res://ui/word_room.gd")
 const DESKTOP := Vector2(1152.0, 648.0)
 const PHONE := Vector2(844.0, 390.0)
@@ -52,18 +53,22 @@ func test_on_a_phone_the_whole_stack_is_read_beside_and_below_the_player() -> vo
 		Vector2(0.0, -90.0),
 		Vector2(0.0, 70.0),
 	]:
-		for ranks: Array[String] in [["unique"] as Array[String], PACK]:
+		for ranks: Array[String] in [["unique"] as Array[String], PACK, HEAVIES]:
 			await _build(PHONE, ranks, at)
 			_assert_stack_is_read("%s at %s" % [ranks, at])
 			_arena.free()
 
 
-## The same bodies on a desktop screen, and one low enough for the battle bar.
+## The same bodies on a desktop screen: under the turn list, and low enough for the battle
+## bar.
 func test_on_a_desktop_the_whole_stack_is_read() -> void:
-	for at: Vector2 in [Vector2(-40.0, 70.0), Vector2(90.0, 0.0), Vector2(0.0, -120.0)]:
-		await _build(DESKTOP, PACK, at)
-		_assert_stack_is_read("pack at %s" % at)
-		_arena.free()
+	for at: Vector2 in [
+		Vector2(-40.0, 70.0), Vector2(90.0, 0.0), Vector2(0.0, -120.0), Vector2(0.0, -75.0)
+	]:
+		for ranks: Array[String] in [["unique"] as Array[String], PACK]:
+			await _build(DESKTOP, ranks, at)
+			_assert_stack_is_read("%s at %s" % [ranks, at])
+			_arena.free()
 
 
 ## A grunt in the row under the heavies has its own stack where they stand.
@@ -76,11 +81,13 @@ func test_a_body_under_another_has_its_stack_clear_of_it() -> void:
 
 
 func test_two_observed_bodies_do_not_share_a_place() -> void:
-	var bodies := await _build(PHONE, HEAVIES, Vector2(-90.0, 0.0))
-	_observe(bodies[1])
-	var stacks := _readout().placed_stacks()
-	assert_array(stacks).has_size(2)
-	assert_bool(_stack_rect(stacks[0]).intersects(_stack_rect(stacks[1]))).is_false()
+	for size: Vector2 in [DESKTOP, PHONE]:
+		var bodies := await _build(size, HEAVIES, Vector2(-90.0, 0.0))
+		_observe(bodies[1])
+		var stacks := _readout().placed_stacks()
+		assert_array(stacks).has_size(2)
+		assert_bool(_stack_rect(stacks[0]).intersects(_stack_rect(stacks[1]))).is_false()
+		_arena.free()
 
 
 ## In the open the stack stands where it always has, over the bars, with nothing drawn to
@@ -126,7 +133,8 @@ func test_a_moved_stack_still_closes_with_the_window() -> void:
 
 ## The social circles open over the middle of a phone's screen; the stack leaves them too.
 func test_the_stack_leaves_the_open_social_circles() -> void:
-	await _build(PHONE, PACK, Vector2(90.0, 0.0))
+	await _build(PHONE, ["unique"], Vector2(100.0, 60.0))
+	assert_array(Array(_readout().placed_stacks()[0]["link"])).is_empty()
 	_controls()._social_menu_open = true
 	var stack := _stack_rect(_readout().placed_stacks()[0])
 	var radius := TouchLayout.button_radius(_controls())
@@ -137,7 +145,7 @@ func test_the_stack_leaves_the_open_social_circles() -> void:
 
 ## A phone's body-state slot is a panel of its own, left in the band under the pools.
 func test_the_stack_leaves_the_body_state_slot() -> void:
-	await _build(PHONE, ["unique"], Vector2(-120.0, -64.0), -1)
+	await _build(PHONE, ["unique"], Vector2(-150.0, 10.0), -1)
 	var pool := _player.get_node(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
 	StatusSupport.six_states(_player)
 	StatusSupport.quiet(_player, pool)
@@ -147,6 +155,16 @@ func test_the_stack_leaves_the_body_state_slot() -> void:
 	_observe(_arena.actors.get_child(-1) as EnemySquare)
 	var stack := _stack_rect(_readout().placed_stacks()[0])
 	assert_bool(_on_screen(stack).intersects(slot)).is_false()
+
+
+## A small circle's cost chips hang below it, and are the button's as much as its name is.
+func test_the_cost_chips_are_part_of_the_buttons() -> void:
+	await _build(PHONE, ["grunt"], Vector2(90.0, 0.0), -1)
+	var rects := HudCover.world_rects(_player)
+	for action: String in _controls().visible_button_actions():
+		var chip := _controls().button_center(action) + Vector2(0.0, TouchVerbCost.SECOND_ROW_Y_PX)
+		var at := _viewport.get_canvas_transform().affine_inverse() * chip
+		assert_bool(rects.any(func(rect: Rect2) -> bool: return rect.has_point(at))).is_true()
 
 
 ## A grunt's empty word is no word: it holds no place, at the world's origin or elsewhere.
@@ -169,6 +187,9 @@ func test_a_place_prefers_the_body_then_its_usual_place() -> void:
 	var home := Rect2(170.0, 150.0, 60.0, 20.0)
 	var none: Array[Rect2] = []
 	assert_that(WordRoom.nearest(home, body, view, none, none)).is_equal(home)
+	# A clear usual place is kept, though there is room nearer the body.
+	var apart := Rect2(180.0, 220.0, 40.0, 40.0)
+	assert_that(WordRoom.nearest(home, apart, view, none, none)).is_equal(home)
 	# The right half of the usual place is taken, so it shifts left and no further.
 	var right: Array[Rect2] = [Rect2(215.0, 0.0, 185.0, 178.0)]
 	assert_that(WordRoom.nearest(home, body, view, right, none)).is_equal(
@@ -217,6 +238,23 @@ func test_a_word_the_battle_bar_would_cover_goes_over_the_bars() -> void:
 	var word := _word(bodies[0])
 	assert_float(word.end.y).is_less(_with_bars(bodies[0]).position.y)
 	assert_bool(word.intersects(_stack_rect(_readout().placed_stacks()[0]))).is_false()
+
+
+## Alone it is the bar and nothing else that has both corners. A phone has no such bar there.
+func test_only_a_bar_that_is_up_moves_a_word() -> void:
+	var low := await _build(DESKTOP, ["unique"], Vector2(-40.0, 80.0), -1)
+	assert_float(_word(low[0]).end.y).is_less(_with_bars(low[0]).position.y)
+	_arena.free()
+	var bodies := await _build(PHONE, ["unique"], Vector2(-60.0, 40.0), -1)
+	assert_float(_word(bodies[0]).position.x).is_greater(_drawn(bodies[0]).end.x)
+
+
+## The next body's bars are as much in the way as the body under them.
+func test_a_word_leaves_the_next_bodys_bars() -> void:
+	var bodies := await _build(DESKTOP, ["heavy"], Vector2(80.0, 0.0), -1)
+	var grunt := _stand("grunt", bodies[0].global_position + Vector2(30.0, 62.0), 1)
+	await _settle()
+	assert_bool(_word(bodies[0]).intersects(_with_bars(grunt))).is_false()
 
 
 ## Alone in the open, the word keeps its corner; a body to the lower right sends it to the
