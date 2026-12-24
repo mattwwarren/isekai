@@ -6,9 +6,9 @@ extends RefCounted
 
 ## How far apart the places tried are.
 const STEP_PX := 8.0
-## What a pixel off the usual place costs beside a pixel further from the body, so of two
-## places equally near it the one nearer the usual place wins.
-const DRIFT_COST := 0.1
+## What a pixel off the usual place costs beside a pixel further from the body. Enough that a
+## stack goes up over its body's own word sooner than off to its side.
+const DRIFT_COST := 0.25
 
 
 static func is_clear(rect: Rect2, view: Rect2, taken: Array[Rect2]) -> bool:

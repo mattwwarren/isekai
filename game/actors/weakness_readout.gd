@@ -152,7 +152,8 @@ static func placed_lines_over(body: Actor) -> Array[Dictionary]:
 
 
 ## Every stack `_draw()` puts on screen: its body, its lines as `placed_lines_over` gives
-## them, and `link`, the line that ties a moved stack to its body, else empty.
+## them, and `link`, the line that ties a stack moved off its body's column to the body, else
+## empty.
 ##
 ## A body with a spend line has its stack read whole wherever it stands on the screen: when a
 ## panel, another body or another word is in its place over the bars, it goes to the nearest
@@ -171,7 +172,7 @@ func placed_stacks() -> Array[Dictionary]:
 			for line: Dictionary in lines:
 				line["at"] += at.position - home.position
 		var link := PackedVector2Array()
-		if at != home:
+		if not _heads(at, home, body):
 			link = WordRoom.link(at, RankLook.drawn_rect_of(body).grow(-LINK_DOT_PX))
 		taken.append(at)
 		stacks.append({"body": body, "lines": lines, "link": link})
@@ -194,6 +195,13 @@ func _draw() -> void:
 				FONT_SIZE,
 				TEXT_COLOR
 			)
+
+
+## Whether the stack at `at` still reads as standing over `body` with nothing to tie it: no
+## lower than its usual place `home`, and centred within the body's width.
+static func _heads(at: Rect2, home: Rect2, body: Actor) -> bool:
+	var aside := absf(at.get_center().x - body.global_position.x)
+	return at.position.y <= home.position.y and aside < RankLook.half_extent_of(body)
 
 
 ## Where the stack at `home` over `body` can be read, clear of the stacks already placed.

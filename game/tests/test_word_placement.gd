@@ -115,6 +115,16 @@ func test_a_moved_stack_is_tied_to_its_own_body() -> void:
 	assert_int(_readout().z_index).is_greater(bodies[1].z_index)
 
 
+## Moved only up over its own word, a stack still heads its body's column, and a line would
+## only be drawn through that word.
+func test_a_stack_raised_over_its_own_word_is_not_tied() -> void:
+	var bodies := await _build(DESKTOP, PACK, Vector2(-100.0, 40.0))
+	var stack: Dictionary = _readout().placed_stacks()[0]
+	assert_float(_word(bodies[0]).end.y).is_less(_with_bars(bodies[0]).position.y)
+	assert_float(_stack_rect(stack).end.y).is_less(_word(bodies[0]).position.y)
+	assert_array(Array(stack["link"])).is_empty()
+
+
 ## The rule is for a body whose points bought something. One without keeps its weakness and
 ## lean where they have always been, panels or not.
 func test_a_body_with_no_spends_is_not_moved() -> void:
