@@ -491,7 +491,8 @@ opening a player's own dodge or parry leaves is a row of the status strip below.
 > the pull request.
 
 RFC 0021 B4 (#1290). A ranked enemy is drawn larger and carries one word at its
-lower right corner, before any fight. A plain one, the boss and the bravest carry no word. A unique's
+lower right corner, before any fight. The word gives way while a blow's own word or
+number crosses it. A plain one, the boss and the bravest carry no word. A unique's
 own name shows where the bravest's does: the target line and the break banner.
 
 While observe's window runs, an enemy also shows what its rank bought it, one word

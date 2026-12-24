@@ -80,6 +80,14 @@ func _ready() -> void:
 	_rank_label.position = RankLook.label_at(self)
 
 
+## On every peer. The rank word is for before the fight, so it gives way while a blow's
+## word or number crosses it, and comes back after.
+func _process(delta: float) -> void:
+	super(delta)
+	if not _rank_label.text.is_empty():
+		_rank_label.visible = not RankLook.is_crossed(_rank_label)
+
+
 ## One fixed physics step per frame, never the engine-reported `delta`: a count
 ## of physics frames is the same on every run and at every `--fixed-fps`, where
 ## a reported delta can stretch or shrink with load and time scale (#345).

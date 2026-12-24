@@ -33,6 +33,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	HitStop.reset()
+	DamageNumbers.clear()
 	EventSink.clear()
 	TestSupport.assert_input_flag_clear(self)
 
@@ -115,6 +116,63 @@ func test_the_word_clears_the_bodies_an_encounter_stands_beside_it() -> void:
 				. override_failure_message("%s's word meets the body at %s" % [rank, offset])
 				. is_false()
 			)
+
+
+## A player countered from further below has its own word float across the rank word, which
+## gives way for that long. The body's own clash word rises off its centre and never does.
+func test_the_word_gives_way_to_a_blows_word_that_crosses_it() -> void:
+	DamageNumbers.clear()
+	var body := _ranked("unique")
+	var word := _label(body)
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:below")
+	player.global_position = body.global_position + Vector2(0.0, 79.0)
+
+	_float_word(body, 1)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_bool(word.visible).override_failure_message("its own reaction").is_true()
+
+	_float_word(player, 2)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_bool(word.visible).override_failure_message("the striker's rung").is_false()
+
+	DamageNumbers.clear()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_bool(word.visible).override_failure_message("once it is gone").is_true()
+
+
+## The word is watched on top of what every body does each frame, not in place of it.
+func test_a_ranked_body_still_updates_its_bars() -> void:
+	var body := _ranked("rare")
+	body.hp = body.hp_max * 0.5
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var bar := body.get_node("HpBar") as ProgressBar
+	assert_float(bar.value / bar.max_value).is_equal_approx(0.5, 0.01)
+
+
+## A grunt has no word to bring back.
+func test_a_grunts_empty_word_stays_hidden() -> void:
+	var grunt := _ranked("grunt")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_bool(_label(grunt).visible).is_false()
+
+
+## A recycled label keeps the width of the longest thing it said; only its text counts.
+func test_a_short_word_on_a_wide_label_does_not_move_the_rank_word() -> void:
+	DamageNumbers.clear()
+	var body := _ranked("rare")
+	var word := _label(body)
+	_float_word(body, 0)
+	var floating: Label = DamageNumbers.live_labels()[0]
+	floating.text = "1"
+	floating.global_position = word.global_position - Vector2(20.0, 0.0)
+	floating.size = Vector2(200.0, 23.0)
+	assert_bool(RankLook.is_crossed(word)).is_false()
+	DamageNumbers.clear()
 
 
 # --- The size -------------------------------------------------------------------
@@ -344,3 +402,9 @@ func _preview(body: EnemySquare) -> WindupPreview:
 func _drawn_scale(body: EnemySquare) -> Vector2:
 	body._update_body_visual()
 	return (body.get_node("VisualOffset/Body") as ColorRect).scale
+
+
+## A clash word over `body`, `row` rows up, as `HitFeedbackComponent` raises one.
+func _float_word(body: Actor, row: int) -> void:
+	var params := body.feedback_params
+	DamageNumbers.request_text(body, "Backlash", params.clash_word_color, 900, row)

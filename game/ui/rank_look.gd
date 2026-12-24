@@ -48,6 +48,17 @@ static func label_at(body: Actor) -> Vector2:
 	return Vector2.ONE * half_extent_of(body) + LABEL_GAP
 
 
+## Whether a word or number floating off a blow crosses `word`. A body can be struck from,
+## and the striker's own word float over, any side of it, so no fixed place is clear.
+## `DamageNumbers` recycles its labels at their last width, so the text's own is measured.
+static func is_crossed(word: Label) -> bool:
+	var taken := word.get_global_rect()
+	for floating: Label in DamageNumbers.live_labels():
+		if taken.intersects(Rect2(floating.global_position, floating.get_minimum_size())):
+			return true
+	return false
+
+
 ## One word a purchase, in the order they were bought, repeats kept.
 static func spend_line(spends: Array[String]) -> String:
 	var words := PackedStringArray()
