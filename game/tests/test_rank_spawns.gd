@@ -38,10 +38,10 @@ func test_both_bodies_of_a_heavy_entry_carry_its_fields() -> void:
 		assert_array(heavy.spends).is_equal(["might", "guard"])
 		assert_float(heavy.speed).is_equal(1.0)
 		assert_str(heavy.unique_name).is_empty()
+		assert_str(heavy.persona_name).is_empty()
 
 
-## The name is kept apart: showing it is B4's, so neither the display name nor the
-## node's id-derived name takes it.
+## The display name is the unique's own (RFC 0021 B4); the node keeps its id-derived name.
 func test_a_unique_carries_its_name_and_its_speed() -> void:
 	_arena.build_floor(_fixture(POINTS_FIXTURE))
 	var unique := _body(UNIQUE_ID)
@@ -49,13 +49,15 @@ func test_a_unique_carries_its_name_and_its_speed() -> void:
 	assert_int(unique.points).is_equal(3)
 	assert_float(unique.speed).is_equal(2.0)
 	assert_str(unique.unique_name).is_equal("Harrow of the Ninth Kennel")
-	assert_str(unique.persona_name).is_empty()
+	assert_str(unique.persona_name).is_equal("Harrow of the Ninth Kennel")
+	assert_str(unique.persona_id).is_empty()
 	assert_str(String(unique.name)).is_equal("Enemy_enemy_room_3_1_0")
 
 
 func test_an_unranked_spawn_keeps_every_default() -> void:
 	_arena.build_floor(_fixture(POINTS_FIXTURE))
 	_assert_defaults(_body(UNRANKED_ID))
+	assert_str(_body(UNRANKED_ID).persona_name).is_empty()
 
 
 func test_a_speed_with_no_rank_is_honoured() -> void:

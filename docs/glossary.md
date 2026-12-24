@@ -35,7 +35,7 @@ the rows follow from the source.
 | what fires a skill | trigger | Triggers when you are hit. |
 | the downed payer's pool | max HP | Pays from your max HP. |
 | a hostile actor | enemy | An enemy is near. |
-| a non-hostile actor | NPC (already on screen, `actors/verb_telegraph_component.gd:285`, `ui/conversation_screen.gd:188`) | The NPC is listening. |
+| a non-hostile actor | NPC (already on screen, `actors/verb_telegraph_component.gd:286`, `ui/conversation_screen.gd:188`) | The NPC is listening. |
 | the four pools | HP, will, mana, body (bare, as the pool's name; `actors/body_component.gd:15`) | Body 12/12 |
 | the points a level-up gives to place on the six attributes | attribute point | Attribute points to place: 3 |
 | an attribute's two parts | from play, placed | Strength: 57 (from play 52, placed 5) |
@@ -484,6 +484,33 @@ opening a player's own dodge or parry leaves is a row of the status strip below.
 | `lean_dodge` | leans to dodge |
 | `lean_block` | leans to block |
 | `lean_counter` | leans to counter |
+
+## Ranks and builds
+
+> **PROPOSED**, with the rest of this file: the operator approves these words on
+> the pull request.
+
+RFC 0021 B4 (#1290). A ranked enemy is drawn larger and carries one word under it,
+before any fight. A plain one, the boss and the bravest carry no word. A unique's
+own name shows where the bravest's does: the target line and the break banner.
+
+While observe's window runs, an enemy also shows what its rank bought it, one word
+a purchase, in order, repeats kept (`fast, fast, crushing`), above what it leans to
+and its weakness. No points, rate or pressure is shown.
+
+The words live in `ui/rank_look.gd` (`RANK_WORDS`, `SPEND_WORDS`), and `rank_words`
+in `game/tests/fixtures/plain_words.json` lists them all;
+`game/tests/test_plain_words.gd` holds the three alike.
+
+| Key | Say |
+| --- | --- |
+| `heavy` | Heavy |
+| `rare` | Rare |
+| `unique` | Unique |
+| `might` | strong |
+| `speed` | fast |
+| `guard` | tough |
+| `big_blow` | crushing |
 
 ## The status strip
 
