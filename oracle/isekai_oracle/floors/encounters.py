@@ -30,19 +30,23 @@ Every draw is ``keyed_random`` on the floor, the encounter or the entry, never a
 shared per-floor stream (``keyed_rng``), and an entry's attribute block is
 ``stat_block``'s own draw keyed on the entry instead of the room.
 
-``contract/fixtures/point_pool/01_tables.json`` holds these constants for the
-game's offline generator (B3); ``tests/unit/floors/test_point_pool_parity.py``
-ties the two, and a retune edits both. The numbers are starting tuning for E1.
+``contract/fixtures/point_pool/01_tables.json`` holds these constants for both
+runtimes: ``tests/unit/floors/test_point_pool_parity.py`` ties this side to it and
+``game/tests/test_local_encounters.gd`` the game's offline twin,
+``game/floors/local_encounters.gd`` (B3), and a retune edits all three. The
+numbers are starting tuning for E1.
 """
 
 from __future__ import annotations
 
+import math
 import random
 from collections import Counter
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from isekai_oracle.balance import fight, stats
 from isekai_oracle.balance.gap import gap
 from isekai_oracle.contract.common import ActorKind
 from isekai_oracle.contract.floor import (
@@ -80,8 +84,6 @@ RARE_GRUNTS_MAX = 4
 BIAS_WEIGHT = 3
 """What the floor's biased mix weighs in the draw; each other mix weighs 1."""
 UNIQUE_CHANCE = 0.1
-EXPECTED_STRIKE = 12
-"""What one plain player strike is taken to deal, on every floor until B3 applies T2's table."""
 RANK_STRIKES: dict[Rank, int] = {"grunt": 1, "heavy": 2, "rare": 5, "unique": 5}
 """How many expected strikes a body of each rank stands up to."""
 HP_MARGIN = (5, 6)
@@ -93,7 +95,7 @@ SPEED_BASE = 1.0
 SPEED_STEP = 0.5
 GUARD_CON = 8
 GRUNT_CON_MARGIN = 8
-"""How far past the floor's attribute base a grunt's ``con`` may stand and still fall to one expected strike."""
+"""How far past the floor's attribute base a grunt's ``con`` may stand and still fall to one equal-footing strike."""
 
 BIAS_KIND = "point-bias"
 PLACEMENT_KIND = "point-placement"
@@ -142,9 +144,15 @@ def encounter_cap(floor: int) -> int:
     return next((cap for last_floor, cap in ENCOUNTER_CAPS if floor <= last_floor), ENCOUNTER_CAP_DEEP)
 
 
-def expected_strike(_floor: int) -> int:
-    """What one plain player strike is taken to deal on ``floor``: flat until B3 applies T2's per-floor table."""
-    return EXPECTED_STRIKE
+def expected_strike(floor: int) -> int:
+    """What one plain strike of an untrained player deals to a body at ``floor``'s attribute base, rounded down.
+
+    T2's L0 formula: the game's own strike arithmetic at a neutral ``str``. The
+    base is held to the scale, so the figure stops falling at floor 54.
+    """
+    con = min(ATTRIBUTE_SCALE_MAX, curves.attribute_base(floor))
+    opposed = fight.STRIKE_OPPOSITION_FACTOR * gap(ATTRIBUTE_NEUTRAL, con)
+    return math.floor(stats.PLAYER_STATS[stats.STRIKE_POWER] * opposed)
 
 
 def rank_hp_max(floor: int, rank: Rank) -> int:
@@ -160,7 +168,7 @@ def resolve_build(floor: int, rank: Rank, block: AttributeBlock | None, spends: 
     stopping at the scale, and ``speed`` quickens. ``big_blow`` moves no number
     here: the game reads it off ``spends`` (B2). A grunt's ``con``, whatever
     raised it, is held within ``GRUNT_CON_MARGIN`` of the floor's base, so it
-    still falls to one expected strike.
+    still falls to one plain strike at equal footing.
     """
     attributes = block or AttributeBlock.model_validate(dict.fromkeys(AttributeBlock.model_fields, ATTRIBUTE_NEUTRAL))
     might = spends.count("might")

@@ -1,5 +1,5 @@
 {
-  "_reason": "The point pool parity vectors (RFC 0021 A1): the constants the oracle spends a floor's points on encounters with (oracle/isekai_oracle/floors/encounters.py), for the game's offline generator to re-type (B3). test_point_pool_parity.py prints the expected JSON on a mismatch. Only constants port, never the draws (Python's random is not bit-portable to Godot), so no stream is named here. pool = pool_base + pool_per_floor * floor. An encounter's cap is the first encounter_caps row whose last_floor is not below the floor, else encounter_cap_deep. hp_max = hp_margin[0] * rank_strikes * expected_strike / hp_margin[1], rounded down. A spend with no spend_caps entry is bounded by its rank's points alone. by_floor's strike_power is before any might. A retune edits this file and the oracle in the same change, and the game's generator once B3 ships.",
+  "_reason": "The point pool parity vectors (RFC 0021 A1, B3): the constants both runtimes spend a floor's points on encounters with, the oracle in oracle/isekai_oracle/floors/encounters.py and the game's offline generator in game/floors/local_encounters.gd. test_point_pool_parity.py prints the expected JSON on a mismatch and test_local_encounters.gd holds the game to the same file. Only constants port, never the draws (Python's random is not bit-portable to Godot), so no stream is named here. pool = pool_base + pool_per_floor * floor. An encounter's cap is the first encounter_caps row whose last_floor is not below the floor, else encounter_cap_deep. con_base is the floor's attribute base, held to the scale's 100. expected_strike = plain_strike.power * plain_strike.factor * gap(plain_strike.str, con_base), rounded down. hp_max = hp_margin[0] * rank_strikes * expected_strike / hp_margin[1], rounded down. A spend with no spend_caps entry is bounded by its rank's points alone. by_floor's strike_power is before any might. A retune edits this file, the oracle and the game in the same change.",
   "pool_base": 20,
   "pool_per_floor": 2,
   "encounter_caps": [
@@ -14,7 +14,7 @@
   "rare_grunts_max": 4,
   "bias_weight": 3,
   "unique_chance": 0.1,
-  "expected_strike": 12,
+  "plain_strike": { "str": 50, "power": 12, "factor": 2.0 },
   "rank_points": { "grunt": 1, "heavy": 2, "rare": 3, "unique": 3 },
   "rank_strikes": { "grunt": 1, "heavy": 2, "rare": 5, "unique": 5 },
   "hp_margin": [5, 6],
@@ -28,12 +28,22 @@
   "grunt_con_margin": 8,
   "neutral_attribute": 50,
   "by_floor": [
-    { "floor": 0, "pool": 20, "cap": 4, "strike_power": 9, "hp_max": { "grunt": 10, "heavy": 20, "rare": 50, "unique": 50 } },
-    { "floor": 1, "pool": 22, "cap": 4, "strike_power": 9, "hp_max": { "grunt": 10, "heavy": 20, "rare": 50, "unique": 50 } },
-    { "floor": 2, "pool": 24, "cap": 6, "strike_power": 9, "hp_max": { "grunt": 10, "heavy": 20, "rare": 50, "unique": 50 } },
-    { "floor": 4, "pool": 28, "cap": 6, "strike_power": 9, "hp_max": { "grunt": 10, "heavy": 20, "rare": 50, "unique": 50 } },
-    { "floor": 5, "pool": 30, "cap": 7, "strike_power": 10, "hp_max": { "grunt": 10, "heavy": 20, "rare": 50, "unique": 50 } },
-    { "floor": 9, "pool": 38, "cap": 7, "strike_power": 12, "hp_max": { "grunt": 10, "heavy": 20, "rare": 50, "unique": 50 } },
-    { "floor": 15, "pool": 50, "cap": 7, "strike_power": 15, "hp_max": { "grunt": 10, "heavy": 20, "rare": 50, "unique": 50 } }
+    { "floor": 0, "pool": 20, "cap": 4, "strike_power": 9, "con_base": 50, "expected_strike": 12, "hp_max": { "grunt": 10, "heavy": 20, "rare": 50, "unique": 50 } },
+    { "floor": 1, "pool": 22, "cap": 4, "strike_power": 9, "con_base": 50, "expected_strike": 12, "hp_max": { "grunt": 10, "heavy": 20, "rare": 50, "unique": 50 } },
+    { "floor": 2, "pool": 24, "cap": 6, "strike_power": 9, "con_base": 50, "expected_strike": 12, "hp_max": { "grunt": 10, "heavy": 20, "rare": 50, "unique": 50 } },
+    { "floor": 4, "pool": 28, "cap": 6, "strike_power": 9, "con_base": 50, "expected_strike": 12, "hp_max": { "grunt": 10, "heavy": 20, "rare": 50, "unique": 50 } },
+    { "floor": 5, "pool": 30, "cap": 7, "strike_power": 10, "con_base": 51, "expected_strike": 11, "hp_max": { "grunt": 9, "heavy": 18, "rare": 45, "unique": 45 } },
+    { "floor": 8, "pool": 36, "cap": 7, "strike_power": 11, "con_base": 54, "expected_strike": 11, "hp_max": { "grunt": 9, "heavy": 18, "rare": 45, "unique": 45 } },
+    { "floor": 9, "pool": 38, "cap": 7, "strike_power": 12, "con_base": 55, "expected_strike": 10, "hp_max": { "grunt": 8, "heavy": 16, "rare": 41, "unique": 41 } },
+    { "floor": 10, "pool": 40, "cap": 7, "strike_power": 12, "con_base": 56, "expected_strike": 10, "hp_max": { "grunt": 8, "heavy": 16, "rare": 41, "unique": 41 } },
+    { "floor": 15, "pool": 50, "cap": 7, "strike_power": 15, "con_base": 61, "expected_strike": 9, "hp_max": { "grunt": 7, "heavy": 15, "rare": 37, "unique": 37 } },
+    { "floor": 20, "pool": 60, "cap": 7, "strike_power": 17, "con_base": 66, "expected_strike": 8, "hp_max": { "grunt": 6, "heavy": 13, "rare": 33, "unique": 33 } },
+    { "floor": 30, "pool": 80, "cap": 7, "strike_power": 22, "con_base": 76, "expected_strike": 6, "hp_max": { "grunt": 5, "heavy": 10, "rare": 25, "unique": 25 } },
+    { "floor": 31, "pool": 82, "cap": 7, "strike_power": 23, "con_base": 77, "expected_strike": 6, "hp_max": { "grunt": 5, "heavy": 10, "rare": 25, "unique": 25 } },
+    { "floor": 37, "pool": 94, "cap": 7, "strike_power": 26, "con_base": 83, "expected_strike": 5, "hp_max": { "grunt": 4, "heavy": 8, "rare": 20, "unique": 20 } },
+    { "floor": 53, "pool": 126, "cap": 7, "strike_power": 34, "con_base": 99, "expected_strike": 2, "hp_max": { "grunt": 1, "heavy": 3, "rare": 8, "unique": 8 } },
+    { "floor": 54, "pool": 128, "cap": 7, "strike_power": 34, "con_base": 100, "expected_strike": 2, "hp_max": { "grunt": 1, "heavy": 3, "rare": 8, "unique": 8 } },
+    { "floor": 55, "pool": 130, "cap": 7, "strike_power": 35, "con_base": 100, "expected_strike": 2, "hp_max": { "grunt": 1, "heavy": 3, "rare": 8, "unique": 8 } },
+    { "floor": 100, "pool": 220, "cap": 7, "strike_power": 57, "con_base": 100, "expected_strike": 2, "hp_max": { "grunt": 1, "heavy": 3, "rare": 8, "unique": 8 } }
   ]
 }
