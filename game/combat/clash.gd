@@ -276,11 +276,31 @@ static func stamp(ctx: Dictionary, effective: VerbSpec) -> void:
 ## by reach at this moment and never by horde group (D-GROUP). A pure read: a
 ## joining body pays nothing and emits nothing.
 static func pressure(striker: Actor, countering: Actor) -> float:
-	var total := _press_of(countering, striker)
+	var total := 0.0
+	for body: Actor in _pressers(striker, countering):
+		total += _press_of(body, striker)
+	return total
+
+
+## Who `pressure` sums: `countering`, then each peer that joins it, in that order.
+static func _pressers(striker: Actor, countering: Actor) -> Array[Actor]:
+	var pressers: Array[Actor] = [countering]
 	for peer: Actor in countering.peers():
 		if peer != striker and _joins(peer, striker):
-			total += _press_of(peer, striker)
-	return total
+			pressers.append(peer)
+	return pressers
+
+
+## What `clash_rung_landed` says of one counter: `total`, who pressed, and the rank
+## points among them, which an unranked body adds nothing to.
+static func _measure(striker: Actor, countering: Actor, total: float) -> Dictionary:
+	var contributors: Array[String] = []
+	var points := 0
+	for body: Actor in _pressers(striker, countering):
+		contributors.append(body.actor_id)
+		if body is EnemySquare:
+			points += (body as EnemySquare).points
+	return {"pressure": total, "contributors": contributors, "points": points}
 
 
 ## The highest rung whose threshold `total` reaches.
@@ -300,7 +320,7 @@ static func rung_for(total: float) -> String:
 static func land_rung(striker: Actor, countering: Actor, total: float) -> String:
 	var rung := rung_for(total)
 	var turns := Arena.containing(countering).turn_controller
-	turns.clash_rung_landed.emit(striker.actor_id, rung)
+	turns.clash_rung_landed.emit(striker.actor_id, rung, _measure(striker, countering, total))
 	_announce(striker, rung)
 	match rung:
 		STUMBLE:

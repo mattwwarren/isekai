@@ -20,7 +20,8 @@ extends Node
 ## `FULL_RUN_RESULT` ends with a `pace` object (`FullRunPace`): per floor, the
 ## fights, turns, presses, skills fired, strikes by outcome and hostiles, with
 ## their ratios, the pools at each fight's end and what each fight cost the body
-## (RFC 0021 T1). It is measured, never gated.
+## (RFC 0021 T1), and the ranked bodies met and each counter's pressure (T3). It is
+## measured, never gated.
 ## `ledger_path` (`--bot-ledger=`) seeds the body's ledger from a recorded export
 ## first (`FullRunLedger`), and is refused with `ledger:oracle-active` while the
 ## oracle link is live.

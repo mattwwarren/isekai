@@ -13,8 +13,10 @@ signal phase_changed(phase: Phase, turn_number: int)
 signal beat_playback_started(duration_ms: int, turn_number: int)
 ## A drawn counter landed `rung` (`Clash.RUNGS`) on `striker_id` (RFC 0020 B2). Fires
 ## on the authority only, before the rung's cost is applied. No Event carries the
-## rung yet, so this is how the bot report learns it.
-signal clash_rung_landed(striker_id: String, rung: String)
+## rung yet, so this is how the bot report learns it. `measure` is read at that same
+## moment: `pressure` (float), `contributors` (actor ids, the counterer first) and
+## `points` (int, the rank points among them, 0 when none is ranked).
+signal clash_rung_landed(striker_id: String, rung: String, measure: Dictionary)
 
 enum Phase { PLAYER, ENEMY }
 
