@@ -39,6 +39,8 @@ ranked body. The four used:
 ## How it was captured
 
 - **Revision.** `dev/1290` at `e9b22fbd`, Godot 4.7.2, on a desktop display.
+  The code that places observe's lines was split up afterwards; the desktop observe
+  frame was taken again from that code and is identical, pixel for pixel.
 - **Tool.** `game/tools/rank_capture/`, a scripted arena: the real arena, floor
   builder, spawner, turn clock and player surfaces, without the bootstrap or an
   oracle.
