@@ -211,7 +211,7 @@ and corridor.
   body is under one.
 - Nothing holds a word to its last place, so it can jump while bodies or the camera move.
 - Observe's lines do not avoid damage and clash words, the big blow's diamond, the break
-  banner or the teach prompt. Neither kind of word avoids the panel that replaces the
-  battle bar while the player is downed.
+  banner or the teach prompt. Neither kind of word avoids the desktop downed panel, which
+  stands taller than the battle bar.
 - Only a body with a spend line has its lines moved. One without keeps the old place.
 - Touch is a phone's logical size, 844x390, not a capture from a device.
