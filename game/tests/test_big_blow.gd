@@ -193,6 +193,7 @@ func test_a_target_out_of_reach_makes_the_blow_miss() -> void:
 	_assert_progress(2, true)
 	assert_bool(_enemy.is_staggered()).is_true()
 	assert_int(_enemy.owed_blow_until_turn).is_equal(3)
+	assert_bool(_enemy.big_blow_tell).is_false()
 
 
 func test_a_strike_refused_for_more_than_range_spends_nothing() -> void:
@@ -322,6 +323,19 @@ func test_a_double_beat_out_of_reach_spends_both_owed_and_missed_actions() -> vo
 	assert_bool(_enemy.big_blow.spent).is_true()
 	assert_int(_enemy.turns_taken).is_equal(2)
 	assert_bool(_enemy.is_staggered()).is_false()
+
+
+## Due twice out of reach with one action owed: the second due action is not forced.
+func test_only_the_one_owed_action_is_forced() -> void:
+	_turns.begin_battle(_player)
+	_move(2)
+	_step_away()
+	_enemy.speed = 2.0
+	_turns._cancel_pending_attacks()
+	_turns._prepare_attacks(_player)
+	assert_array(_turns._owed_turns).has_size(2)
+	_move()
+	assert_int(_enemy.turns_taken).is_equal(3)
 
 
 func test_a_cancelled_beat_forgets_the_turns_it_owed() -> void:

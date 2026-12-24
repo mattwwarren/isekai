@@ -98,8 +98,8 @@ func _draw() -> void:
 			Rect2(to_local(rect.position), rect.size), params.windup_outline_color, false, width
 		)
 	var diamond := big_blow_points()
-	if not diamond.is_empty():
-		draw_polyline(diamond, BIG_BLOW_COLOR, BIG_BLOW_WIDTH_PX)
+	for index: int in range(1, diamond.size()):
+		draw_line(diamond[index - 1], diamond[index], BIG_BLOW_COLOR, BIG_BLOW_WIDTH_PX)
 	var kind := preview_kind()
 	if kind == KIND_NONE:
 		return
