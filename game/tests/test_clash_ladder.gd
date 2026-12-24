@@ -17,6 +17,8 @@ var _player: PlayerActor
 var _husks: Array[EnemySquare] = []
 ## `[striker id, rung]` for each rung the arena announced.
 var _rungs: Array = []
+## The measurement each of those carried (RFC 0021 T3).
+var _measures: Array[Dictionary] = []
 
 
 func before_test() -> void:
@@ -92,6 +94,35 @@ func test_a_ranked_peer_out_of_reach_adds_nothing() -> void:
 	assert_float(Clash.pressure(_player, _husks[0])).is_equal_approx(1.5, 0.0001)
 	_countered_strike()
 	assert_array(_rungs).is_equal([[_player.actor_id, Clash.STUMBLE]])
+
+
+func test_a_counter_is_measured_with_who_pressed_and_their_points() -> void:
+	_stand_up(3, 50)
+	_husks[0].rank = "rare"
+	_husks[2].rank = "rare"
+	_husks[2].global_position = Vector2(400.0, 0.0)
+	Clash.answer_counter(_player, _husks[0])
+	assert_array(_measures).is_equal(
+		[{"pressure": 2.0, "contributors": [_husks[0].actor_id, _husks[1].actor_id], "points": 3}]
+	)
+
+
+func test_a_countered_strike_is_measured_as_pressure_reads_it_before_the_rung_costs() -> void:
+	_stand_up(3, CHIP_STR)
+	var expected := Clash.pressure(_player, _husks[0])
+	var at_emit: Array = []
+	_arena.turn_controller.clash_rung_landed.connect(
+		func(_striker: String, _rung: String, _measure: Dictionary) -> void:
+			at_emit.append_array([_player.hp, _player.is_staggered()])
+	)
+	_countered_strike()
+	assert_array(_rungs).is_equal([[_player.actor_id, Clash.CHIP]])
+	assert_float(_measures[0]["pressure"]).is_equal(expected)
+	assert_array(_measures[0]["contributors"]).is_equal(
+		[_husks[0].actor_id, _husks[1].actor_id, _husks[2].actor_id]
+	)
+	assert_int(_measures[0]["points"]).is_equal(0)
+	assert_array(at_emit).is_equal([ROOMY_HP, false])
 
 
 ## The weights a legacy floor has always had. The boss keeps its own even if it were
@@ -452,12 +483,15 @@ func _stand_up(count: int, strength := 50, first_id := "enemy:0") -> void:
 		_arena.free()
 	EventSink.clear()
 	_rungs = []
+	_measures = []
 	_husks = []
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_arena.clash_enabled = true
 	_arena.turn_controller.clash_rung_landed.connect(
-		func(striker_id: String, rung: String) -> void: _rungs.append([striker_id, rung])
+		func(striker_id: String, rung: String, measure: Dictionary) -> void:
+			_rungs.append([striker_id, rung])
+			_measures.append(measure)
 	)
 	_player = TestSupport.make_player()
 	_arena.actors.add_child(_player, true)

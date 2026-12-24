@@ -27,6 +27,13 @@ extends RefCounted
 ## strikes cost it, from `TurnBasedCombat.clash_rung_landed`; like the strike buckets,
 ## another body's are left out. The counts are measured, never gated.
 ##
+## Encounters (RFC 0021 T3, #1288), per fight and per floor. `builds` holds each ranked
+## body met, read once a fight as it is sampled, struck or named by a strike Event, and
+## `points`, `ranks`, `spends` and `encounters` are read off those. `counters` holds each
+## counter of the player's strikes in order, with `points_in_reach` where a contributor
+## was ranked, and `peak_pressure` is their highest. Pressure is not rounded, so no value
+## seems to cross a ladder threshold. A key with nothing observed is left out, not zeroed.
+##
 ## What a fight cost the player (RFC 0021 T1, #1282), per fight and per floor, read off
 ## local signals where each cost lands, so a spend and a refund in one turn both show:
 ## `hp_lost` (never the overkill), `hp_healed` and `heal_wasted` (the defeat heal and what
@@ -61,6 +68,8 @@ const DOWNINGS := "downings"
 const OPENINGS_SPENT := "openings_spent"
 const ANSWER_FIELDS := {VerbParams.DODGE: "dodges", VerbParams.BLOCK: "blocks"}
 const PLAIN_STRIKES := "plain_strikes"
+const BUILDS := "builds"
+const COUNTERS := "counters"
 
 ## Insertion-ordered: floors appear in the report in first-seen order.
 var _floors: Dictionary = {}
@@ -83,6 +92,10 @@ var _open_plain_strikes: Array = []
 var _pending_strike: Dictionary = {}
 ## Hostile actor ids of the open fight, used as a set.
 var _open_hostiles: Dictionary = {}
+## Actor id to the build of a ranked body seen in the open fight.
+var _open_builds: Dictionary = {}
+## One entry per counter of the player's strikes in the open fight, in order.
+var _open_counters: Array = []
 ## Reacting actor id to reaction verb, since the player's last turn action.
 var _reactions: Dictionary = {}
 var _player: Actor = null
@@ -150,6 +163,8 @@ func begin_fight(floor: int) -> void:
 	_open_plain_strikes = []
 	_pending_strike = {}
 	_open_hostiles = {}
+	_open_builds = {}
+	_open_counters = []
 	_reactions = {}
 	_snapshot = []
 
@@ -214,6 +229,8 @@ func end_fight(mana: float, body: float) -> void:
 		(_floors[key] as Dictionary).merge(_zero_costs())
 		_floors[key]["hostiles"] = 0
 		_floors[key][PLAIN_STRIKES] = []
+		_floors[key][BUILDS] = []
+		_floors[key][COUNTERS] = []
 	var bucket: Dictionary = _floors[key]
 	bucket["fights"] = int(bucket["fights"]) + 1
 	bucket["turns"] = int(bucket["turns"]) + _open_turns
@@ -239,6 +256,13 @@ func end_fight(mana: float, body: float) -> void:
 		end[field] = snappedf(_open_costs[field], RATIO_DECIMALS)
 	(bucket[PLAIN_STRIKES] as Array).append_array(_open_plain_strikes)
 	end[PLAIN_STRIKES] = _open_plain_strikes
+	var builds: Array = []
+	for id: String in _open_hostiles:
+		if _open_builds.has(id):
+			builds.append(_open_builds[id])
+	(bucket[BUILDS] as Array).append_array(builds.duplicate(true))
+	(bucket[COUNTERS] as Array).append_array(_open_counters.duplicate(true))
+	end.merge(_encounter_figures(builds, _open_counters))
 	(bucket["ends"] as Array).append(end)
 	_open = false
 
@@ -254,7 +278,8 @@ func poll(turn_index: int, mana: float, body: float) -> void:
 
 ## Per-floor buckets keyed by `str(floor)`, in first-seen order. Each bucket
 ## carries the integer counts (so a reader can recompute any ratio), the three
-## ratios, the costs, the plain strikes, and one `ends` entry per completed fight.
+## ratios, the costs, the plain strikes, the encounter figures it observed, and one
+## `ends` entry per completed fight.
 func report() -> Dictionary:
 	var out := {}
 	for key: String in _floors:
@@ -288,6 +313,9 @@ func report() -> Dictionary:
 		for field: String in COST_FIELDS:
 			out[key][field] = snappedf(bucket[field], RATIO_DECIMALS)
 		out[key][PLAIN_STRIKES] = (bucket[PLAIN_STRIKES] as Array).duplicate(true)
+		var builds := (bucket[BUILDS] as Array).duplicate(true)
+		var counters := (bucket[COUNTERS] as Array).duplicate(true)
+		out[key].merge(_encounter_figures(builds, counters))
 	return out
 
 
@@ -299,13 +327,23 @@ func _on_phase_changed(phase: TurnBasedCombat.Phase, turn_number: int) -> void:
 		if _open and _player != null:
 			for id: String in FullRunTargets.hostile_ids_in_reach(_player):
 				_open_hostiles[id] = true
+				_meet_id(id)
 	elif phase == TurnBasedCombat.Phase.ENEMY:
 		note_turn()
 
 
-func _on_clash_rung_landed(striker_id: String, rung: String) -> void:
-	if _open and (_player == null or striker_id == _player.actor_id):
-		_open_rungs[RUNG_FIELD % rung] += 1
+func _on_clash_rung_landed(striker_id: String, rung: String, measure: Dictionary) -> void:
+	if not _open or (_player != null and striker_id != _player.actor_id):
+		return
+	_open_rungs[RUNG_FIELD % rung] += 1
+	var counter := {
+		"rung": rung,
+		"pressure": float(measure["pressure"]),
+		"contributors": (measure["contributors"] as Array).duplicate(),
+	}
+	if int(measure["points"]) > 0:
+		counter["points_in_reach"] = int(measure["points"])
+	_open_counters.append(counter)
 
 
 func _on_hp_lost(amount: float, emptied: bool) -> void:
@@ -330,6 +368,9 @@ func _add_cost(amount: float, field: String) -> void:
 func _on_strike_dealt(
 	target: Actor, damage: float, power: float, blocked: bool, damage_type: String
 ) -> void:
+	# Before the plain-strike filter: a lethal or blocked blow's target is met too.
+	# Outside a fight this needs no guard, since `begin_fight` drops what it kept.
+	_meet(target)
 	var spec_power := _player.verb_controller.modified_spec(VerbParams.STRIKE).power
 	if (
 		not _open
@@ -390,11 +431,67 @@ func _note_strike(event: Dictionary) -> void:
 	if target == null:
 		return
 	_open_hostiles[str(target)] = true
+	_meet_id(str(target))
 	var reaction := str(_reactions.get(str(target), ""))
 	if not reaction.is_empty():
 		_open_strikes[STRIKE_BUCKET_BY_REACTION[reaction]] += 1
 	elif str(event.get(ContractVocabulary.EVENT_OUTCOME_FIELD, "")) == "success":
 		_open_strikes[STRIKES_LANDED] += 1
+
+
+## The body `actor_id` names beside the player, if there is one to read.
+func _meet_id(actor_id: String) -> void:
+	if _player == null:
+		return
+	var arena := Arena.containing(_player)
+	if arena != null:
+		_meet(arena.actor_for_id(actor_id))
+
+
+## Keeps what a ranked body was the first time the open fight sees it.
+func _meet(body: Actor) -> void:
+	var enemy := body as EnemySquare
+	if enemy == null or enemy.points == 0 or _open_builds.has(enemy.actor_id):
+		return
+	_open_builds[enemy.actor_id] = {
+		"actor": enemy.actor_id,
+		"encounter": enemy.encounter,
+		"archetype": enemy.archetype,
+		"rank": enemy.rank,
+		"points": enemy.points,
+		"spends": enemy.spends.duplicate(),
+	}
+
+
+## The encounter keys of one fight or floor. A half with nothing observed adds no key.
+static func _encounter_figures(builds: Array, counters: Array) -> Dictionary:
+	var figures := {}
+	if not builds.is_empty():
+		var points := 0
+		var ranks := {}
+		var spends := {}
+		var encounters: Array[String] = []
+		for build: Dictionary in builds:
+			points += int(build["points"])
+			ranks[build["rank"]] = int(ranks.get(build["rank"], 0)) + 1
+			for spend: String in build["spends"]:
+				spends[spend] = int(spends.get(spend, 0)) + 1
+			if not encounters.has(build["encounter"]):
+				encounters.append(build["encounter"])
+		figures = {
+			"points": points,
+			"ranks": ranks,
+			"spends": spends,
+			"encounters": encounters,
+			BUILDS: builds,
+		}
+	if not counters.is_empty():
+		var pressures := counters.map(
+			func(counter: Dictionary) -> float: return counter["pressure"]
+		)
+		figures[COUNTERS] = counters
+		figures["peak_pressure"] = pressures.max()
+	return figures
 
 
 static func _zero_strikes() -> Dictionary:
