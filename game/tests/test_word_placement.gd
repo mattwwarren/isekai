@@ -180,6 +180,16 @@ func test_a_body_with_no_spends_is_not_moved() -> void:
 	assert_int(_readout().z_index).is_equal(0)
 
 
+## Nothing to say is no stack: a place held for it would push another body's words about.
+func test_a_body_with_nothing_to_say_has_no_stack() -> void:
+	var bodies := await _build(PHONE, ["grunt"], Vector2(-90.0, 0.0), -1)
+	bodies[0].spends = []
+	bodies[0].archetype = ""
+	_observe(bodies[0])
+	assert_array(WeaknessReadout.lines_over(bodies[0])).is_empty()
+	assert_array(_readout().placed_stacks()).is_empty()
+
+
 func test_a_moved_stack_still_closes_with_the_window() -> void:
 	var bodies := await _build(PHONE, PACK, Vector2(0.0, -64.0))
 	assert_array(_readout().placed_stacks()).has_size(1)
@@ -218,6 +228,18 @@ func test_the_stack_leaves_the_body_state_slot() -> void:
 	_observe(_arena.actors.get_child(-1) as EnemySquare)
 	var stack := _stack_rect(_readout().placed_stacks()[0])
 	assert_bool(_on_screen(stack).intersects(slot)).is_false()
+
+
+## The touch status line is up only while a fight has turns, and holds its room only then.
+func test_the_status_line_holds_no_place_outside_a_fight() -> void:
+	await _build(PHONE, ["grunt"], Vector2(90.0, 0.0), -1)
+	var on_screen := TouchLayout.status_rect(_controls(), HudCover.WIDEST_STATUS_PX)
+	var line := _viewport.get_canvas_transform().affine_inverse() * on_screen
+	var covers := func(rect: Rect2) -> bool: return rect.encloses(line)
+	assert_bool(HudCover.world_rects(_player).any(covers)).is_true()
+	_arena.turn_controller.enabled = false
+	assert_bool(TurnStrip.is_active(_arena, _player)).is_false()
+	assert_bool(HudCover.world_rects(_player).any(covers)).is_false()
 
 
 ## A small circle's cost chips hang below it, and are the button's as much as its name is.
