@@ -77,7 +77,7 @@ func _ready() -> void:
 	_windup_preview.owner_enemy = self
 	_rank_label.text = RankLook.word_for(rank)
 	_rank_label.visible = not _rank_label.text.is_empty()
-	_rank_label.position.y = RankLook.label_top_px(self)
+	_rank_label.position = RankLook.label_at(self)
 
 
 ## One fixed physics step per frame, never the engine-reported `delta`: a count

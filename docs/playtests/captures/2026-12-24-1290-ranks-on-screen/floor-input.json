@@ -1,0 +1,833 @@
+{
+  "id": "floor:world-1:7",
+  "world": "world-1",
+  "floor": 7,
+  "seed": 3,
+  "rooms": [
+    {
+      "id": "room:0",
+      "kind": "entry",
+      "depth": 0,
+      "w": 6,
+      "h": 6
+    },
+    {
+      "id": "room:1",
+      "kind": "checkpoint",
+      "depth": 1,
+      "w": 5,
+      "h": 5
+    },
+    {
+      "id": "room:2",
+      "kind": "chamber",
+      "depth": 1,
+      "w": 9,
+      "h": 6
+    },
+    {
+      "id": "room:3",
+      "kind": "chamber",
+      "depth": 2,
+      "w": 9,
+      "h": 9
+    },
+    {
+      "id": "room:4",
+      "kind": "chamber",
+      "depth": 2,
+      "w": 6,
+      "h": 9
+    },
+    {
+      "id": "room:5",
+      "kind": "chamber",
+      "depth": 1,
+      "w": 12,
+      "h": 8
+    },
+    {
+      "id": "room:6",
+      "kind": "chamber",
+      "depth": 1,
+      "w": 11,
+      "h": 6
+    },
+    {
+      "id": "room:7",
+      "kind": "chamber",
+      "depth": 2,
+      "w": 7,
+      "h": 6
+    },
+    {
+      "id": "room:8",
+      "kind": "chamber",
+      "depth": 3,
+      "w": 12,
+      "h": 6
+    },
+    {
+      "id": "room:9",
+      "kind": "chamber",
+      "depth": 1,
+      "w": 11,
+      "h": 5
+    }
+  ],
+  "edges": [
+    [
+      "room:0",
+      "room:1"
+    ],
+    [
+      "room:0",
+      "room:2"
+    ],
+    [
+      "room:1",
+      "room:3"
+    ],
+    [
+      "room:2",
+      "room:4"
+    ],
+    [
+      "room:0",
+      "room:5"
+    ],
+    [
+      "room:0",
+      "room:6"
+    ],
+    [
+      "room:4",
+      "room:7"
+    ],
+    [
+      "room:7",
+      "room:8"
+    ],
+    [
+      "room:0",
+      "room:9"
+    ],
+    [
+      "room:2",
+      "room:7"
+    ]
+  ],
+  "spawns": [
+    {
+      "room": "room:2",
+      "actor_kind": "hostile",
+      "archetype": "stitched-choir",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 49,
+        "str": 53,
+        "wis": 55,
+        "cha": 56,
+        "con": 61,
+        "lck": 49
+      },
+      "resist": {
+        "shock": 0.25
+      },
+      "blow_type": "shock",
+      "encounter": "encounter:7:5",
+      "rank": "grunt",
+      "spends": [
+        "guard"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:2",
+      "actor_kind": "hostile",
+      "archetype": "censer-bearer",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 52,
+        "str": 54,
+        "wis": 56,
+        "cha": 49,
+        "con": 51,
+        "lck": 55
+      },
+      "resist": {
+        "heat": 0.5,
+        "chill": -0.25
+      },
+      "blow_type": "heat",
+      "encounter": "encounter:7:5",
+      "rank": "grunt",
+      "spends": [
+        "big_blow"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:2",
+      "actor_kind": "hostile",
+      "archetype": "stitched-choir",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 57,
+        "str": 52,
+        "wis": 51,
+        "cha": 53,
+        "con": 50,
+        "lck": 56
+      },
+      "resist": {
+        "shock": 0.25
+      },
+      "blow_type": "shock",
+      "encounter": "encounter:7:5",
+      "rank": "grunt",
+      "spends": [
+        "big_blow"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:2",
+      "actor_kind": "hostile",
+      "archetype": "kennel-hound",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 58,
+        "str": 51,
+        "wis": 50,
+        "cha": 55,
+        "con": 61,
+        "lck": 49
+      },
+      "resist": {
+        "shock": -0.25
+      },
+      "encounter": "encounter:7:5",
+      "rank": "grunt",
+      "spends": [
+        "guard"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:4",
+      "actor_kind": "hostile",
+      "archetype": "lamp-thief",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 50,
+      "strike_power": 14,
+      "attributes": {
+        "dex": 54,
+        "str": 57,
+        "wis": 53,
+        "cha": 55,
+        "con": 64,
+        "lck": 55
+      },
+      "resist": {
+        "heat": 0.25
+      },
+      "encounter": "encounter:7:4",
+      "rank": "rare",
+      "spends": [
+        "might",
+        "guard",
+        "speed"
+      ],
+      "speed": 1.5
+    },
+    {
+      "room": "room:4",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 14,
+      "attributes": {
+        "dex": 51,
+        "str": 60,
+        "wis": 50,
+        "cha": 54,
+        "con": 55,
+        "lck": 52
+      },
+      "encounter": "encounter:7:4",
+      "rank": "grunt",
+      "spends": [
+        "might"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:4",
+      "actor_kind": "hostile",
+      "archetype": "censer-bearer",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 56,
+        "str": 53,
+        "wis": 56,
+        "cha": 55,
+        "con": 50,
+        "lck": 57
+      },
+      "resist": {
+        "heat": 0.5,
+        "chill": -0.25
+      },
+      "blow_type": "heat",
+      "encounter": "encounter:7:4",
+      "rank": "grunt",
+      "spends": [
+        "speed"
+      ],
+      "speed": 1.5
+    },
+    {
+      "room": "room:4",
+      "actor_kind": "hostile",
+      "archetype": "lamp-thief",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 54,
+        "str": 48,
+        "wis": 57,
+        "cha": 52,
+        "con": 50,
+        "lck": 55
+      },
+      "resist": {
+        "heat": 0.25
+      },
+      "encounter": "encounter:7:4",
+      "rank": "grunt",
+      "spends": [
+        "big_blow"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:4",
+      "actor_kind": "hostile",
+      "archetype": "kennel-hound",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 14,
+      "attributes": {
+        "dex": 55,
+        "str": 64,
+        "wis": 50,
+        "cha": 49,
+        "con": 53,
+        "lck": 51
+      },
+      "resist": {
+        "shock": -0.25
+      },
+      "encounter": "encounter:7:4",
+      "rank": "grunt",
+      "spends": [
+        "might"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:5",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 52,
+        "str": 52,
+        "wis": 49,
+        "cha": 53,
+        "con": 52,
+        "lck": 49
+      },
+      "encounter": "encounter:7:3",
+      "rank": "grunt",
+      "spends": [
+        "big_blow"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:5",
+      "actor_kind": "hostile",
+      "archetype": "stitched-choir",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 52,
+        "str": 56,
+        "wis": 54,
+        "cha": 56,
+        "con": 51,
+        "lck": 57
+      },
+      "resist": {
+        "shock": 0.25
+      },
+      "blow_type": "shock",
+      "encounter": "encounter:7:3",
+      "rank": "grunt",
+      "spends": [
+        "big_blow"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:5",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 14,
+      "attributes": {
+        "dex": 52,
+        "str": 65,
+        "wis": 57,
+        "cha": 54,
+        "con": 57,
+        "lck": 52
+      },
+      "encounter": "encounter:7:3",
+      "rank": "grunt",
+      "spends": [
+        "might"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:5",
+      "actor_kind": "hostile",
+      "archetype": "kennel-hound",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 55,
+        "str": 49,
+        "wis": 52,
+        "cha": 50,
+        "con": 58,
+        "lck": 49
+      },
+      "resist": {
+        "shock": -0.25
+      },
+      "encounter": "encounter:7:3",
+      "rank": "grunt",
+      "spends": [
+        "guard"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:5",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 52,
+        "str": 53,
+        "wis": 54,
+        "cha": 57,
+        "con": 49,
+        "lck": 52
+      },
+      "encounter": "encounter:7:3",
+      "rank": "grunt",
+      "spends": [
+        "big_blow"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:6",
+      "actor_kind": "hostile",
+      "archetype": "lamp-thief",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 14,
+      "attributes": {
+        "dex": 51,
+        "str": 59,
+        "wis": 52,
+        "cha": 53,
+        "con": 49,
+        "lck": 53
+      },
+      "resist": {
+        "heat": 0.25
+      },
+      "encounter": "encounter:7:6",
+      "rank": "grunt",
+      "spends": [
+        "might"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:7",
+      "actor_kind": "hostile",
+      "archetype": "stitched-choir",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 50,
+      "strike_power": 14,
+      "attributes": {
+        "dex": 57,
+        "str": 57,
+        "wis": 52,
+        "cha": 59,
+        "con": 51,
+        "lck": 52
+      },
+      "resist": {
+        "shock": 0.25
+      },
+      "blow_type": "shock",
+      "encounter": "encounter:7:0",
+      "rank": "unique",
+      "spends": [
+        "big_blow",
+        "might",
+        "speed"
+      ],
+      "speed": 1.5,
+      "name": "Marrow"
+    },
+    {
+      "room": "room:7",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 54,
+        "str": 55,
+        "wis": 51,
+        "cha": 55,
+        "con": 54,
+        "lck": 57
+      },
+      "encounter": "encounter:7:0",
+      "rank": "grunt",
+      "spends": [
+        "big_blow"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:7",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 48,
+        "str": 55,
+        "wis": 57,
+        "cha": 53,
+        "con": 52,
+        "lck": 52
+      },
+      "encounter": "encounter:7:0",
+      "rank": "grunt",
+      "spends": [
+        "speed"
+      ],
+      "speed": 1.5
+    },
+    {
+      "room": "room:7",
+      "actor_kind": "hostile",
+      "archetype": "censer-bearer",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 56,
+        "str": 53,
+        "wis": 56,
+        "cha": 52,
+        "con": 54,
+        "lck": 51
+      },
+      "resist": {
+        "heat": 0.5,
+        "chill": -0.25
+      },
+      "blow_type": "heat",
+      "encounter": "encounter:7:0",
+      "rank": "grunt",
+      "spends": [
+        "big_blow"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:7",
+      "actor_kind": "hostile",
+      "archetype": "lamp-thief",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 11,
+      "attributes": {
+        "dex": 54,
+        "str": 51,
+        "wis": 51,
+        "cha": 49,
+        "con": 52,
+        "lck": 52
+      },
+      "resist": {
+        "heat": 0.25
+      },
+      "encounter": "encounter:7:0",
+      "rank": "grunt",
+      "spends": [
+        "speed"
+      ],
+      "speed": 1.5
+    },
+    {
+      "room": "room:8",
+      "actor_kind": "hostile",
+      "archetype": "censer-bearer",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 20,
+      "strike_power": 14,
+      "attributes": {
+        "dex": 55,
+        "str": 55,
+        "wis": 60,
+        "cha": 55,
+        "con": 63,
+        "lck": 57
+      },
+      "resist": {
+        "heat": 0.5,
+        "chill": -0.25
+      },
+      "blow_type": "heat",
+      "encounter": "encounter:7:2",
+      "rank": "heavy",
+      "spends": [
+        "guard",
+        "might"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:8",
+      "actor_kind": "hostile",
+      "archetype": "lamp-thief",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 20,
+      "strike_power": 14,
+      "attributes": {
+        "dex": 58,
+        "str": 56,
+        "wis": 55,
+        "cha": 57,
+        "con": 53,
+        "lck": 56
+      },
+      "resist": {
+        "heat": 0.25
+      },
+      "encounter": "encounter:7:2",
+      "rank": "heavy",
+      "spends": [
+        "might",
+        "big_blow"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:9",
+      "actor_kind": "hostile",
+      "archetype": "kennel-hound",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 50,
+      "strike_power": 17,
+      "attributes": {
+        "dex": 56,
+        "str": 72,
+        "wis": 54,
+        "cha": 51,
+        "con": 54,
+        "lck": 51
+      },
+      "resist": {
+        "shock": -0.25
+      },
+      "encounter": "encounter:7:1",
+      "rank": "rare",
+      "spends": [
+        "might",
+        "might",
+        "big_blow"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:9",
+      "actor_kind": "hostile",
+      "archetype": "lamp-thief",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 14,
+      "attributes": {
+        "dex": 59,
+        "str": 61,
+        "wis": 57,
+        "cha": 56,
+        "con": 57,
+        "lck": 58
+      },
+      "resist": {
+        "heat": 0.25
+      },
+      "encounter": "encounter:7:1",
+      "rank": "grunt",
+      "spends": [
+        "might"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:9",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 14,
+      "attributes": {
+        "dex": 52,
+        "str": 68,
+        "wis": 53,
+        "cha": 54,
+        "con": 51,
+        "lck": 54
+      },
+      "encounter": "encounter:7:1",
+      "rank": "grunt",
+      "spends": [
+        "might"
+      ],
+      "speed": 1.0
+    },
+    {
+      "room": "room:9",
+      "actor_kind": "hostile",
+      "archetype": "pikeman",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 10,
+      "strike_power": 14,
+      "attributes": {
+        "dex": 53,
+        "str": 58,
+        "wis": 53,
+        "cha": 52,
+        "con": 59,
+        "lck": 51
+      },
+      "encounter": "encounter:7:1",
+      "rank": "grunt",
+      "spends": [
+        "might"
+      ],
+      "speed": 1.0
+    }
+  ],
+  "personas": [],
+  "rumors": [],
+  "checkpoint": "room:1",
+  "heal_on_kill": 0.5,
+  "stairs_room": "room:8",
+  "respawn_after_ticks": 300000,
+  "events": [],
+  "pool_on_defeat": {
+    "body": 0.25,
+    "mana": 0.15
+  },
+  "point_total": 34
+}

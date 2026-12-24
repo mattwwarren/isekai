@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
 ## A ranked body tells itself apart before the fight (RFC 0021 B4): by drawn size and by
-## one word under it. Size is drawn only, so collision, reach and the walk through a door
+## one word at its corner. Size is drawn only, so collision, reach and the walk through a door
 ## are the same for every rank. `test_rank_spawns.gd` covers the fields themselves,
 ## `test_observe_weakness.gd` the spend words, `test_plain_words.gd` the wording.
 
@@ -20,6 +20,7 @@ const SCALES := {"": 1.0, "grunt": 1.0, "heavy": 1.25, "rare": 1.5, "unique": 1.
 const WORDS := {"": "", "grunt": "", "heavy": "Heavy", "rare": "Rare", "unique": "Unique"}
 const FOUR_LEAVES := [["room:1", 6, 6], ["room:2", 6, 6], ["room:3", 6, 6], ["room:4", 6, 6]]
 const WALK_STEP_PX := 4.0
+const BARS := ["BodyBar", "HpBar", "WillBar", "ManaBar", "TelegraphBar"]
 
 var _arena: Arena
 
@@ -77,19 +78,43 @@ func test_each_rank_has_its_word() -> void:
 		_assert_word(_ranked(rank), WORDS[rank])
 
 
-## Below the drawn body and below the big blow's diamond, so also clear of the bars and
-## the clash words, which are above the body.
-func test_the_word_sits_below_the_body_and_the_diamond() -> void:
+## Off the lower right corner: clear of the drawn body, of its bars and of the big blow's
+## diamond, whose edges are the lines |x| + |y| = radius.
+func test_the_word_clears_the_body_the_bars_and_the_diamond() -> void:
 	for rank: String in ["heavy", "rare", "unique"]:
 		var body := _ranked(rank)
 		body.big_blow_tell = true
-		var label := _label(body)
-		var lowest := 0.0
-		for point: Vector2 in _preview(body).big_blow_points():
-			lowest = maxf(lowest, _preview(body).to_global(point).y - body.global_position.y)
-		assert_float(lowest).is_greater(RankLook.half_extent_of(body))
-		assert_float(label.position.y).override_failure_message(rank).is_greater(lowest)
-		assert_float(label.get_rect().get_center().x).is_equal_approx(0.0, 0.01)
+		var word := _label(body).get_rect()
+		var half := RankLook.half_extent_of(body)
+		assert_float(word.size.x).is_greater(0.0)
+		(
+			assert_bool(word.intersects(Rect2(-Vector2.ONE * half, Vector2.ONE * half * 2.0)))
+			. is_false()
+		)
+		for bar: String in BARS:
+			assert_bool(word.intersects((body.get_node(bar) as Control).get_rect())).is_false()
+		var radius: float = -_preview(body).big_blow_points()[0].y
+		var stroke := WindupPreview.BIG_BLOW_WIDTH_PX * 0.5 * sqrt(2.0)
+		assert_float(word.position.x + word.position.y).is_greater(radius + stroke)
+
+
+## Bodies of one encounter spawn a tile apart around the strongest, in this order. The word
+## meets none of the first four with their bars, so it cannot seem to name one of them.
+func test_the_word_clears_the_bodies_an_encounter_stands_beside_it() -> void:
+	for rank: String in ["heavy", "rare", "unique"]:
+		var body := _ranked(rank)
+		var word := _label(body).get_rect()
+		var plain := _ranked("grunt")
+		var taken := Rect2(-Vector2.ONE * BODY_PX * 0.5, Vector2.ONE * BODY_PX)
+		for bar: String in BARS:
+			taken = taken.merge((plain.get_node(bar) as Control).get_rect())
+		for index: int in 4:
+			var offset: Vector2 = FloorSpawner.ENTRY_SPAWN_OFFSETS[index]
+			(
+				assert_bool(word.intersects(Rect2(taken.position + offset, taken.size)))
+				. override_failure_message("%s's word meets the body at %s" % [rank, offset])
+				. is_false()
+			)
 
 
 # --- The size -------------------------------------------------------------------

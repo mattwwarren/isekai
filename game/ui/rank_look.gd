@@ -13,8 +13,8 @@ const SPEND_WORDS := {"might": "strong", "speed": "fast", "guard": "tough", "big
 const SPEND_SEPARATOR := ", "
 ## How many times its plain size a rank is drawn. Tuning.
 const BODY_SCALES := {"heavy": 1.25, "rare": 1.5, "unique": 1.5}
-## Clear air between the big blow's diamond, or where it would be, and the rank word.
-const LABEL_GAP_PX := 2.0
+## Clear air between the drawn body's lower right corner and the rank word.
+const LABEL_GAP := Vector2(1.0, 2.0)
 
 
 ## The word under a body of `rank`, or "" for a grunt and an unranked body.
@@ -39,9 +39,13 @@ static func diamond_radius_of(body: Actor) -> float:
 	return 2.0 * half_extent_of(body)
 
 
-## Where the rank word starts, below `body`'s centre.
-static func label_top_px(body: Actor) -> float:
-	return diamond_radius_of(body) + LABEL_GAP_PX
+## Where the rank word's top left stands from `body`'s centre: off the lower right corner.
+## Bodies of one encounter spawn a tile apart, first beside this one and then under it
+## (`FloorSpawner.ENTRY_SPAWN_OFFSETS`), so a word straight under it would sit on the next
+## body and seem to name that one. The corner is also where the diamond touches the
+## square, so a word past it is clear of the diamond.
+static func label_at(body: Actor) -> Vector2:
+	return Vector2.ONE * half_extent_of(body) + LABEL_GAP
 
 
 ## One word a purchase, in the order they were bought, repeats kept.
