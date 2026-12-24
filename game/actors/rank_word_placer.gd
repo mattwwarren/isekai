@@ -31,12 +31,14 @@ func _process(_delta: float) -> void:
 		return
 	var hidden := HudCover.world_rects(owner_actor)
 	for body: EnemySquare in named:
+		var size := RankLook.word_rect_of(body).size
 		var taken: Array[Rect2] = hidden.duplicate()
 		for other: Actor in bodies:
 			if other != body:
 				taken.append(RankLook.region_of(other))
-				taken.append(RankLook.drawn_rect_of(other).grow(RankLook.WORD_ROOM_PX))
-		var size := RankLook.word_rect_of(body).size
+				# A word's height more below, where the word would stand as that body's name.
+				var room := RankLook.drawn_rect_of(other).grow(RankLook.WORD_ROOM_PX)
+				taken.append(room.grow_side(SIDE_BOTTOM, size.y))
 		var spots := RankLook.word_spots(body, size)
 		var at := spots[-1]
 		for spot: Vector2 in spots:

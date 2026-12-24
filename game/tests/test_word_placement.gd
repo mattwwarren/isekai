@@ -22,6 +22,8 @@ const ZOOM := 2.0
 const BARS := ["BodyBar", "HpBar", "WillBar", "ManaBar", "TelegraphBar"]
 ## A word this near another body reads as that body's.
 const READS_AS_ITS_OWN_PX := 6.0
+## And so does one straight under it with less than about a word's height between.
+const READS_AS_NAMED_UNDER_PX := 14.0
 
 var _arena: Arena
 var _player: PlayerActor
@@ -342,6 +344,18 @@ func test_a_word_leaves_the_next_bodys_bars() -> void:
 	assert_bool(_word(bodies[0]).intersects(_with_bars(grunt))).is_false()
 
 
+## A larger body's corner is far enough down that its word clears the grunt beside it and
+## stands straight under that grunt, which is where the grunt's own name would be.
+func test_a_word_is_not_left_under_the_next_body() -> void:
+	for rank: String in ["heavy", "rare", "unique"]:
+		var bodies := await _build(DESKTOP, [rank], Vector2(80.0, 0.0), -1)
+		bodies.append(_stand("grunt", bodies[0].global_position + Vector2(Arena.TILE_PX, 0.0), 1))
+		await _settle()
+		_assert_words_name_their_own("%s left of a grunt" % rank, bodies)
+		assert_float(_word(bodies[0]).end.x).is_less(_drawn(bodies[0]).position.x)
+		_arena.free()
+
+
 ## Alone in the open, the word keeps its corner; a body to the lower right sends it to the
 ## other one.
 func test_a_word_leaves_its_corner_only_for_a_reason() -> void:
@@ -528,6 +542,13 @@ func _assert_words_name_their_own(label: String, bodies: Array[EnemySquare]) -> 
 			(
 				assert_bool(word.grow(READS_AS_ITS_OWN_PX).intersects(_drawn(other)))
 				. override_failure_message(where)
+				. is_false()
+			)
+			var under := _drawn(other)
+			under.size.y += READS_AS_NAMED_UNDER_PX
+			(
+				assert_bool(word.intersects(under))
+				. override_failure_message("under it: %s" % where)
 				. is_false()
 			)
 
