@@ -48,6 +48,8 @@ func test_on_a_phone_the_whole_stack_is_read_beside_and_below_the_player() -> vo
 	for at: Vector2 in [
 		Vector2(-90.0, 0.0),
 		Vector2(90.0, 0.0),
+		Vector2(50.0, 0.0),
+		Vector2(40.0, 0.0),
 		Vector2(0.0, -64.0),
 		Vector2(60.0, -64.0),
 		Vector2(0.0, -90.0),
@@ -131,9 +133,16 @@ func test_a_moved_stack_still_closes_with_the_window() -> void:
 	assert_array(_readout().placed_stacks()).is_empty()
 
 
-## The social circles open over the middle of a phone's screen; the stack leaves them too.
+## On a touch screen too large for the one-row layout the social circles open above the
+## others, over the room; the stack leaves them too.
 func test_the_stack_leaves_the_open_social_circles() -> void:
-	await _build(PHONE, ["unique"], Vector2(100.0, 60.0))
+	var bodies := await _build(DESKTOP, ["unique"], Vector2(100.0, 0.0), -1)
+	_add_touch(DESKTOP)
+	await _settle()
+	var circle := _controls().social_button_center("persuade")
+	var home := _viewport.get_canvas_transform().affine_inverse() * circle
+	bodies[0].global_position = home + Vector2(0.0, 66.0)
+	_observe(bodies[0])
 	assert_array(Array(_readout().placed_stacks()[0]["link"])).is_empty()
 	_controls()._social_menu_open = true
 	var stack := _stack_rect(_readout().placed_stacks()[0])
@@ -145,7 +154,7 @@ func test_the_stack_leaves_the_open_social_circles() -> void:
 
 ## A phone's body-state slot is a panel of its own, left in the band under the pools.
 func test_the_stack_leaves_the_body_state_slot() -> void:
-	await _build(PHONE, ["unique"], Vector2(-150.0, 10.0), -1)
+	await _build(PHONE, ["unique"], Vector2(-150.0, 22.0), -1)
 	var pool := _player.get_node(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
 	StatusSupport.six_states(_player)
 	StatusSupport.quiet(_player, pool)
@@ -333,9 +342,7 @@ func _build(size: Vector2, ranks: Array[String], at: Vector2, observed := 0) -> 
 	_player = TestSupport.add_player_to_arena(self, _arena, "player:reader")
 	_player.global_position = Vector2.ZERO
 	if size == PHONE:
-		var panel := _player.get_node(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
-		StatusSupport.touch_rig(_player, panel, size, true)
-		_player.screens.battle_action_menu().touch_controls_active = true
+		_add_touch(size)
 	var bodies: Array[EnemySquare] = []
 	for index: int in ranks.size():
 		var offset := Vector2.ZERO
@@ -350,6 +357,12 @@ func _build(size: Vector2, ranks: Array[String], at: Vector2, observed := 0) -> 
 		_observe(bodies[observed])
 		await _settle()
 	return bodies
+
+
+func _add_touch(size: Vector2) -> void:
+	var panel := _player.get_node(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
+	StatusSupport.touch_rig(_player, panel, size, true)
+	_player.screens.battle_action_menu().touch_controls_active = true
 
 
 func _stand(rank: String, at: Vector2, index: int) -> EnemySquare:
