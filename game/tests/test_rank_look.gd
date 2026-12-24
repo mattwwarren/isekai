@@ -146,10 +146,10 @@ func test_the_word_gives_way_to_a_blows_word_that_crosses_it() -> void:
 ## The word is watched on top of what every body does each frame, not in place of it.
 func test_a_ranked_body_still_updates_its_bars() -> void:
 	var body := _ranked("rare")
-	body.hp = body.hp_max * 0.5
+	body.will = body.will_max * 0.5
 	await get_tree().process_frame
 	await get_tree().process_frame
-	var bar := body.get_node("HpBar") as ProgressBar
+	var bar := body.get_node("WillBar") as ProgressBar
 	assert_float(bar.value / bar.max_value).is_equal_approx(0.5, 0.01)
 
 
