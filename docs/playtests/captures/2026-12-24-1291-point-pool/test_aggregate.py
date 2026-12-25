@@ -873,6 +873,7 @@ class Census(unittest.TestCase):
                 for name in "bc"
             ),
             body("d", "unique", "encounter:3:1", attributes=attributes),
+            body("e", "", None, attributes=attributes),
         ]
         roster = seen(bodies)
         roster["floor"] = [{"f": 3, "point_total": 7, "bias": "rare", "seed": 1}]
