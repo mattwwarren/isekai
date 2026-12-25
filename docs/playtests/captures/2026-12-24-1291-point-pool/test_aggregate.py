@@ -280,10 +280,9 @@ class RunClasses(unittest.TestCase):
         self.assertEqual((line["fights"], line["idle"]), (3, 1))
         self.assertEqual((line["turns"], line["hp_lost"]), (7, 61.9))
         self.assertEqual(line["backlash"], 1)
-        lost = end(hp_lost=1.0)
-        stuck = result({"3": [lost]}, status="failed", reason="timeout")
-        (line,) = aggregate.incomplete_table([row(result=stuck)])
-        self.assertEqual(line["idle"], 0)
+        for field in ("turns", "presses", "hp_lost"):
+            with self.subTest(field):
+                self.assertFalse(aggregate.is_idle(end(**{field: 1})))
 
 
 class Verbs(unittest.TestCase):
@@ -316,6 +315,11 @@ class Twins(unittest.TestCase):
         (line,) = aggregate.twin_table(rows)
         self.assertEqual((line["pairs"], line["frames_differ"]), (3, 2))
         self.assertEqual(line["frames_gap_max"], 30)
+        for lost in (0, 1):
+            with self.subTest(lost):
+                one = pair(4, 100, 100)
+                one[lost]["result"] = None
+                self.assertEqual(aggregate.twin_table(one), [])
 
 
 class Fights(unittest.TestCase):
@@ -968,7 +972,11 @@ class Report(unittest.TestCase):
             finish=still_open,
         )
         twin = {**case, "observed": False}
-        out = list(aggregate.report(aggregate.all_tables([case, twin])))
+        tables = aggregate.all_tables([case, twin])
+        (fatal,) = tables["fatal_fights"]
+        tables["fatal_fights"] = [{**fatal, "floor": 2, "fights": 50}, fatal]
+        out = list(aggregate.report(tables))
+        self.assertIn("start plain unclassified | 1 0", out)
         self.assertIn("start plain head 3 | 1 2 1 | 0 0 1 0", out)
         self.assertIn("start plain survived heavies | 1 0 0 1 0", out)
         self.assertIn("start plain 2 | 0 0 1 0", out)
