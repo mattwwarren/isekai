@@ -176,7 +176,7 @@ def check_twins(rows: list[Row]) -> list[str]:
     problems = []
     for row in rows:
         twin = observed.get(key(row)[:-1])
-        if row["observed"] or twin is None:
+        if twin is None:
             continue
         differ = [name for name in ("exit", "events_sha256") if row[name] != twin[name]]
         if without_frames(row["result"]) != without_frames(twin["result"]):

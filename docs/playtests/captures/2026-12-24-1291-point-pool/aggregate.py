@@ -766,12 +766,7 @@ def check_plain(row: Row) -> list[str]:
         reported[floor].extend(sample["damage"] for sample in end["plain_strikes"])
     observed: dict[int, list[float]] = defaultdict(list)
     for strike in row["seen"]["strike"]:
-        if (
-            strike["in"]
-            and strike["outcome"] == "success"
-            and "dealt" in strike
-            and is_plain(strike)
-        ):
+        if strike["in"] and "dealt" in strike and is_plain(strike):
             observed[strike["f"]].append(strike["dealt"]["damage"])
     return [
         f"{label(row)}: floor {floor} plain strikes do not reconcile"

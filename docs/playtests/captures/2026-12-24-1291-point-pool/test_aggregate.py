@@ -215,6 +215,10 @@ class RunClasses(unittest.TestCase):
         self.assertEqual([line["entered"] for line in table[:3]], [1, 1, 0])
         self.assertEqual([line["not_reached"] for line in table[:3]], [0, 0, 1])
         self.assertEqual([line["died"] for line in table[:3]], [0, 1, 0])
+        stuck = result({"0": [end()]}, status="failed", reason="timeout")
+        table = aggregate.descent_table([row(unit="descent", result=stuck), row()])
+        self.assertEqual([line["incomplete"] for line in table[:2]], [1, 0])
+        self.assertEqual({line["unit"] for line in table}, {"descent"})
         self.assertNotIn(
             2, [line["floor"] for line in aggregate.fight_table([descent])]
         )
@@ -252,6 +256,7 @@ class RunClasses(unittest.TestCase):
         rows.append(row({"3": [end(downings=1)]}, seed=3))
         line = aggregate.run_table(rows)[0]
         self.assertEqual((line["cleared"], line["cleared_undowned"]), (2, 1))
+        self.assertEqual(line["deaths"], 1)
 
 
 class Fights(unittest.TestCase):
@@ -364,6 +369,11 @@ class Mixes(unittest.TestCase):
         self.assertEqual(self.group("a", "never-described"), "unknown")
         self.assertEqual(self.group(), "unknown")
 
+    def test_the_same_actor_id_on_two_floors_is_two_bodies(self) -> None:
+        case = row(seen=seen([body("a", "heavy"), body("a", "grunt", f=4)]))
+        self.assertEqual(aggregate.roster(case, 3)["a"]["rank"], "heavy")
+        self.assertEqual(set(aggregate.roster(case, 5)), set())
+
     def test_counters_are_tabled_by_group(self) -> None:
         counters = [
             {
@@ -469,6 +479,10 @@ class Blows(unittest.TestCase):
         blows.append({**base, "striking": True, "thrown": True, "outcome": "success"})
         (line,) = aggregate.blow_table([case])
         self.assertEqual((line["swung"], line["landed"]), (2, 1))
+        blows.append({**base, "striking": True, "thrown": False, "outcome": "success"})
+        blows.append({**base, "striking": True, "thrown": True, "f": 4})
+        (line,) = aggregate.blow_table([case])
+        self.assertEqual((line["swung"], line["refused"], line["landed"]), (2, 2, 1))
 
 
 class Pay(unittest.TestCase):
@@ -493,7 +507,10 @@ class Pay(unittest.TestCase):
         full = defeat()
         del full["body_moved"]
         (line,) = aggregate.pay_table([row(defeats=[full], seen=seen([body("a")]))])
-        self.assertEqual(line["body_moved"], 0.0)
+        self.assertEqual((line["body_moved"], line["hp_full"]), (0.0, 0))
+        full["heal"]["healed"] = 0.0
+        (line,) = aggregate.pay_table([row(defeats=[full], seen=seen([body("a")]))])
+        self.assertEqual(line["hp_full"], 1)
         unseen = defeat()
         del unseen["heal"]
         with self.assertRaises(KeyError):
@@ -514,6 +531,11 @@ class Reactions(unittest.TestCase):
         self.assertEqual((line["drawn"], line["none"], line["counter"]), (2, 1, 1))
         self.assertEqual(line["lead"], 1)
         self.assertAlmostEqual(line["expected_lead"], 0.28)
+        bodies = [body("a"), body("b", "", special=True, archetype="the-bravest")]
+        strikes = [strike("a", met_by="none"), strike("b", met_by="none")]
+        (line,) = aggregate.reaction_table([row(seen=seen(bodies, strikes))])
+        self.assertEqual((line["rank"], line["drawn"]), ("grunt", 1))
+        self.assertAlmostEqual(line["expected_lead"], 0.07)
 
 
 class Verify(unittest.TestCase):
@@ -550,6 +572,11 @@ class Verify(unittest.TestCase):
         older = row(arm="pre-t1", observed=False)
         del older["result"]["pace"]["3"]["ends"][0]["hp_lost"]
         self.assertEqual(aggregate.check_t1([legacy, older]), [])
+        newer = copy.deepcopy(older)
+        newer["result"]["pace"]["3"]["ends"][0]["added_later"] = 1
+        self.assertEqual(aggregate.check_t1([legacy, newer]), [])
+        defends = {**legacy, "policy": "defend", "result": death({})["result"]}
+        self.assertEqual(aggregate.check_t1([legacy, defends, older]), [])
         for name, value in (("reason", "timeout"), ("deaths", 1), ("path", [])):
             with self.subTest(name):
                 changed = copy.deepcopy(older)
@@ -647,6 +674,11 @@ class Verify(unittest.TestCase):
             aggregate.verify([{**job, "result": None} for job in rows]), []
         )
         lethal = strike("a", blocked=True)
+        lost = [{**job, "result": None} for job in rows]
+        for job in lost:
+            if job["observed"]:
+                job["seen"] = seen([], [lethal])
+        self.assertEqual(aggregate.verify(lost), [])
         breaks: dict[str, Row] = {
             "paid no XP": {"seen": seen([], [lethal])},
             "plain strikes do not reconcile": {"seen": seen([], [strike("a", 30.0)])},
@@ -856,7 +888,8 @@ class Census(unittest.TestCase):
         )
         self.assertEqual((line["heavies"], line["rare"], line["grunts"]), (1, 1, 0))
         self.assertEqual((line["biased"], line["uniques"], line["rares"]), (1, 1, 1))
-        self.assertEqual(line["chip_floors"], 1)
+        self.assertEqual((line["chip_floors"], line["source"]), (1, "generated"))
+        self.assertEqual(aggregate.census_table([row(arm="legacy")]), [])
         pressure = 4 / (1 + math.exp(-8 / 25))
         self.assertAlmostEqual(line["chip_pressure_min"], pressure, places=3)
         self.assertEqual(line["spends"], {"might": 1})
