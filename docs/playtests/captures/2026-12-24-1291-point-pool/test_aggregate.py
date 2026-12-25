@@ -7,6 +7,7 @@ wrong: a missing observation is not a zero, and one kind of run, fight or kill i
 """
 
 import copy
+import math
 import unittest
 from typing import Any
 
@@ -65,7 +66,12 @@ def row(ends: dict[str, list[Row]] | None = None, **fields: Any) -> Row:
         "panels": {},
         "result": result({"3": [end()]} if ends is None else ends),
         "finish": {"open": False, "hp": 100.0, "f": 3, "in": False},
-        "seen": {"floor": [{"f": 3}], "body": [], "strike": [], "blow": []},
+        "seen": {
+            "floor": [{"f": 3, "hp": 100.0}],
+            "body": [],
+            "strike": [],
+            "blow": [],
+        },
     }
     return {**base, **fields}
 
@@ -124,7 +130,7 @@ def seen(
     bodies: list[Row], strikes: list[Row] | None = None, blows: list[Row] | None = None
 ) -> Row:
     return {
-        "floor": [{"f": 3}],
+        "floor": [{"f": 3, "hp": 100.0}],
         "body": bodies,
         "strike": strikes or [],
         "blow": blows or [],
@@ -243,6 +249,9 @@ class RunClasses(unittest.TestCase):
         line = aggregate.run_table(rows)[0]
         self.assertEqual((line["n"], line["death"], line["cleared"]), (2, 1, 1))
         self.assertEqual((line["fights"], line["fatal"], line["censored"]), (3, 1, 0))
+        rows.append(row({"3": [end(downings=1)]}, seed=3))
+        line = aggregate.run_table(rows)[0]
+        self.assertEqual((line["cleared"], line["cleared_undowned"]), (2, 1))
 
 
 class Fights(unittest.TestCase):
@@ -291,6 +300,27 @@ class Fights(unittest.TestCase):
         )
         self.assertEqual(lines["censored"]["rung_chip"], 1)
         self.assertEqual(lines["censored"]["hostiles"], 2)
+
+    def test_a_fight_opened_by_stepping_past_a_start_is_its_own_kind(self) -> None:
+        onward = {"open": True, "f": 4, "fight": {**OPEN_FIGHT, "floor": 4}}
+        kinds = [
+            (kind, floor)
+            for kind, floor, _end in aggregate.all_fights(row(finish=onward))
+        ]
+        self.assertEqual(kinds, [("survived", 3), ("censored_next_floor", 4)])
+        (line,) = aggregate.run_table([row(finish=onward)])
+        self.assertEqual((line["censored"], line["censored_next_floor"]), (0, 1))
+        walked = row(unit="descent", finish=onward)
+        self.assertEqual(
+            [kind for kind, *_rest in aggregate.all_fights(walked)][1], "censored"
+        )
+
+    def test_a_start_keeps_only_what_was_seen_on_its_own_floor(self) -> None:
+        bodies = [body("a"), body("b", f=4)]
+        kept = aggregate.own_floors(row(seen=seen(bodies)))["seen"]["body"]
+        self.assertEqual([one["id"] for one in kept], ["a"])
+        walked = row(unit="descent", seen=seen(bodies))
+        self.assertEqual(len(aggregate.own_floors(walked)["seen"]["body"]), 2)
 
     def test_a_legacy_censored_fight_has_no_builds_or_counters(self) -> None:
         case = row(arm="legacy", finish={"open": True, "f": 3, "fight": OPEN_FIGHT})
@@ -525,6 +555,9 @@ class Verify(unittest.TestCase):
                 changed = copy.deepcopy(older)
                 changed["result"][name] = value
                 self.assertEqual(len(aggregate.check_t1([legacy, changed])), 1)
+        failed = {**older, "result": None}
+        self.assertEqual(len(aggregate.check_t1([legacy, failed])), 1)
+        self.assertEqual(aggregate.check_t1([{**legacy, "result": None}, failed]), [])
         turned = copy.deepcopy(older)
         turned["result"]["pace"]["3"]["ends"][0]["turns"] = 7
         self.assertEqual(len(aggregate.check_t1([legacy, turned])), 1)
@@ -584,6 +617,17 @@ class Verify(unittest.TestCase):
         case = row(closed, defeats=[defeat(), defeat("b")], finish=still_open)
         self.assertEqual(aggregate.check_costs(case), [])
 
+    def test_hp_must_come_from_a_fight_or_a_kill(self) -> None:
+        def ended(hp: float, **fields: Any) -> Row:
+            fights = {"3": [end(hp_lost=30.0, **fields)]}
+            return row(
+                fights, defeats=[defeat()], finish={"open": False, "hp": hp, "f": 3}
+            )
+
+        self.assertEqual(aggregate.check_hp(ended(80.0)), [])
+        self.assertEqual(len(aggregate.check_hp(ended(100.0))), 1)
+        self.assertEqual(aggregate.check_hp(ended(100.0, downings=1)), [])
+
     def test_a_death_needs_a_fight_that_downed_the_player(self) -> None:
         self.assertEqual(aggregate.check_deaths(death({"3": [end(downings=1)]})), [])
         self.assertEqual(aggregate.check_deaths(row()), [])
@@ -599,27 +643,34 @@ class Verify(unittest.TestCase):
             if not job["observed"]:
                 del job["seen"], job["finish"]
         self.assertEqual(aggregate.verify(rows), [])
+        self.assertEqual(
+            aggregate.verify([{**job, "result": None} for job in rows]), []
+        )
+        lethal = strike("a", blocked=True)
         breaks: dict[str, Row] = {
-            "unpaid": {"seen": seen([], [strike("a", blocked=True)])},
-            "plain": {"seen": seen([], [strike("a", 30.0)])},
-            "costs": {"defeats": [defeat()]},
-            "deaths": {"result": death({"3": [end()]})["result"], "exit": 1},
-            "keys": {"seed": 99},
-            "paths": {"note": "/home/someone"},
-            "twins": {"events_sha256": "bb"},
+            "paid no XP": {"seen": seen([], [lethal])},
+            "plain strikes do not reconcile": {"seen": seen([], [strike("a", 30.0)])},
+            "hp_healed is off": {"defeats": [defeat()]},
+            "neither a fight nor a kill": {
+                "finish": {"open": False, "hp": 50.0, "f": 3}
+            },
+            "no fight on its last floor": {
+                "result": death({"3": [end()]})["result"],
+                "exit": 1,
+            },
+            "missing run": {"seed": 99},
+            "local path": {"note": "/home/someone"},
+            "observed twin differs": {"events_sha256": "bb"},
         }
         index = next(i for i, job in enumerate(rows) if job["observed"])
-        for name, change in breaks.items():
-            with self.subTest(name):
+        for problem, change in breaks.items():
+            with self.subTest(problem):
                 broken = [*rows[:index], {**rows[index], **change}, *rows[index + 1 :]]
-                self.assertNotEqual(aggregate.verify(broken), [])
+                self.assertIn(problem, " ".join(aggregate.verify(broken)))
         index = next(i for i, job in enumerate(rows) if job["arm"] == "pre-t1")
-        broken = [
-            *rows[:index],
-            {**rows[index], "result": death({"3": [end()]})["result"]},
-            *rows[index + 1 :],
-        ]
-        self.assertNotEqual(aggregate.verify(broken), [])
+        other = {**rows[index], "result": death({"3": [end()]})["result"]}
+        broken = [*rows[:index], other, *rows[index + 1 :]]
+        self.assertIn("instrumented baseline", " ".join(aggregate.verify(broken)))
 
 
 class Builds(unittest.TestCase):
@@ -636,20 +687,17 @@ class Builds(unittest.TestCase):
         ]
         case = row({"3": fights}, seen=seen(bodies, [strike("a", 20.0), strike("b")]))
         lines = {
-            (line["spend"], line["present"]): line
+            (line["spend"], line["present"], line["points"]): line
             for line in aggregate.spend_table([case])
         }
-        self.assertEqual(
-            (lines["guard", True]["fights"], lines["guard", False]["fights"]), (1, 1)
-        )
-        self.assertEqual(
-            (lines["guard", True]["hp_lost"], lines["guard", True]["points"]), (8.0, 3)
-        )
-        self.assertEqual(
-            (lines["speed", False]["fights"], lines["speed", False]["with_downing"]),
-            (2, 1),
-        )
-        self.assertNotIn(("speed", True), lines)
+        fought = {
+            key: (line["fights"], line["with_downing"]) for key, line in lines.items()
+        }
+        self.assertEqual(fought["guard", True, 3], (1, 1))
+        self.assertEqual(fought["guard", False, 1], (1, 0))
+        self.assertEqual(fought["speed", False, 3], (1, 1))
+        self.assertEqual(lines["guard", True, 3]["hp_lost"], 8.0)
+        self.assertEqual({key[1] for key in lines if key[0] == "speed"}, {False})
         (met,) = aggregate.met_table([case])
         self.assertEqual(
             (met["group"], met["fights"], met["with_downing"]), ("heavies", 2, 1)
@@ -664,6 +712,36 @@ class Builds(unittest.TestCase):
             (struck["grunt"]["clean"], struck["grunt"]["clean_hits"]), (1, 1)
         )
         self.assertEqual(struck["heavy"]["clean_hits"], 0)
+
+    def test_a_spend_is_compared_only_at_equal_points_and_band(self) -> None:
+        def line(
+            points: int, present: bool, fights: int, lost: float, band: str = "3-4"
+        ) -> Row:
+            return {
+                "band": band,
+                "points": points,
+                "present": present,
+                "fights": fights,
+                "hp_lost": lost,
+            }
+
+        alone = line(9, True, 50, 5000.0)
+        lines = [
+            line(3, True, 1, 30.0),
+            line(3, False, 3, 30.0),
+            alone,
+            line(9, False, 5, 0.0, "5-9"),
+        ]
+        self.assertEqual(aggregate.spend_effect(lines, "hp_lost"), (4, 20.0))
+        two = [*lines, line(4, True, 2, 20.0), line(4, False, 2, 20.0)]
+        fights, effect = aggregate.spend_effect(two, "hp_lost")
+        self.assertEqual(fights, 8)
+        self.assertAlmostEqual(effect, 20.0 * 0.75 / 1.75)
+        self.assertEqual(aggregate.spend_effect([alone], "hp_lost"), (0, 0.0))
+
+    def test_the_floor_bands(self) -> None:
+        bands = [aggregate.band_of(floor) for floor in (2, 3, 4, 5)]
+        self.assertEqual(bands, ["0-2", "3-4", "3-4", "5-9"])
 
     def test_clean_hits_are_split_by_guard(self) -> None:
         bodies = [
@@ -700,6 +778,57 @@ class Shares(unittest.TestCase):
         self.assertNotIn("mana", line)
 
 
+class Report(unittest.TestCase):
+    def test_text_tables_pool_sums_and_histograms(self) -> None:
+        lines = [
+            {"floor": 3, "n": 1, "hits": {"1": 2}},
+            {"floor": 3, "n": 2, "hits": {"1": 1, "2": 1}},
+        ]
+        self.assertEqual(aggregate.pooled(lines, "floor"), {(3,): {"n": 3}})
+        self.assertEqual(aggregate.histogram(lines, "hits"), "1:3 2:1")
+        self.assertEqual(aggregate.histogram([], "hits"), "-")
+        self.assertEqual(aggregate.text({"a": 1, "b": 0}, "a | b"), "1 | 0")
+        self.assertEqual(
+            aggregate.per({"fights": 4, "hp": 10}, "fight", "hp"), {"hp/fight": 2.5}
+        )
+
+    def test_the_report_keeps_censored_fights_out_of_the_rungs(self) -> None:
+        roster = [
+            body("a", "heavy", tier=0, attributes={"str": 50.0}),
+            body("b", "heavy", tier=0, attributes={"str": 50.0}),
+        ]
+        counter = {
+            "rung": "chip",
+            "pressure": 2.1,
+            "contributors": ["a"],
+            "points_in_reach": 2,
+        }
+        still_open = {"open": True, "f": 3, "fight": OPEN_FIGHT}
+        watched = seen(roster, [strike("a", met_by="none")])
+        doc = {
+            "f": 3,
+            "point_total": 4,
+            "heal_on_kill": 1.0,
+            "pool_on_defeat": {"body": 0.25, "mana": 0.15},
+        }
+        watched["floor"] = [doc]
+        case = row(
+            {"3": [end(counters=[counter], rung_chip=1, strikes_landed=2)]},
+            seen=watched,
+            finish=still_open,
+        )
+        out = list(
+            aggregate.report(
+                {name: build([case]) for name, build in aggregate.TABLES.items()}
+            )
+        )
+        self.assertIn("start plain head 3 | 1 2 1 | 0 0 1 0", out)
+        self.assertIn("start plain survived heavies | 1 0 0 1 0", out)
+        self.assertIn("start plain 2 | 0 0 1 0", out)
+        self.assertIn("start head 3 heavy | 1 1 0 0 | 1:1", out)
+        self.assertIn("start 3 0 | 1:1", out)
+
+
 class Census(unittest.TestCase):
     def test_a_floor_is_counted_once_and_bundled_floors_stay_apart(self) -> None:
         attributes = {"str": 58.0}
@@ -727,12 +856,18 @@ class Census(unittest.TestCase):
         )
         self.assertEqual((line["heavies"], line["rare"], line["grunts"]), (1, 1, 0))
         self.assertEqual((line["biased"], line["uniques"], line["rares"]), (1, 1, 1))
-        self.assertAlmostEqual(
-            line["reserved_pressure_min"],
-            4 / (1 + 2.718281828459045 ** (-8 / 25)),
-            places=3,
-        )
+        self.assertEqual(line["chip_floors"], 1)
+        pressure = 4 / (1 + math.exp(-8 / 25))
+        self.assertAlmostEqual(line["chip_pressure_min"], pressure, places=3)
         self.assertEqual(line["spends"], {"might": 1})
+
+    def test_only_a_big_enough_heavy_or_rare_encounter_can_hold_the_chip(self) -> None:
+        def held(*ranks: str) -> list[Row]:
+            return [body(rank, rank, attributes={"str": 50.0}) for rank in ranks]
+
+        self.assertEqual(aggregate.chip_pressure(held("heavy", "heavy")), 2.0)
+        self.assertEqual(aggregate.chip_pressure(held("rare")), 0.0)
+        self.assertEqual(aggregate.chip_pressure(held(*["grunt"] * 4)), 0.0)
 
 
 class Parser(unittest.TestCase):

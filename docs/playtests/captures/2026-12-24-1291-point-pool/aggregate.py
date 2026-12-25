@@ -5,7 +5,8 @@ usage: python3 -B aggregate.py --verify --rows <arm>_runs.jsonl.gz ... --out agg
 Rules the tables keep. A missing observation is absent, never a zero: a floor a descent did
 not enter, a rank or mix the legacy build does not have. One-floor starts and descents are
 never added together. A fight is `survived`, `fatal` (the one a dead run ended in, which the
-bot has already closed) or `censored` (still open when the run ended).
+bot has already closed), `censored` (still open when the run ended) or `censored_next_floor`
+(opened by a one-floor start stepping onto the floor after its own, which ends the run).
 """
 
 import argparse
@@ -41,6 +42,9 @@ SPENDS = ("might", "speed", "guard", "big_blow")
 RARE_RANKS = ("rare", "unique")
 CLEAR_XP_BASE, XP_FLOOR_STEP = 25, 10  # game/run/run_state.gd
 BUNDLED_FLOORS = 3
+HP_SLACK = 0.02  # a run's fights are each rounded to three decimals
+DEEP_FLOOR = 5  # heal_on_kill drops here (local_floor_generator.gd)
+CHIP_POINTS, CHIP_PRESSURE = 4, 2.0  # local_encounters.gd and clash.gd
 # game/combat/clash.gd, BASE_RATES: dodge, block, counter.
 BASE_RATES = {
     "husk": (0.03, 0.05, 0.07),
@@ -140,7 +144,25 @@ def all_fights(row: Row) -> Iterator[tuple[str, int, Row]]:
     for fight in completed_fights(row):
         yield "fatal" if fight["fatal"] else "survived", fight["floor"], fight["end"]
     if censored := censored_fight(row):
-        yield "censored", censored["floor"], censored["end"]
+        past = row["unit"] == "start" and censored["floor"] != row["floor"]
+        kind = "censored_next_floor" if past else "censored"
+        yield kind, censored["floor"], censored["end"]
+
+
+def own_floors(row: Row) -> Row:
+    """A one-floor start ends by stepping onto the next floor, which it never plays: drop what
+    the observer described there, so that floor's figures come from its own starts."""
+    if row["unit"] != "start":
+        return row
+    kept = {
+        kind: [record for record in records if record["f"] == row["floor"]]
+        for kind, records in row["seen"].items()
+    }
+    return {**row, "seen": kept}
+
+
+def downings(row: Row) -> int:
+    return sum(int(end["downings"]) for _kind, _floor, end in all_fights(row))
 
 
 def roster(row: Row, floor: int) -> dict[str, Row]:
@@ -224,6 +246,7 @@ def run_table(rows: list[Row]) -> list[Row]:
     names = (
         "n",
         "cleared",
+        "cleared_undowned",
         "death",
         "incomplete",
         "runner_failure",
@@ -231,15 +254,17 @@ def run_table(rows: list[Row]) -> list[Row]:
         "fights",
         "fatal",
         "censored",
+        "censored_next_floor",
     )
     groups: dict[tuple[Any, ...], Row] = defaultdict(lambda: dict.fromkeys(names, 0))
     for row in rows:
         line = groups[group_key(row, row["floor"])]
         line["n"] += 1
         line[run_class(row)] += 1
+        line["cleared_undowned"] += run_class(row) == "cleared" and not downings(row)
         line["deaths"] += row["result"]["deaths"] if row["result"] else 0
         for kind, _floor, _end in all_fights(row):
-            line["censored" if kind == "censored" else "fights"] += 1
+            line[kind if kind.startswith("censored") else "fights"] += 1
             line["fatal"] += kind == "fatal"
     return table("floor", groups)
 
@@ -440,8 +465,9 @@ def share_table(rows: list[Row]) -> list[Row]:
 
 
 def other_income_table(rows: list[Row]) -> list[Row]:
-    """Income that is not a defeat's: listed, never added to `pay_table`. A level-up restores
-    HP; the XP for clearing a floor is the game's formula, since no line prints it."""
+    """Income that is not a defeat's: listed, never added to `pay_table`. A level-up gives
+    points to place and no HP (`check_hp`). The XP for clearing a floor is the game's formula,
+    since no line prints it."""
     groups: dict[tuple[Any, ...], Row] = {}
     for row in rows:
         for index, floor in enumerate(floors_entered(row)):
@@ -449,7 +475,12 @@ def other_income_table(rows: list[Row]) -> list[Row]:
                 continue  # Only stepped onto, past the one floor the run was for.
             line = groups.setdefault(
                 group_key(row, floor),
-                {"runs": 0, "level_ups": 0, "floor_clear_xp": 0, "stand_ups": 0},
+                {
+                    "runs": 0,
+                    "level_ups": 0,
+                    "floor_clear_xp": 0,
+                    "stand_ups": 0,
+                },
             )
             cleared = index < row["result"]["floors"]
             line["runs"] += 1
@@ -558,27 +589,48 @@ def build_table(rows: list[Row]) -> list[Row]:
     return table("rank spends", groups)
 
 
+def band_of(floor: int) -> str:
+    """Bundled floors, then the two bands whose `heal_on_kill` differs."""
+    if floor < BUNDLED_FLOORS:
+        return "0-2"
+    return "3-4" if floor < DEEP_FLOOR else "5-9"
+
+
 def spend_table(rows: list[Row]) -> list[Row]:
-    """Completed fights with and without each spend among the bodies met. Association only:
-    the fights with a spend also hold more points."""
+    """Completed fights with and without each spend among the bodies met, in strata of floor
+    band and points met, since a fight with a spend also tends to hold more points."""
     groups: dict[tuple[Any, ...], Row] = {}
-    names = ("fights", "fatal", "with_downing", "hp_lost", "points")
+    names = ("fights", "fatal", "with_downing", "hp_lost")
     for row in rows:
         for fight in completed_fights(row):
             end = fight["end"]
             if not end.get("builds"):
                 continue
+            points = sum(build["points"] for build in end["builds"])
+            band = band_of(fight["floor"])
             for spend in SPENDS:
                 has = any(spend in build["spends"] for build in end["builds"])
                 line = groups.setdefault(
-                    group_key(row, fight["floor"], spend, has), dict.fromkeys(names, 0)
+                    group_key(row, band, points, spend, has), dict.fromkeys(names, 0)
                 )
                 line["fights"] += 1
                 line["fatal"] += fight["fatal"]
                 line["with_downing"] += end["downings"] > 0
                 line["hp_lost"] = round(line["hp_lost"] + end["hp_lost"], 3)
-                line["points"] += sum(build["points"] for build in end["builds"])
-    return table("floor spend present", groups)
+    return table("band points spend present", groups)
+
+
+def chip_pressure(held: list[Row]) -> float:
+    """What an encounter presses on a neutral `con` of 50, or 0.0 for one that cannot be the
+    floor's guaranteed one (D-ENCOUNTER): under 4 points, or with no heavy or rare."""
+    if sum(body["points"] for body in held) < CHIP_POINTS:
+        return 0.0
+    if mix_of(body["rank"] for body in held) == "grunts":
+        return 0.0
+    return sum(
+        body["points"] / (1 + math.exp((50 - body["attributes"]["str"]) / 25))
+        for body in held
+    )
 
 
 def census_table(rows: list[Row]) -> list[Row]:
@@ -589,7 +641,7 @@ def census_table(rows: list[Row]) -> list[Row]:
             floors[row["floor"]].append(row)
     out = []
     for floor, starts in sorted(floors.items()):
-        placed, largest, reserved = [], [], []
+        placed, largest, chip = [], [], []
         mixes: Counter[str] = Counter()
         ranks: Counter[str] = Counter()
         spends: Counter[str] = Counter()
@@ -600,27 +652,19 @@ def census_table(rows: list[Row]) -> list[Row]:
             for body in roster(row, floor).values():
                 if body.get("encounter"):
                     encounters[body["encounter"]].append(body)
-            placed.append(doc["point_total"])
+            placed.append(int(doc["point_total"]))
             largest.append(
                 max(
                     sum(body["points"] for body in held) for held in encounters.values()
                 )
             )
-            for name, held in encounters.items():
+            for held in encounters.values():
                 mix = mix_of(body["rank"] for body in held)
                 mixes[mix] += 1
                 by_bias[doc.get("bias") or "none"][mix] += 1
                 ranks.update(body["rank"] for body in held)
                 spends.update(spend for body in held for spend in body["spends"])
-                if name == f"encounter:{floor}:0":
-                    # D-ENCOUNTER's reserved encounter, pressing on a neutral `con` of 50.
-                    reserved.append(
-                        sum(
-                            body["points"]
-                            / (1 + math.exp((50 - body["attributes"]["str"]) / 25))
-                            for body in held
-                        )
-                    )
+            chip.append(max(map(chip_pressure, encounters.values())))
         out.append(
             {
                 "floor": floor,
@@ -641,8 +685,8 @@ def census_table(rows: list[Row]) -> list[Row]:
                 "rares": ranks["rare"] + ranks["unique"],
                 "uniques": ranks["unique"],
                 "spends": dict(spends),
-                "reserved_pressure_min": round(min(reserved), 4),
-                "reserved_pressure_max": round(max(reserved), 4),
+                "chip_floors": sum(pressure >= CHIP_PRESSURE for pressure in chip),
+                "chip_pressure_min": round(min(chip), 4),
             }
         )
     return out
@@ -678,6 +722,16 @@ def agrees(one: Any, two: Any) -> bool:
     return bool(one == two)
 
 
+def same_outcome(one: Row | None, two: Row | None) -> bool:
+    if one is None or two is None:
+        return one is two
+    return (
+        all(one[name] == two[name] for name in SHARED_RESULT)
+        and one["pace"].keys() == two["pace"].keys()
+        and agrees(one["pace"], two["pace"])
+    )
+
+
 def check_t1(rows: list[Row]) -> list[str]:
     """T1's instrumentation changed no plain-policy outcome both builds report."""
     legacy = {
@@ -687,16 +741,10 @@ def check_t1(rows: list[Row]) -> list[str]:
     }
     problems = []
     for row in rows:
-        other = legacy.get((row["unit"], row["floor"], row["seed"]))
-        if row["arm"] != "pre-t1" or other is None:
+        case = (row["unit"], row["floor"], row["seed"])
+        if row["arm"] != "pre-t1" or case not in legacy:
             continue
-        mine = row["result"]
-        same = all(mine[name] == other[name] for name in SHARED_RESULT)
-        if (
-            not same
-            or mine["pace"].keys() != other["pace"].keys()
-            or not agrees(mine["pace"], other["pace"])
-        ):
+        if not same_outcome(row["result"], legacy[case]):
             problems.append(f"{label(row)}: differs from the instrumented baseline")
     return problems
 
@@ -754,6 +802,19 @@ def check_costs(row: Row) -> list[str]:
     ]
 
 
+def check_hp(row: Row) -> list[str]:
+    """In a run with no downing, the fights' losses and the kills' heals account for all the
+    player's HP: nothing else, a level-up included, gave any back."""
+    if downings(row):
+        return []
+    lost = sum(end["hp_lost"] for _kind, _floor, end in all_fights(row))
+    healed = sum(defeat["heal"]["healed"] for defeat in row["defeats"])
+    off = row["finish"]["hp"] - (row["seen"]["floor"][0]["hp"] - lost + healed)
+    if abs(off) <= HP_SLACK:
+        return []
+    return [f"{label(row)}: {off:.3f} HP came from neither a fight nor a kill"]
+
+
 def check_deaths(row: Row) -> list[str]:
     """A dead run ended in a fight that downed the player, or one is still open."""
     if run_class(row) != "death" or censored_fight(row) is not None:
@@ -780,6 +841,7 @@ def verify(rows: list[Row]) -> list[str]:
                 check_lethal_paid,
                 check_plain,
                 check_costs,
+                check_hp,
                 check_deaths,
             ):
                 problems += check_row(row)
@@ -802,6 +864,216 @@ TABLES: dict[str, Callable[[list[Row]], list[Row]]] = {
     "spends": spend_table,
     "census": census_table,
 }
+
+
+# --- The report's text tables ------------------------------------------------------------
+
+
+def pooled(lines: Iterable[Row], *names: str) -> dict[tuple[Any, ...], Counter[str]]:
+    """The lines' numbers summed under the values of `names`, in first-seen order."""
+    out: dict[tuple[Any, ...], Counter[str]] = defaultdict(Counter)
+    for line in lines:
+        numbers = {
+            name: value
+            for name, value in line.items()
+            if name not in names and isinstance(value, (int, float))
+        }
+        out[tuple(line[name] for name in names)].update(numbers)
+    return out
+
+
+def histogram(lines: Iterable[Row], name: str) -> str:
+    counts: Counter[str] = Counter()
+    for line in lines:
+        counts.update(line[name])
+    return " ".join(f"{hits}:{counts[hits]}" for hits in sorted(counts)) or "-"
+
+
+def spend_effect(lines: Iterable[Row], name: str) -> tuple[int, float]:
+    """Fights compared, and the mean difference in `name` per fight with the spend less without
+    it, inside strata of band and points, each weighted by `with * without / (with + without)`."""
+    strata: dict[tuple[Any, ...], dict[bool, Row]] = defaultdict(dict)
+    for line in lines:
+        strata[line["band"], line["points"]][line["present"]] = line
+    fights, weights, total = 0, 0.0, 0.0
+    for stratum in strata.values():
+        if len(stratum) < 2:
+            continue
+        some, none = stratum[True], stratum[False]
+        size = some["fights"] + none["fights"]
+        weight = some["fights"] * none["fights"] / size
+        fights += size
+        weights += weight
+        total += weight * (some[name] / some["fights"] - none[name] / none["fights"])
+    return fights, total / weights if weights else 0.0
+
+
+def text(line: Row, names: str) -> str:
+    """The line's values for `names`, where a `|` in `names` is printed as it is."""
+    return " ".join(str(line.get(name, name)) for name in names.split())
+
+
+def per(sums: Row, unit: str, *names: str) -> Row:
+    """`<name>/<unit>` means."""
+    return {f"{name}/{unit}": round(sums[name] / sums[f"{unit}s"], 1) for name in names}
+
+
+def report(tables: dict[str, list[Row]]) -> Iterator[str]:
+    """The tables the report quotes. `legacy` has no rank or mix, so it is in no such table."""
+
+    def block(title: str, names: str, lines: Iterable[Row]) -> Iterator[str]:
+        yield f"\n## {title}\n{names}"
+        yield from (text(line, names) for line in lines)
+
+    def summed(lines: Iterable[Row], names: str) -> Iterator[Row]:
+        labels = names.split()
+        for group, sums in pooled(lines, *labels).items():
+            yield {**sums, **dict(zip(labels, group, strict=True))}
+
+    lines: Iterable[Row]
+    rungs = " ".join(RUNGS)
+    outcomes = "unit floor arm policy | n cleared cleared_undowned death incomplete runner_failure"
+    yield from block("Outcomes by first floor", outcomes, tables["runs"])
+
+    entered = [line for line in tables["descents"] if line["entered"]]
+    names = "arm policy floor | n entered not_reached died incomplete"
+    yield from block("Descents by floor", names, entered)
+
+    closed = [
+        line for line in tables["fights"] if line["kind"] in ("survived", "fatal")
+    ]
+    answered = [
+        {**line, "answered": sum(line[name] for name in STRIKES)}
+        for line in summed(closed, "unit policy arm floor")
+    ]
+    names = "unit policy arm floor | fights answered counters | " + " ".join(
+        f"rung_{r}" for r in RUNGS
+    )
+    yield from block("Rungs, completed fights", names, answered)
+
+    keys = "unit policy kind group"
+    lines = summed(tables["rungs_by_mix"], keys)
+    yield from block(
+        "Rungs by the mix that pressed, head", f"{keys} | counters {rungs}", lines
+    )
+
+    reach: dict[tuple[str, ...], Counter[str]] = defaultdict(Counter)
+    for line in tables["rungs_by_mix"]:
+        for points, counts in line["by_points"].items():
+            reach[line["unit"], line["policy"], points].update(counts)
+    lines = (
+        {
+            **dict.fromkeys(RUNGS, 0),
+            **reach[key],
+            **dict(zip(("unit", "policy", "points"), key, strict=True)),
+        }
+        for key in sorted(reach)
+    )
+    yield from block(
+        "Rungs by points in reach, head", f"unit policy points | {rungs}", lines
+    )
+
+    keys = "unit policy floor group"
+    lines = (
+        {**line, **per(line, "fight", "hp_lost", "points")}
+        for line in summed(tables["fights_by_mix"], keys)
+    )
+    names = f"{keys} | fights fatal with_downing hp_lost/fight points/fight"
+    yield from block("Completed fights by the mix met, head", names, lines)
+
+    keys = "unit arm floor rank"
+    fell: dict[str, list[Row]] = defaultdict(list)
+    for line in tables["strikes_to_fell"]:
+        fell[text(line, keys)].append(line)
+    lines = (
+        {**line, "hits:kills": histogram(fell[text(line, keys)], "clean_hits")}
+        for line in summed(tables["strikes_to_fell"], keys)
+    )
+    names = f"{keys} | struck clean unclean incomplete | hits:kills"
+    yield from block(
+        "Strikes to fell, clean kills by hits, both policies", names, lines
+    )
+
+    guards: dict[tuple[str, int, str], Counter[str]] = defaultdict(Counter)
+    for line in tables["strikes_to_fell"]:
+        if line["rank"] == "heavy":
+            for guard, hits in line.get("clean_hits_by_guard", {}).items():
+                guards[line["unit"], line["floor"], guard].update(hits)
+    lines = (
+        {
+            "unit": unit,
+            "floor": floor,
+            "guard": guard,
+            "hits:kills": histogram([{"hits": hits}], "hits"),
+        }
+        for (unit, floor, guard), hits in sorted(guards.items())
+    )
+    yield from block(
+        "Head heavies by guard bought", "unit floor guard | hits:kills", lines
+    )
+
+    costs = " ".join(f"{name}/fight" for name in COSTS)
+    names = f"unit policy arm floor kind | fights | {costs} | downings"
+    lines = ({**line, **per(line, "fight", *COSTS)} for line in tables["fights"])
+    yield from block("Cost and pay", names, lines)
+
+    paid = ("xp", "healed", "wasted", "body_moved", "mana_moved")
+    names = f"unit arm rank | defeats | {' '.join(f'{name}/defeat' for name in paid)} | hp_full"
+    lines = (
+        {**line, **per(line, "defeat", *paid)}
+        for line in summed(tables["pay"], "unit arm rank")
+    )
+    yield from block("Pay per defeat, all floors and both policies", names, lines)
+
+    names = "unit policy arm floor | runs level_ups floor_clear_xp stand_ups"
+    yield from block("Other income", names, tables["other_income"])
+
+    drawn = [
+        {
+            **line,
+            "lead%": round(100 * line["lead"] / line["drawn"], 1),
+            "expected_lead%": round(100 * line["expected_lead"], 1),
+            "other%": round(
+                100 * (line["drawn"] - line["none"] - line["lead"]) / line["drawn"], 1
+            ),
+            "expected_other%": round(100 * line["expected_other"], 1),
+        }
+        for line in tables["reactions"]
+    ]
+    names = "arm policy unit rank | drawn | none dodge block counter | lead% expected_lead% | other% expected_other%"
+    yield from block("Reactions drawn", names, drawn)
+
+    effects = []
+    for unit, policy in dict.fromkeys(
+        (one["unit"], one["policy"]) for one in tables["spends"]
+    ):
+        for spend in SPENDS:
+            wanted = (unit, policy, spend)
+            lines = [
+                line
+                for line in tables["spends"]
+                if (line["unit"], line["policy"], line["spend"]) == wanted
+                and line["band"] != "0-2"
+            ]
+            effect: Row = {"unit": unit, "policy": policy, "spend": spend}
+            for name in ("hp_lost", "with_downing", "fatal"):
+                effect["fights"], difference = spend_effect(lines, name)
+                effect[name] = f"{difference:+.2f}"
+            effects.append(effect)
+    names = "unit policy spend | fights | hp_lost with_downing fatal"
+    yield from block(
+        "Per fight with a spend less without, floors 3-9, equal band and points",
+        names,
+        effects,
+    )
+
+    names = "unit policy floor | bought met refused swung landed"
+    yield from block("Big blows, head", names, tables["big_blows"])
+    names = (
+        "floor source | floors pool placed_min largest | encounters grunts heavies rare |"
+        " bodies rares uniques | chip_floors chip_pressure_min"
+    )
+    yield from block("Census, head", names, tables["census"])
 
 
 def load(paths: list[Path]) -> list[Row]:
@@ -840,11 +1112,10 @@ def main() -> int:
             return 1
     if args.out:
         # One observed row per run; the unobserved twins only check it.
-        watched = [row for row in rows if row["observed"]]
-        args.out.write_text(
-            dump({name: build(watched) for name, build in TABLES.items()}),
-            encoding="utf-8",
-        )
+        watched = [own_floors(row) for row in rows if row["observed"]]
+        tables = {name: build(watched) for name, build in TABLES.items()}
+        args.out.write_text(dump(tables), encoding="utf-8")
+        print("\n".join(report(tables)))
     return 0
 
 
