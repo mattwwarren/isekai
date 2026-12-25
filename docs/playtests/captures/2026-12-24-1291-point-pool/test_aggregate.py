@@ -608,6 +608,7 @@ class Verify(unittest.TestCase):
             strike("a", 18.0, blocked=True),
             strike("a", 9.0, damage=5.0),
             strike("a", 9.0, **{"in": False}),
+            {name: value for name, value in strike("a").items() if name != "dealt"},
         ]
         closed = {"3": [end(plain_strikes=[{"damage": 12.0}])]}
         still_open = {
