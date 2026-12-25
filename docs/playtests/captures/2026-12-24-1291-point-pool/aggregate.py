@@ -247,6 +247,7 @@ def run_table(rows: list[Row]) -> list[Row]:
         "n",
         "cleared",
         "cleared_undowned",
+        "undowned",
         "death",
         "incomplete",
         "runner_failure",
@@ -261,7 +262,9 @@ def run_table(rows: list[Row]) -> list[Row]:
         line = groups[group_key(row, row["floor"])]
         line["n"] += 1
         line[run_class(row)] += 1
-        line["cleared_undowned"] += run_class(row) == "cleared" and not downings(row)
+        undowned = row["result"] is not None and not downings(row)
+        line["undowned"] += undowned
+        line["cleared_undowned"] += run_class(row) == "cleared" and undowned
         line["deaths"] += row["result"]["deaths"] if row["result"] else 0
         for kind, _floor, _end in all_fights(row):
             line[kind if kind.startswith("censored") else "fights"] += 1
@@ -270,14 +273,16 @@ def run_table(rows: list[Row]) -> list[Row]:
 
 
 def descent_table(rows: list[Row]) -> list[Row]:
-    names = ("n", "entered", "not_reached", "died", "incomplete")
+    names = ("n", "entered", "not_reached", "downed", "died", "incomplete")
     groups: dict[tuple[Any, ...], Row] = defaultdict(lambda: dict.fromkeys(names, 0))
     for row in rows:
         if row["unit"] != "descent":
             continue
+        downed = {floor for _kind, floor, end in all_fights(row) if end["downings"]}
         for floor in runner.FLOORS:
             line = groups[group_key(row, floor)]
             line["n"] += 1
+            line["downed"] += floor in downed
             line[
                 "entered" if floor_state(row, floor) == "reached" else "not_reached"
             ] += 1
@@ -302,13 +307,85 @@ def fight_table(rows: list[Row]) -> list[Row]:
     return table("floor kind", groups)
 
 
+def verb_table(rows: list[Row]) -> list[Row]:
+    """What the player's body did in its fights, whatever the policy asked for. `runs_blocking`
+    counts runs with a block, and `blocks_after_backlash` the blocks in a fight that came after
+    one, in the same run, where a counter reached backlash."""
+    names = ("runs", "strikes", *COUNTS[1:], "runs_blocking", "blocks_after_backlash")
+    groups: dict[tuple[Any, ...], Row] = defaultdict(lambda: dict.fromkeys(names, 0))
+    for row in rows:
+        line = groups[group_key(row)]
+        ends = [end for _kind, _floor, end in all_fights(row)]
+        line["runs"] += 1
+        line["runs_blocking"] += any(end.get("blocks", 0) for end in ends)
+        backlashes = 0
+        for end in ends:
+            line["strikes"] += sum(end.get(name, 0) for name in STRIKES)
+            for name in COUNTS[1:]:
+                line[name] += end.get(name, 0)
+            if backlashes:
+                line["blocks_after_backlash"] += end.get("blocks", 0)
+            backlashes += end.get("rung_backlash", 0)
+    return table("", groups)
+
+
+def is_idle(end: Row) -> bool:
+    """A fight that closed with no turn taken, nothing pressed and no HP lost."""
+    return not (end["turns"] or end["presses"] or end["hp_lost"])
+
+
+def incomplete_table(rows: list[Row]) -> list[Row]:
+    """Each run that neither cleared nor died, with what its closed fights add up to."""
+    out = []
+    for row in rows:
+        if run_class(row) != "incomplete":
+            continue
+        ends = [fight["end"] for fight in completed_fights(row)]
+        out.append(
+            {
+                **{name: row[name] for name in ("arm", "policy", "unit")},
+                **{name: row[name] for name in ("floor", "seed", "events")},
+                "reason": row["result"]["reason"],
+                "frames": row["result"]["frames"],
+                "fights": len(ends),
+                "idle": sum(map(is_idle, ends)),
+                "turns": sum(end["turns"] for end in ends),
+                "hp_lost": round(sum(end["hp_lost"] for end in ends), 3),
+                "backlash": sum(end["rung_backlash"] for end in ends),
+                "hp": row["finish"]["hp"],
+            }
+        )
+    return out
+
+
+def twin_table(rows: list[Row]) -> list[Row]:
+    """How far apart in frames a run and its unobserved twin ended. `check_twins` holds
+    everything else in the result, and the events, equal."""
+    observed = {runner.key(row)[:-1]: row for row in rows if row["observed"]}
+    names = ("pairs", "frames_differ", "frames_gap_max")
+    groups: dict[tuple[Any, ...], Row] = defaultdict(lambda: dict.fromkeys(names, 0))
+    for row in rows:
+        twin = observed.get(runner.key(row)[:-1])
+        if row["observed"] or twin is None or None in (row["result"], twin["result"]):
+            continue
+        gap = abs(row["result"]["frames"] - twin["result"]["frames"])
+        line = groups[group_key(row)]
+        line["pairs"] += 1
+        line["frames_differ"] += gap > 0
+        line["frames_gap_max"] = max(line["frames_gap_max"], gap)
+    return table("", groups)
+
+
 def rung_mix_table(rows: list[Row]) -> list[Row]:
-    """Counters of the player's strikes by who pressed. Only the merged build reports them."""
+    """Counters of the player's strikes by the mix of the encounter that pressed, and in
+    `by_attacker` by the rank of the one body that countered (`check_attackers`). Only the
+    merged build reports them."""
     groups: dict[tuple[Any, ...], Row] = {}
     for row in rows:
         for kind, floor, end in all_fights(row):
             for counter in end.get("counters", []):
-                group = group_of(counter["contributors"], roster(row, floor))
+                bodies = roster(row, floor)
+                group = group_of(counter["contributors"], bodies)
                 line = groups.setdefault(
                     group_key(row, floor, kind, group),
                     {
@@ -316,6 +393,7 @@ def rung_mix_table(rows: list[Row]) -> list[Row]:
                         **dict.fromkeys(RUNGS, 0),
                         "peak_pressure": 0.0,
                         "by_points": {},
+                        "by_attacker": {},
                     },
                 )
                 line["counters"] += 1
@@ -327,6 +405,10 @@ def rung_mix_table(rows: list[Row]) -> list[Row]:
                     str(counter.get("points_in_reach", "none")), {}
                 )
                 points[counter["rung"]] = points.get(counter["rung"], 0) + 1
+                attacker = line["by_attacker"].setdefault(
+                    rank_of(bodies.get(counter["contributors"][0])), {}
+                )
+                attacker[counter["rung"]] = attacker.get(counter["rung"], 0) + 1
     return table("floor kind group", groups)
 
 
@@ -359,6 +441,36 @@ def met_table(rows: list[Row]) -> list[Row]:
             line["points"] += sum(build["points"] for build in end["builds"])
             for rung in RUNGS:
                 line[rung] += end[f"rung_{rung}"]
+    return table("floor group", groups)
+
+
+def fatal_group(actors: list[str], bodies: dict[str, Row]) -> str:
+    """`group_of`, with `multiple` split by whether one of the encounters holds a rare or a
+    unique. `unclassified` met no ranked body, so it belongs to no encounter."""
+    if not actors:
+        return "unclassified"
+    group = group_of(actors, bodies)
+    if group != "multiple":
+        return group
+    mixes = {group_of([actor], bodies) for actor in actors}
+    return "multiple_with_rare" if "rare" in mixes else "multiple_no_rare"
+
+
+def fatal_table(rows: list[Row]) -> list[Row]:
+    """Every completed fight and every fatal one, by `fatal_group`. Merged build only: the
+    other has no encounters to classify by."""
+    groups: dict[tuple[Any, ...], Row] = {}
+    for row in rows:
+        if row["arm"] != "head":
+            continue
+        for fight in completed_fights(row):
+            actors = [build["actor"] for build in fight["end"].get("builds", [])]
+            group = fatal_group(actors, roster(row, fight["floor"]))
+            line = groups.setdefault(
+                group_key(row, fight["floor"], group), {"fights": 0, "fatal": 0}
+            )
+            line["fights"] += 1
+            line["fatal"] += fight["fatal"]
     return table("floor group", groups)
 
 
@@ -797,6 +909,24 @@ def check_costs(row: Row) -> list[str]:
     ]
 
 
+def check_attackers(row: Row) -> list[str]:
+    """The first contributor to a counter's pressure is the body the player struck, which is
+    the one that countered."""
+    reported: dict[int, list[tuple[Any, ...]]] = defaultdict(list)
+    for _kind, floor, end in all_fights(row):
+        for counter in end.get("counters", []):
+            reported[floor].append((counter["contributors"][0], counter["pressure"]))
+    struck: dict[int, list[tuple[Any, ...]]] = defaultdict(list)
+    for strike in row["seen"]["strike"]:
+        if row["arm"] == "head" and strike.get("met_by") == "counter":
+            struck[strike["f"]].append((strike["id"], strike.get("pressure")))
+    return [
+        f"{label(row)}: floor {floor} a counter's first body is not the body struck"
+        for floor in reported.keys() | struck.keys()
+        if reported[floor] != struck[floor]
+    ]
+
+
 def check_hp(row: Row) -> list[str]:
     """In a run with no downing, the fights' losses and the kills' heals account for all the
     player's HP: nothing else, a level-up included, gave any back."""
@@ -836,6 +966,7 @@ def verify(rows: list[Row]) -> list[str]:
                 check_lethal_paid,
                 check_plain,
                 check_costs,
+                check_attackers,
                 check_hp,
                 check_deaths,
             ):
@@ -858,7 +989,17 @@ TABLES: dict[str, Callable[[list[Row]], list[Row]]] = {
     "builds": build_table,
     "spends": spend_table,
     "census": census_table,
+    "verbs": verb_table,
+    "fatal_fights": fatal_table,
+    "incomplete_runs": incomplete_table,
 }
+
+
+def all_tables(rows: list[Row]) -> dict[str, list[Row]]:
+    """One observed row per run; the unobserved twins only check it, and give `twins`."""
+    watched = [own_floors(row) for row in rows if row["observed"]]
+    tables = {name: build(watched) for name, build in TABLES.items()}
+    return {**tables, "twins": twin_table(rows)}
 
 
 # --- The report's text tables ------------------------------------------------------------
@@ -927,11 +1068,14 @@ def report(tables: dict[str, list[Row]]) -> Iterator[str]:
 
     lines: Iterable[Row]
     rungs = " ".join(RUNGS)
-    outcomes = "unit floor arm policy | n cleared cleared_undowned death incomplete runner_failure"
+    outcomes = (
+        "unit floor arm policy | n cleared cleared_undowned undowned death incomplete"
+        " runner_failure"
+    )
     yield from block("Outcomes by first floor", outcomes, tables["runs"])
 
     entered = [line for line in tables["descents"] if line["entered"]]
-    names = "arm policy floor | n entered not_reached died incomplete"
+    names = "arm policy floor | n entered not_reached downed died incomplete"
     yield from block("Descents by floor", names, entered)
 
     closed = [
@@ -950,6 +1094,25 @@ def report(tables: dict[str, list[Row]]) -> Iterator[str]:
     lines = summed(tables["rungs_by_mix"], keys)
     yield from block(
         "Rungs by the mix that pressed, head", f"{keys} | counters {rungs}", lines
+    )
+
+    attackers: dict[tuple[str, ...], Counter[str]] = defaultdict(Counter)
+    for line in tables["rungs_by_mix"]:
+        for rank, counts in line["by_attacker"].items():
+            attackers[line["unit"], line["policy"], rank].update(counts)
+    lines = (
+        {
+            **dict.fromkeys(RUNGS, 0),
+            **counts,
+            "counters": counts.total(),
+            **dict(zip(("unit", "policy", "rank"), key, strict=True)),
+        }
+        for key, counts in sorted(attackers.items())
+    )
+    yield from block(
+        "Rungs by the rank of the body that countered, head",
+        f"unit policy rank | counters {rungs}",
+        lines,
     )
 
     reach: dict[tuple[str, ...], Counter[str]] = defaultdict(Counter)
@@ -975,6 +1138,27 @@ def report(tables: dict[str, list[Row]]) -> Iterator[str]:
     )
     names = f"{keys} | fights fatal with_downing hp_lost/fight points/fight"
     yield from block("Completed fights by the mix met, head", names, lines)
+
+    keys = "unit policy group"
+    deep = [line for line in tables["fatal_fights"] if line["floor"] >= BUNDLED_FLOORS]
+    yield from block(
+        "Fatal fights by what was met, head, floors 3-9",
+        f"{keys} | fights fatal",
+        summed(deep, keys),
+    )
+
+    names = (
+        "unit policy arm | runs | strikes openings_spent dodges blocks |"
+        " runs_blocking blocks_after_backlash"
+    )
+    yield from block("Verbs recorded in fights", names, tables["verbs"])
+    names = "unit policy arm | pairs frames_differ frames_gap_max"
+    yield from block("Observed and unobserved twins", names, tables["twins"])
+    names = (
+        "arm policy unit floor seed reason | frames events fights idle | turns hp_lost"
+        " backlash hp"
+    )
+    yield from block("Incomplete runs", names, tables["incomplete_runs"])
 
     keys = "unit arm floor rank"
     fell: dict[str, list[Row]] = defaultdict(list)
@@ -1106,9 +1290,7 @@ def main() -> int:
         if problems:
             return 1
     if args.out:
-        # One observed row per run; the unobserved twins only check it.
-        watched = [own_floors(row) for row in rows if row["observed"]]
-        tables = {name: build(watched) for name, build in TABLES.items()}
+        tables = all_tables(rows)
         args.out.write_text(dump(tables), encoding="utf-8")
         print("\n".join(report(tables)))
     return 0
