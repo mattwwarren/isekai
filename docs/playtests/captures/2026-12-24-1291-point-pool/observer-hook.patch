@@ -1,0 +1,34 @@
+--- a/game/tools/bot/full_run_bot.gd
++++ b/game/tools/bot/full_run_bot.gd
+@@ -177,6 +177,7 @@
+ ## `FullRunPolicy.defence_verb`'s memory between decisions.
+ var _defence: Dictionary = {}
+ var _pace := FullRunPace.new()
++var _e1 := preload("res://tools/e1_observer.gd").new()
+ var _pace_turns: TurnBasedCombat = null
+ var _floor_clear_grace := 0
+ var _room_arrival_stall := 0
+@@ -289,6 +290,7 @@
+ 		return
+ 	_arena = arena
+ 	_pace.attach(arena.turn_controller, Callable(self, "_floor_now"), actor, arena.run_state)
++	_e1.attach(_pace, arena, actor)
+ 	_pace_turns = arena.turn_controller
+ 
+ 
+@@ -385,6 +387,7 @@
+ 	_meditate_stepped_off = false
+ 	_end_detour()
+ 	_path.append("floor:%d" % _arena.floor_index)
++	_e1.floor_started(_arena)
+ 	print(
+ 		(
+ 			"FULL_RUN_FLOOR floor=%d rooms=%d stairs=%s"
+@@ -980,6 +983,7 @@
+ 		"pace": _pace.report(),
+ 	}
+ 	last_result = result
++	_e1.finished()
+ 	print("FULL_RUN_RESULT %s" % JSON.stringify(result))
+ 	finished.emit(success, reason)
+ 	if quit_on_finish:
