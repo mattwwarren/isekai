@@ -315,11 +315,26 @@ class TestTables:
 
     @pytest.mark.parametrize(
         ("floor", "hp_maxes"),
-        [(0, (10, 20, 50, 50)), (5, (9, 18, 45, 45)), (9, (8, 16, 41, 41)), (31, (5, 10, 25, 25)), (54, (1, 3, 8, 8))],
+        [
+            (0, (10, 20, 30, 30)),
+            (4, (10, 20, 30, 30)),
+            (5, (9, 18, 27, 27)),
+            (8, (9, 18, 27, 27)),
+            (9, (8, 16, 25, 25)),
+            (10, (8, 16, 25, 25)),
+            (31, (5, 10, 15, 15)),
+            (54, (1, 3, 5, 5)),
+        ],
     )
     def test_a_ranks_hp_is_five_sixths_of_its_strikes(self, floor: int, hp_maxes: tuple[int, ...]) -> None:
         ranks: tuple[Rank, ...] = ("grunt", "heavy", "rare", "unique")
         assert tuple(encounters.rank_hp_max(floor, rank) for rank in ranks) == hp_maxes
+
+    @pytest.mark.parametrize("rank", ["rare", "unique"])
+    def test_a_rare_or_unique_falls_to_the_third_clean_strike(self, rank: Rank) -> None:
+        for floor in range(101):
+            strike = encounters.expected_strike(floor)
+            assert 2 * strike < encounters.rank_hp_max(floor, rank) <= 3 * strike, floor
 
     def test_the_point_total_counts_ranked_bodies_only(self) -> None:
         (spawn, *_) = _sweep(3)[0].spawns

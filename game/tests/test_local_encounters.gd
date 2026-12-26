@@ -133,6 +133,16 @@ func test_every_row_equals_the_files() -> void:
 		)
 
 
+func test_a_rare_or_unique_falls_to_the_third_clean_strike() -> void:
+	var offences: Array[String] = []
+	for floor: int in range(0, 101):
+		var strike := LocalEncounters.expected_strike(floor)
+		var hp := LocalEncounters.hp_max(floor, "rare")
+		_offend(hp <= 2 * strike or hp > 3 * strike, "floor %d: %d" % [floor, hp], offences)
+		_offend(LocalEncounters.hp_max(floor, "unique") != hp, "floor %d: unique" % floor, offences)
+	assert_array(offences).is_empty()
+
+
 ## The constant stands apart from the resource so no launch modifier reaches floor
 ## generation, which makes this the only thing that ties the two.
 func test_the_plain_strike_is_the_players_own() -> void:

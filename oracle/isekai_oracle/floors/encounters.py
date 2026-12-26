@@ -84,7 +84,7 @@ RARE_GRUNTS_MAX = 4
 BIAS_WEIGHT = 3
 """What the floor's biased mix weighs in the draw; each other mix weighs 1."""
 UNIQUE_CHANCE = 0.1
-RANK_STRIKES: dict[Rank, int] = {"grunt": 1, "heavy": 2, "rare": 5, "unique": 5}
+RANK_STRIKES: dict[Rank, int] = {"grunt": 1, "heavy": 2, "rare": 3, "unique": 3}
 """How many expected strikes a body of each rank stands up to."""
 HP_MARGIN = (5, 6)
 """The share of those strikes its hp is, as (numerator, denominator), so a slightly low hit still counts."""
