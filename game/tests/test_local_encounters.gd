@@ -26,6 +26,14 @@ const NEUTRAL := 50
 const UNIQUE_FLOORS: Array[int] = [3, 5, 7]
 ## Floor to the points its bundled document places.
 const BUNDLED_POINTS := {0: 4, 1: 10, 2: 5}
+const PLACEMENT_SEEDS := [4242, 7, 991, 1, 2]
+## Floor to the sha256 of its spawns less their `hp_max`, with its point total, over
+## `PLACEMENT_SEEDS`, both switch states. Recorded before #1320 retuned the strikes.
+const PLACEMENT_DIGESTS := {
+	3: "320529639fa695c1fa89e39f3d00462a5ce57dc507d9090e759aced668a5b8b2",
+	5: "82a6c78b0a5110833256927c860a605f982259c26c53e294ce66082f6e5aef77",
+	9: "a4e78361cef458dd01c9644497b7da45fbc591da796740c83730a2ced468d3ad",
+}
 
 var _capture: TestSupport.LogCapture
 
@@ -445,6 +453,25 @@ func test_a_floor_is_a_function_of_its_seed_alone() -> void:
 		var other := JSON.stringify(LocalFloorGenerator.build(WORLD, floor, 4243, true))
 		assert_str(other).is_not_equal(first)
 	randomize()
+
+
+## A strike retune moves `hp_max` and nothing else: the draws, ranks, spends and
+## points of every body stay where they were.
+func test_all_but_the_hp_of_every_body_is_as_recorded() -> void:
+	for floor: int in PLACEMENT_DIGESTS:
+		var placed := []
+		for seed_value: int in PLACEMENT_SEEDS:
+			for stat_blocks: bool in [false, true]:
+				var doc := LocalFloorGenerator.build(WORLD, floor, seed_value, stat_blocks)
+				for spawn: Dictionary in doc["spawns"]:
+					spawn.erase("hp_max")
+				placed.append([doc[ContractFloorChecks.POINT_TOTAL_FIELD], doc["spawns"]])
+		var digest := _canonical(placed).sha256_text()
+		(
+			assert_str(digest)
+			. override_failure_message("floor %d digested to %s" % [floor, digest])
+			. is_equal(PLACEMENT_DIGESTS[floor])
+		)
 
 
 func test_a_boss_floor_has_no_hostile_and_states_no_points() -> void:

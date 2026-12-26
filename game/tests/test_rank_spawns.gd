@@ -48,6 +48,8 @@ func test_a_unique_carries_its_name_and_its_speed() -> void:
 	assert_str(unique.rank).is_equal("unique")
 	assert_int(unique.points).is_equal(3)
 	assert_float(unique.speed).is_equal(2.0)
+	# The document's own number: a stored body is never recomputed from its rank.
+	assert_float(unique.hp_max).is_equal(50.0)
 	assert_str(unique.unique_name).is_equal("Harrow of the Ninth Kennel")
 	assert_str(unique.persona_name).is_equal("Harrow of the Ninth Kennel")
 	assert_str(unique.persona_id).is_empty()

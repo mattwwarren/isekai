@@ -7,6 +7,8 @@ through ``_sweep``, which builds each floor once per worker.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import random
 from collections import Counter
 from collections.abc import Sequence
@@ -36,6 +38,9 @@ from isekai_oracle.tests.helpers.stat_blocks import expected_attributes
 SEEDS = range(200)
 OVERFLOW_FLOOR = 201
 FLOORS = tuple(floor for floor in (*range(16), 31, OVERFLOW_FLOOR) if not curves.is_boss_floor(floor))
+PLACEMENT_FLOORS = (0, 5, 9, 31)
+PLACEMENT_DIGEST = "5ee0a52c8891b436b3b8de03f72c64028ae41a24ff945e35ac52bd264c3fde17"
+"""sha256 of every spawn on ``PLACEMENT_FLOORS`` less its ``hp_max``, recorded before #1320 retuned the strikes."""
 CON_ANSWER = Answer.model_validate(
     {"op": "answer", "verb": "strike", "attribute": "con", "strength": 3, "damage_type": "heat"}
 )
@@ -408,6 +413,18 @@ class TestDeterminism:
         }
 
         assert any(len(_rooms(floor, seed)) < count for seed, count in chambers.items())
+
+    def test_all_but_the_hp_of_every_body_is_as_recorded(self) -> None:
+        """A strike retune moves ``hp_max`` and nothing else: the draws, ranks, spends and points stay put."""
+        lines = [
+            json.dumps(spawn.model_dump(mode="json", exclude={"hp_max"}), sort_keys=True)
+            for floor in PLACEMENT_FLOORS
+            for stat_blocks in (False, True)
+            for seed in SEEDS[:50]
+            for spawn in encounters.generate_encounters(floor, seed, _rooms(floor, seed), stat_blocks=stat_blocks)
+        ]
+
+        assert hashlib.sha256("\n".join(lines).encode()).hexdigest() == PLACEMENT_DIGEST
 
     def test_the_seed_moves_the_encounters(self) -> None:
         rooms = _rooms(3, 7)
