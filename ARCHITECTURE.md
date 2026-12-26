@@ -783,11 +783,11 @@ their own with golden vectors both runtimes read, not rows of the damage
 opposition table. Base rates are per archetype, with a default for a body with
 no row, and they, the factor and the ceiling (0.9) are tuning held in both
 runtimes (D-SPLIT). E1 retuned none of them. A rare or unique ordinary body's
-row is its archetype's with the leading reaction times 4 and the other two
-times 2; the flat fallback has no leader, so all three are doubled (starting
-values). Every row still sums to at most 0.5, special bodies keep their own
-rows, and the gap math, the ceiling and the parity of the two runtimes are
-unchanged.
+row is its archetype's with the leading reaction times 2 and the other two
+times 1; the flat fallback has no leader, so all three take 1 and it keeps the
+default row (tuning). Every row still sums to at most 0.5, special bodies keep
+their own rows, and the gap math, the ceiling and the parity of the two runtimes
+are unchanged.
 See [RFC 0020](docs/rfcs/0020-the-clash.md#resolved-decisions).
 Carried as shipped, 2026-12-23 (#1228): PR #1232, PR #1261 and PR #1266;
 [the E1 bot report](docs/playtests/2026-12-22-1224-clash-pace.md). The operator
@@ -797,6 +797,19 @@ Recorded directly, 2026-12-23: the rare and unique rows are
 [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
 D-RARE (not carried here; #1292), and had not shipped when recorded (B1,
 #1285). Evidence: #1306.
+Recorded directly, 2026-12-26: the operator's decision for the next playtest,
+recorded on
+[#1320](https://github.com/mattwwarren/isekai/issues/1320#issuecomment-8101853565).
+It replaces "A rare or unique ordinary body's row is its archetype's with the
+leading reaction times 4 and the other two times 2; the flat fallback has no
+leader, so all three are doubled (starting values)." Evidence: the E1 paired
+comparison of 2026-12-26 on the captured floor-zero opening
+([#1291](https://github.com/mattwwarren/isekai/issues/1291#issuecomment-8099613518)).
+Of 42 one-floor bot starts, 0 cleared with the previous values (50 HP, factors 4
+and 2), 3 with a four-strike target (40 HP) and factors 2 and 1, and 28 with a
+three-strike target (30 HP) and factors 2 and 1. It measures one fixed opening
+under two bot policies, not a player win rate; the operator's retest is still
+open (#1291).
 
 ### D-REACT — A reaction is not a decision
 It resolves on its own path, never through the verb resolver: it spends no turn,
