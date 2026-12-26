@@ -33,13 +33,13 @@ _ROW = re.compile(r'^\t"([\w-]+)": \{(.*)\},$', re.MULTILINE)
 _QUOTED = re.compile(r'"([\w-]+)"')
 
 APPROVED_RARE = {
-    "husk": (0.06, 0.10, 0.28),
-    "pikeman": (0.06, 0.32, 0.08),
-    "censer-bearer": (0.08, 0.28, 0.08),
-    "kennel-hound": (0.32, 0.04, 0.10),
-    "stitched-choir": (0.28, 0.06, 0.10),
-    "lamp-thief": (0.36, 0.04, 0.08),
-    "no-such-archetype": (0.10, 0.10, 0.10),
+    "husk": (0.03, 0.05, 0.14),
+    "pikeman": (0.03, 0.16, 0.04),
+    "censer-bearer": (0.04, 0.14, 0.04),
+    "kennel-hound": (0.16, 0.02, 0.05),
+    "stitched-choir": (0.14, 0.03, 0.05),
+    "lamp-thief": (0.18, 0.02, 0.04),
+    "no-such-archetype": (0.05, 0.05, 0.05),
 }
 """A rare or unique ordinary body's row, as (dodge, block, counter): the game's ``APPROVED_RARE``."""
 
@@ -128,11 +128,16 @@ def test_the_block_multiplier_and_opening_length_are_the_games() -> None:
 
 @pytest.mark.parametrize("rank", ["rare", "unique"])
 @pytest.mark.parametrize("archetype", APPROVED_RARE)
-def test_a_rare_or_unique_ordinary_body_reacts_more(archetype: str, rank: str) -> None:
+def test_a_rare_or_unique_ordinary_body_leans_harder(archetype: str, rank: str) -> None:
     rates = clash.base_rates(archetype, rank)
 
     assert tuple(rates[reaction] for reaction in clash.REACTIONS) == pytest.approx(APPROVED_RARE[archetype])
     assert sum(rates.values()) <= 0.5
+
+
+@pytest.mark.parametrize("rank", ["rare", "unique"])
+def test_a_flat_row_has_no_lean_to_raise(rank: str) -> None:
+    assert clash.base_rates("no-such-archetype", rank) == clash.DEFAULT_BASE_RATES
 
 
 def test_every_ordinary_archetype_has_an_approved_rare_row() -> None:
