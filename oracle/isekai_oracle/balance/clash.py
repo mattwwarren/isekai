@@ -76,12 +76,12 @@ DEFAULT_BASE_RATES: Mapping[str, float] = _row(0.05, 0.05, 0.05)
 """For a body with no row of its own, which is every enemy a production caller simulates."""
 
 RARE_RANKS: Final[tuple[str, ...]] = ("rare", "unique")
-"""The ranks whose ordinary bodies react more (D-ODDS)."""
+"""The ranks that raise an ordinary body's leading reaction (D-ODDS)."""
 
-RARE_LEAD_FACTOR: Final[float] = 4.0
+RARE_LEAD_FACTOR: Final[float] = 2.0
 """What a rare row multiplies the leading reaction's rate by."""
 
-RARE_OTHER_FACTOR: Final[float] = 2.0
+RARE_OTHER_FACTOR: Final[float] = 1.0
 """What a rare row multiplies every other rate by, and all three of a flat row."""
 
 UNSCALED_ROWS: Final[tuple[str, ...]] = (

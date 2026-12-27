@@ -646,7 +646,7 @@ at most one encounter a room of at most 4, 6 or 7 points by depth, every body a
   rare, pressing at least 2.0 (points times `gap(str, 50)`). When its draw falls
   short, the first top-ranked body's `str` is raised by the least that reaches it;
   nothing is redrawn. The game weighs bodies by points only from B1.
-- A body's hp is five sixths of its rank's strikes (1, 2 or 5) at the floor's
+- A body's hp is five sixths of its rank's strikes (1, 2 or 3) at the floor's
   expected strike: `expected_strike(floor)`, what an untrained player's plain
   strike deals to a body at the floor's attribute base, 12 on floors 0 to 4 and
   falling to 2 by floor 53.

@@ -37,7 +37,7 @@ const UNIQUE_CHANCE := 0.1
 ## so no launch modifier (`--max=strength`) can reach floor generation.
 const PLAIN_STRIKE_POWER := 12.0
 ## How many expected strikes a body of each rank stands up to.
-const RANK_STRIKES := {"grunt": 1, "heavy": 2, "rare": 5, "unique": 5}
+const RANK_STRIKES := {"grunt": 1, "heavy": 2, "rare": 3, "unique": 3}
 ## The share of those strikes its hp is, as [numerator, denominator], so a slightly
 ## low hit still counts.
 const HP_MARGIN := [5, 6]

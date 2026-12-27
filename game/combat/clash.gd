@@ -64,12 +64,12 @@ const BASE_RATES := {
 }
 ## For a body with no row of its own, such as an NPC.
 const DEFAULT_BASE_RATES := {DODGE: 0.05, BLOCK: 0.05, COUNTER: 0.05}
-## The ranks whose ordinary bodies react more (D-ODDS): the leading reaction's rate
-## times the first factor, the others' times the second. Starting values, and every
-## scaled row still sums to at most 0.5. The oracle's twin holds the same three.
+## The ranks that raise an ordinary body's leading reaction (D-ODDS): its rate times
+## the first factor, the others' times the second. Tuning, and every scaled row still
+## sums to at most 0.5. The oracle's twin holds the same three.
 const RARE_RANKS := ["rare", "unique"]
-const RARE_LEAD_FACTOR := 4.0
-const RARE_OTHER_FACTOR := 2.0
+const RARE_LEAD_FACTOR := 2.0
+const RARE_OTHER_FACTOR := 1.0
 
 ## D-LADDER's rungs, in rising order of what the counter costs the striker.
 const TURNED := "turned"

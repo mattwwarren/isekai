@@ -7,6 +7,8 @@ through ``_sweep``, which builds each floor once per worker.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import random
 from collections import Counter
 from collections.abc import Sequence
@@ -36,6 +38,9 @@ from isekai_oracle.tests.helpers.stat_blocks import expected_attributes
 SEEDS = range(200)
 OVERFLOW_FLOOR = 201
 FLOORS = tuple(floor for floor in (*range(16), 31, OVERFLOW_FLOOR) if not curves.is_boss_floor(floor))
+PLACEMENT_FLOORS = (0, 5, 9, 31)
+PLACEMENT_DIGEST = "5ee0a52c8891b436b3b8de03f72c64028ae41a24ff945e35ac52bd264c3fde17"
+"""sha256 of every spawn on ``PLACEMENT_FLOORS`` less its ``hp_max``, recorded before #1320 retuned the strikes."""
 CON_ANSWER = Answer.model_validate(
     {"op": "answer", "verb": "strike", "attribute": "con", "strength": 3, "damage_type": "heat"}
 )
@@ -310,11 +315,26 @@ class TestTables:
 
     @pytest.mark.parametrize(
         ("floor", "hp_maxes"),
-        [(0, (10, 20, 50, 50)), (5, (9, 18, 45, 45)), (9, (8, 16, 41, 41)), (31, (5, 10, 25, 25)), (54, (1, 3, 8, 8))],
+        [
+            (0, (10, 20, 30, 30)),
+            (4, (10, 20, 30, 30)),
+            (5, (9, 18, 27, 27)),
+            (8, (9, 18, 27, 27)),
+            (9, (8, 16, 25, 25)),
+            (10, (8, 16, 25, 25)),
+            (31, (5, 10, 15, 15)),
+            (54, (1, 3, 5, 5)),
+        ],
     )
     def test_a_ranks_hp_is_five_sixths_of_its_strikes(self, floor: int, hp_maxes: tuple[int, ...]) -> None:
         ranks: tuple[Rank, ...] = ("grunt", "heavy", "rare", "unique")
         assert tuple(encounters.rank_hp_max(floor, rank) for rank in ranks) == hp_maxes
+
+    @pytest.mark.parametrize("rank", ["rare", "unique"])
+    def test_a_rare_or_unique_falls_to_the_third_clean_strike(self, rank: Rank) -> None:
+        for floor in range(101):
+            strike = encounters.expected_strike(floor)
+            assert 2 * strike < encounters.rank_hp_max(floor, rank) <= 3 * strike, floor
 
     def test_the_point_total_counts_ranked_bodies_only(self) -> None:
         (spawn, *_) = _sweep(3)[0].spawns
@@ -408,6 +428,18 @@ class TestDeterminism:
         }
 
         assert any(len(_rooms(floor, seed)) < count for seed, count in chambers.items())
+
+    def test_all_but_the_hp_of_every_body_is_as_recorded(self) -> None:
+        """A strike retune moves ``hp_max`` and nothing else: the draws, ranks, spends and points stay put."""
+        lines = [
+            json.dumps(spawn.model_dump(mode="json", exclude={"hp_max"}), sort_keys=True)
+            for floor in PLACEMENT_FLOORS
+            for stat_blocks in (False, True)
+            for seed in SEEDS[:50]
+            for spawn in encounters.generate_encounters(floor, seed, _rooms(floor, seed), stat_blocks=stat_blocks)
+        ]
+
+        assert hashlib.sha256("\n".join(lines).encode()).hexdigest() == PLACEMENT_DIGEST
 
     def test_the_seed_moves_the_encounters(self) -> None:
         rooms = _rooms(3, 7)

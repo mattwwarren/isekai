@@ -23,17 +23,17 @@ const APPROVED := {
 	"the-kennel-master": [0.22, 0.08, 0.15],
 	"": DEFAULT_ROW,
 }
-## A rare or unique ordinary body's row (RFC 0021 B1): the leading reaction times
-## four and the others times two, or all three doubled where none leads.
+## A rare or unique ordinary body's row (D-ODDS): the leading reaction doubled and
+## the others as they are, or the row unchanged where none leads.
 const APPROVED_RARE := {
-	"husk": [0.06, 0.10, 0.28],
-	"pikeman": [0.06, 0.32, 0.08],
-	"censer-bearer": [0.08, 0.28, 0.08],
-	"kennel-hound": [0.32, 0.04, 0.10],
-	"stitched-choir": [0.28, 0.06, 0.10],
-	"lamp-thief": [0.36, 0.04, 0.08],
-	"": [0.10, 0.10, 0.10],
-	"nobody": [0.10, 0.10, 0.10],
+	"husk": [0.03, 0.05, 0.14],
+	"pikeman": [0.03, 0.16, 0.04],
+	"censer-bearer": [0.04, 0.14, 0.04],
+	"kennel-hound": [0.16, 0.02, 0.05],
+	"stitched-choir": [0.14, 0.03, 0.05],
+	"lamp-thief": [0.18, 0.02, 0.04],
+	"": DEFAULT_ROW,
+	"nobody": DEFAULT_ROW,
 }
 const RARE_RANKS := ["rare", "unique"]
 
@@ -198,7 +198,7 @@ func test_an_unnamed_archetype_takes_the_default_and_rows_are_copies() -> void:
 		assert_dict(Clash.base_rates(archetype)).is_equal(original)
 
 
-func test_a_rare_or_unique_ordinary_body_reacts_more() -> void:
+func test_a_rare_or_unique_ordinary_body_leans_harder() -> void:
 	var ordinary: Array = LocalFloorGenerator.HOSTILE_ARCHETYPES + ["", "nobody"]
 	assert_array(APPROVED_RARE.keys()).contains_exactly_in_any_order(ordinary)
 	for archetype: String in APPROVED_RARE:
@@ -209,6 +209,11 @@ func test_a_rare_or_unique_ordinary_body_reacts_more() -> void:
 			for reaction: String in Clash.REACTIONS:
 				total += float(row[reaction])
 			assert_float(total).is_less_equal(0.5)
+
+
+func test_a_flat_row_has_no_lean_to_raise() -> void:
+	for rank: String in RARE_RANKS:
+		assert_dict(Clash.base_rates("nobody", rank)).is_equal(Clash.DEFAULT_BASE_RATES)
 
 
 func test_only_an_ordinary_rare_or_unique_moves_a_row() -> void:
@@ -294,7 +299,12 @@ func test_one_sample_is_picked_in_dodge_block_counter_order() -> void:
 ## The stream position never depends on the odds, so a retune or a body with no
 ## chance to react cannot shift a later draw.
 func test_a_draw_consumes_exactly_one_sample() -> void:
-	for odds: Dictionary in [_zero_odds(), Clash.base_rates("the-warden"), {Clash.DODGE: 0.9}]:
+	for odds: Dictionary in [
+		_zero_odds(),
+		Clash.base_rates("the-warden"),
+		Clash.base_rates("husk", "rare"),
+		{Clash.DODGE: 0.9},
+	]:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 1215
 		var probe := RandomNumberGenerator.new()
