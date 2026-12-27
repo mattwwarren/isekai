@@ -548,6 +548,19 @@ func test_a_floor_cleansed_after_the_end_is_hostile_again_in_the_next_run() -> v
 	assert_bool(_host.evaluate_floor_clear()).is_false()
 
 
+## The last one down is often the one that just disconnected: the end is told only
+## to peers that are still there.
+func test_a_run_ends_without_calling_a_peer_that_is_gone() -> void:
+	_boot([])
+	var gone := 4242
+	_host.floor_spawner.spawn_player(gone)
+	_die(gone)
+
+	await assert_error(func() -> void: _host.game_over.respawn_after_death()).is_success()
+
+	assert_bool(_host.run_state.is_active()).is_false()
+
+
 func test_a_returned_run_stays_returned_and_the_next_join_starts_another() -> void:
 	_boot_online()
 	var first := await _net.join_with_body(0)
@@ -715,7 +728,7 @@ func _load_has_failed() -> bool:
 ## Marks on the ending run what a launch does not have.
 func _spoil_the_run(peer_id: int) -> void:
 	_host.floor_loader.load_floor(1)
-	_host.turn_controller.advance_out_of_fight(_host.actor_for_peer(peer_id))
+	_host.turn_controller.current_tick = 40
 	_host.turn_index = 9
 	_host.floor_state.record_checkpoint(1, "room:0")
 	_host.floor_state._cleansed_floors[0] = true
