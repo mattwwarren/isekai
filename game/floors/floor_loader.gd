@@ -125,6 +125,16 @@ func configure(
 	_spawn_attributes = spawn_attributes
 
 
+## The next run on the same host (`RunRestart`): its own seed for the generated
+## floors, and no refresh of the old run's floor zero left to land on the new one.
+## `load_floor` cancels an old load itself.
+func reset_for_new_run(local_seed: int) -> void:
+	_local_seed = local_seed
+	if _pending_refresh_floor >= 0:
+		_refresh_http.cancel_request()
+		_pending_refresh_floor = -1
+
+
 ## The newest floor asked for is the one that gets loaded. A second call while a
 ## request is still in flight cancels that one first: `_pending_floor` only ever
 ## held the latest anyway, so the older answer is one nobody is waiting on — and

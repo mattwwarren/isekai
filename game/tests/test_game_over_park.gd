@@ -255,10 +255,9 @@ func _on_game_over(args: Array) -> GameOverScreen:
 	return screen
 
 
-## The host's side of the connection goes away under the client.
+## The transport goes away under the client.
 func _drop_client() -> void:
-	var peer := _dedicated.server_api.multiplayer_peer as ENetMultiplayerPeer
-	peer.disconnect_peer(_client._client_peer_id)
+	_client._client_peer.close()
 	await _dedicated.pump_until(func() -> bool: return not _client._client_connected)
 	await get_tree().process_frame
 

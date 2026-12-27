@@ -32,8 +32,9 @@ const FLOOR_HALF_HEIGHT_PX := 256.0
 ## fixtures whose strikes must land, and switch it on only to test a reaction.
 @export var clash_enabled := false
 
-## Turn-consuming decisions resolved on this arena, ever. Never reset, unlike
-## `TurnBasedCombat.turn_index`, which counts one battle's turns. Nothing in
+## Turn-consuming decisions resolved in this run. Reset only when a dedicated host
+## starts the next one, unlike `TurnBasedCombat.turn_index`, which counts one
+## battle's turns. Nothing in
 ## production reads it; `test_downed_state.gd` pins which decisions advance it.
 var turn_index := 0
 
@@ -67,6 +68,7 @@ var _pending_run_events: Dictionary = {}
 @onready var floor_spawner: FloorSpawner = $FloorSpawner
 @onready var floor_overlay: FloorOverlay = $FloorOverlay
 @onready var wanderer_roster: WandererRoster = $WandererRoster
+@onready var run_restart: RunRestart = $RunRestart
 
 
 ## The `Arena` a node somewhere under a floor belongs to. A parent walk rather
@@ -105,7 +107,7 @@ static func now_tick_of(node: Node) -> int:
 	return 0 if arena == null else arena.now_tick()
 
 
-## The run clock's current tick (D-CLOCK): authority-owned and never reset.
+## The run clock's current tick (D-CLOCK): authority-owned, never reset in a run.
 func now_tick() -> int:
 	return turn_controller.current_tick
 
@@ -349,6 +351,7 @@ func sync_floor_to_peer(peer_id: int) -> void:
 		or peer_id <= 0
 		or peer_id == multiplayer.get_unique_id()
 		or floor_state.floor_doc.is_empty()
+		or run_restart.is_withheld(peer_id)
 	):
 		return
 	_receive_floor_document.rpc_id(peer_id, peer_id, floor_state.floor_doc.duplicate(true))
@@ -703,6 +706,8 @@ func _on_floor_clear() -> void:
 		return
 	_set_stairs_clear_marker(true)
 	for peer_id in multiplayer.get_peers():
+		if run_restart.is_withheld(int(peer_id)):
+			continue
 		_receive_floor_clear.rpc_id(int(peer_id), int(peer_id), floor_index)
 	# Before the once-per-floor reward's early return: a re-entered cleansed floor
 	# ten clears again through here, and the ask's own once-per-body rule keeps it quiet.
@@ -757,6 +762,25 @@ func _retire_current_floor(preserve_preloaded_roster: bool = false) -> void:
 	floor_state.room_rects = {}
 	floor_state.floor_rect = Rect2()
 	_floor_loaded = false
+
+
+## Puts the arena back to what a launch starts from, for the run a dedicated host
+## starts in place of an ended one (`RunRestart`). The bodies are already out, the
+## run's own counters are `RunState.start_run`'s, and `GameOverFlow.end_game` has
+## emptied the overlay, the roster and the pending prompts.
+func _reset_for_new_run() -> void:
+	turn_controller._end_battle()
+	turn_controller.current_tick = 0
+	turn_index = 0
+	_retire_current_floor()
+	floor_state.end_run()
+	corpse_ledger.end_run()
+	floor_transitions.end_run()
+	floor_index = 0
+	_floor_cleared = false
+	_floor_loaded = false
+	_floor_error = ""
+	_set_error_label("")
 
 
 ## The oracle says this floor's document moved. Only the floor actually being
@@ -834,6 +858,9 @@ func despawn_player(peer_id: int) -> void:
 	_cancel_run_event_for_peer(peer_id)
 	run_state._forget_pending_snapshot_for(peer_id)
 	if player != null:
+		# First, while the body still holds everything a death reads: a body that
+		# leaves inside its own death beat dies all the same (D-DEATH).
+		game_over.settle_departed(player)
 		# Drop only this player's queue slot (D-ORDER) before queue_free
 		# invalidates its typed active player reference -- especially important
 		# when a disconnect lands during the server's enemy-response phase. A
@@ -843,7 +870,6 @@ func despawn_player(peer_id: int) -> void:
 		run_state._forget_origin_for(player)
 		run_state._forget_armed_for(player)
 		run_level_up._forget_body(player.actor_id)
-		game_over._dying_players.erase(player)
 		OracleLink.remove_hosted_actor(player.actor_id)
 		player.queue_free()
 	if game_over._death_armed and game_over._dying_players.is_empty():

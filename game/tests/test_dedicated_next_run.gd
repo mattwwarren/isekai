@@ -11,7 +11,6 @@ extends GdUnitTestSuite
 
 const LOG_BOUND_MS := 20000
 const SETTLE_FRAMES := 10
-const NO_BODY := "no body"
 ## What a replacement run is meant to carry over, or mints fresh by design: the
 ## launch's own switches, the run's name and epoch, and the restart node itself.
 const NOT_COMPARED: Array[String] = [
@@ -65,7 +64,7 @@ func test_a_sole_player_who_restarts_lands_alive_on_floor_zero_of_a_new_run() ->
 	assert_int(_host.floor_index).is_equal(0)
 	assert_bool(_is_alive(peer_id)).is_true()
 	if _net.body(0) != null:
-		assert_int(await _turns_walked(0)).is_greater(0)
+		assert_int(await _turns_for_one_step(0)).is_equal(1)
 
 
 func test_one_restart_starts_one_run_and_leaves_the_other_player_waiting() -> void:
@@ -417,7 +416,7 @@ func test_a_failed_floor_admits_nobody_and_the_next_join_loads_it_again() -> voi
 	await _net.leave(0)
 	_refuse_floors(true)
 	await _net.join(0)
-	await _pump_frames(SETTLE_FRAMES)
+	await _net.pump_until(_load_has_failed)
 	assert_array(_bodies()).is_empty()
 	assert_object(_net.arena(0).floor_state.floor_root).is_null()
 	assert_array(_capture.matching("run-restart: load_failed")).has_size(1)
@@ -474,6 +473,26 @@ func test_a_replacement_run_starts_from_the_state_a_launch_does() -> void:
 			)
 			. is_equal(launched[key])
 		)
+
+
+## The generated floors follow the new run's own seed, and a refresh the old run
+## asked for never lands on the new run's floor of the same number.
+func test_the_loader_follows_the_new_run_and_drops_the_old_ones_refresh() -> void:
+	_boot([])
+	await _net.join_with_body(0)
+	var old_seed := _host.run_state.run_seed
+	await _wipe()
+	await _net.leave(0)
+	_refuse_floors(true)
+	_host.floor_loader.load_refresh(0)
+	assert_int(_host.floor_loader._pending_refresh_floor).is_equal(0)
+	_refuse_floors(false)
+
+	await _net.join_with_body(0)
+
+	assert_int(_host.run_state.run_seed).is_not_equal(old_seed)
+	assert_int(_host.floor_loader._local_seed).is_equal(_host.run_state.run_seed)
+	assert_int(_host.floor_loader._pending_refresh_floor).is_equal(-1)
 
 
 func test_a_returned_run_stays_returned_and_the_next_join_starts_another() -> void:
@@ -587,13 +606,16 @@ func _pump_frames(count: int) -> void:
 		await TestSupport.advance_one_physics_frame(self)
 
 
-## Turns the host spends while client `client` walks its own body east.
-func _turns_walked(client: int) -> int:
-	var before := _host.turn_index
-	for _step: int in 12:
-		_net.body(client).position += Vector2(8.0, 0.0)
-		await _pump_frames(2)
-	return _host.turn_index - before
+## The turns the host credits client `client`'s own body with for one board step.
+func _turns_for_one_step(client: int) -> int:
+	var body := _host.actor_for_peer(_net.peer_id(client))
+	await _pump_frames(SETTLE_FRAMES)
+	var before := body.turns_taken
+	_net.body(client).position += NetLoopback.STEP
+	await _pump_frames(2)
+	_net.arena(client).turn_controller.request_player_move.rpc_id(1, body.actor_id)
+	await _pump_frames(SETTLE_FRAMES)
+	return body.turns_taken - before
 
 
 ## Back-dates the host's last wait line past its bound, then lets it look.
@@ -605,11 +627,16 @@ func _pass_log_bound() -> void:
 	await _pump_frames(2)
 
 
-## Offline loads fail while on: the loader is told it has an oracle that cannot be
-## reached and is out of attempts, or is put back to the bundled floors.
+## Sends the loader to an oracle nothing is listening for, or back to the bundled
+## floors.
 func _refuse_floors(refused: bool) -> void:
-	_host.floor_loader._oracle_base_url = "not a url" if refused else ""
-	_host.floor_loader._pending_floor = -1
+	_host.floor_loader._oracle_base_url = "http://127.0.0.1:1" if refused else ""
+
+
+## Whether the loader has run out of attempts, with its pause between them skipped.
+func _load_has_failed() -> bool:
+	_host.floor_loader._process(FloorLoader.ORACLE_LOAD_RETRY_DELAY_S)
+	return not _host.last_floor_error().is_empty()
 
 
 ## Marks on the ending run what a launch does not have.

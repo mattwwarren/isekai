@@ -425,12 +425,15 @@ func add_hosted_actor(actor_id: String) -> void:
 ## and also a launch whose link is not configured yet. A changed id after the
 ## socket has greeted goes out on a fresh hello, as a widened actor list does; the
 ## same id again sends nothing. The epoch is stable across a dropped socket, so
-## every reconnect hello names the same run.
-func name_run(seed: int) -> String:
+## every reconnect hello names the same run. `ordinal` counts the runs that replaced
+## an ended one in this process, so a fixed seed still names each of them apart.
+func name_run(seed: int, ordinal: int = 0) -> String:
 	if _buffer == null:
 		_run_id = ""
 		return ""
 	var named := "%s:%d" % [_buffer.epoch(), seed]
+	if ordinal > 0:
+		named += ":%d" % ordinal
 	var changed := named != _run_id
 	_run_id = named
 	if changed and _greeted:

@@ -38,6 +38,12 @@ func _arena() -> Arena:
 	return get_parent() as Arena
 
 
+## The next run starts with nobody on their way anywhere.
+func end_run() -> void:
+	_pending_respawn.clear()
+	_pending_ascent.clear()
+
+
 ## The hub half of `Arena.is_neutral_ground` (D-HUB): floor zero's entry room,
 ## and only that room. The RFC's own first husk stands in floor zero's second
 ## room, so "the hub" cannot mean the whole floor.

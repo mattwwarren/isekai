@@ -89,6 +89,12 @@ func join_with_body(client: int) -> int:
 
 func admitted(client: int) -> void:
 	await pump_until(func() -> bool: return body(client) != null)
+	if body(client) == null:
+		return
+	# Every root shares one physics space, so the copies of a body would push each
+	# other about and the host would read that as walking.
+	for copy: PlayerActor in [body(client), bootstrap.arena.actor_for_peer(peer_id(client))]:
+		copy.collision_mask = 0
 
 
 ## Drops client `client` and waits until the host has seen it go.

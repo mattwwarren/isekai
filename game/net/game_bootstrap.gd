@@ -570,6 +570,11 @@ func _launch(parsed: Dictionary) -> void:
 	if _mode == LaunchMode.REMOTE_CLIENT:
 		_start_client(parsed["host"], parsed["port"])
 		return
+	# A server with no body of its own outlives its run, so it starts the next one in
+	# place; a listen server's own screen reloads the scene, and a bot's run is one run.
+	if is_headless_server() and String(parsed["bot"]).is_empty():
+		arena.run_restart.admit_peer.connect(_admit_peer)
+		arena.run_restart.enable(int(parsed["run_seed"]))
 	_start_server(parsed["port"])
 	# The floor the server builds is the floor every peer receives by
 	# replication, so only the authority asks for one.
@@ -673,6 +678,8 @@ func _service_remote_client(delta: float) -> void:
 func _service_client_progress(delta: float) -> void:
 	if _client_connected:
 		_service_client_heartbeat(delta)
+	if arena.run_restart.is_parked():
+		return
 	if _client_connected and arena.actor_for_peer(_client_peer_id) != null:
 		_hide_client_status()
 		return
@@ -818,7 +825,12 @@ func _schedule_client_reconnect(reason: String) -> void:
 		return
 	_client_connected = false
 	_client_timeout_shown = false
+	# Before the close below, which frees the body the screen hangs from.
+	var stays := arena.run_restart.park_on_drop(_client_peer_id)
 	_close_client_peer()
+	if stays:
+		_hide_client_status()
+		return
 	var delay := minf(_client_retry_delay_s, CLIENT_RECONNECT_MAX_DELAY_S)
 	_client_reconnect_remaining_s = delay
 	_client_retry_count += 1
@@ -943,6 +955,11 @@ func _on_peer_connected(peer_id: int) -> void:
 	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	if peer != null:
 		_configure_enet_peer(peer.get_peer(peer_id))
+	if not arena.run_restart.hold(peer_id):
+		_admit_peer(peer_id)
+
+
+func _admit_peer(peer_id: int) -> void:
 	# The playground loadout is a local host/bot convenience. Do not silently
 	# grant it to a remote player whose client was not launched with the flag.
 	var body := arena.floor_spawner.spawn_player(peer_id)
@@ -952,6 +969,7 @@ func _on_peer_connected(peer_id: int) -> void:
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
+	arena.run_restart.forget(peer_id)
 	arena.despawn_player(peer_id)
 
 

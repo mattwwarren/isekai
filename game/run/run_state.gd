@@ -69,6 +69,9 @@ var run_epoch := LinkBuffer.new().epoch()
 ## `"<link epoch>:<seed>"`, empty offline. Not `run_epoch`, which is the event-id
 ## epoch and re-mints on its own. The authority's, and not in `snapshot()`.
 var run_id := ""
+## How many runs this process has started in place of an ended one (`RunRestart`).
+## It keeps `run_id` unique when the launch fixes the seed.
+var replacement_ordinal := 0
 ## The deepest floor this run has built, a high-water mark: `current_floor` is
 ## where the party stands, and a returned run ends in the hub. The authority's.
 var deepest_floor := 0
@@ -162,7 +165,7 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	# `start_run` before `OracleLink.configure`, so no link epoch exists yet and the
 	# id is empty. The bootstrap names the run again once the link is up. A restart
 	# on a live link (the next run of the same process) is named here.
-	run_id = OracleLink.name_run(run_seed)
+	run_id = OracleLink.name_run(run_seed, replacement_ordinal)
 	deepest_floor = 0
 	current_floor = 0
 	level = START_LEVEL
@@ -171,6 +174,7 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	level_ups_pending = {}
 	if get_parent() is Arena:
 		(get_parent() as Arena).run_level_up.reset_for_new_run()
+		(get_parent() as Arena).game_over.forget_departed()
 	# A first ember and point make the first death/event a choice instead of a
 	# soft-lock. Deeper floors replenish both, so dying remains an inconvenience
 	# without making the run consequence-free.
