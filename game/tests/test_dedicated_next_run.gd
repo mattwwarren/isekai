@@ -11,6 +11,9 @@ extends GdUnitTestSuite
 
 const LOG_BOUND_MS := 20000
 const SETTLE_FRAMES := 10
+## Longer than any case: a death's beat ends when the case says so, not while a
+## slow machine is still connecting somebody.
+const HELD_BEAT_MS := 3600000
 ## A level, and a floor, no run here reaches.
 const ENDED_LEVEL := 7
 ## What a replacement run is meant to carry over, or mints fresh by design: the
@@ -74,9 +77,9 @@ func test_one_restart_starts_one_run_and_leaves_the_other_player_waiting() -> vo
 	var waiting := await _two_players()
 	await _wipe()
 	_ack()
-	await _pump_frames(SETTLE_FRAMES)
+	await _net.pump_until(_is_on_game_over.bind(1))
+	assert_bool(_is_on_game_over(1)).is_true()
 	var screen := _screen_of(1)
-	assert_bool(screen != null and screen.visible).is_true()
 	var old_run := _host.run_state.run_id
 	var old_floor := _net.arena(1).floor_state.floor_root
 	# The screen reads the run it ended on from this client's own copy.
@@ -84,6 +87,7 @@ func test_one_restart_starts_one_run_and_leaves_the_other_player_waiting() -> vo
 
 	await _net.leave(0)
 	var restarted := await _net.join_with_body(0)
+	await _net.pump_until(func() -> bool: return _net.body(1) == null)
 	await _pump_frames(SETTLE_FRAMES)
 
 	assert_str(_host.run_state.run_id).is_not_equal(old_run)
@@ -113,6 +117,7 @@ func test_a_waiting_player_neither_blocks_the_floor_nor_acts_in_the_new_run() ->
 	_host.floor_overlay.sync_to_all_peers()
 	_host.wanderer_roster.sync_to_all_peers()
 	var cleared := FloorFixtures.cleanse(_host)
+	await _net.pump_until(func() -> bool: return _stairs_text(0) == "STEP HERE TO DESCEND")
 	await _pump_frames(SETTLE_FRAMES)
 	_assert_mirrors_untouched(1, overlay)
 
@@ -176,7 +181,8 @@ func test_joiners_during_the_load_wait_for_it_and_start_no_second_run() -> void:
 	await _wipe()
 	_ack()
 	await _net.leave(0)
-	_refuse_floors(true)
+	var silent := StalledServer.new()
+	_host.floor_loader._oracle_base_url = "http://127.0.0.1:%d" % silent.listen()
 	_host._floor_cleared = true
 	_host._on_floor_load_failed("the old run's")
 	await _net.join(0)
@@ -197,6 +203,7 @@ func test_joiners_during_the_load_wait_for_it_and_start_no_second_run() -> void:
 	_host.floor_loader.load_floor(0)
 	await _net.admitted(0)
 	await _net.admitted(1)
+	silent.close()
 
 	assert_int(_capture.matching("run-restart: begin").size()).is_equal(1)
 	assert_str(_host.run_state.run_id).is_equal(new_run)
@@ -390,12 +397,14 @@ func test_a_dropped_socket_replays_the_close_and_admits_only_on_its_ack() -> voi
 	await _wipe()
 	await _net.leave(0)
 	await _net.join(0)
+	# In place before the drop: the link redials by itself half a second later,
+	# which can fall inside any wait here.
+	var fresh := LinkSupport.StubPeer.new()
+	OracleLink.peer_factory = func() -> Variant: return fresh
 	LinkSupport.drop_link(_peer)
 	await _pump_frames(SETTLE_FRAMES)
 	assert_array(_bodies()).is_empty()
 
-	var fresh := LinkSupport.StubPeer.new()
-	OracleLink.peer_factory = func() -> Variant: return fresh
 	OracleLink.poll(OracleLink.BACKOFF_START_S)
 	OracleLink.poll(TestSupport.LINK_TICK)
 	_peer = fresh
@@ -561,6 +570,21 @@ func test_a_run_ends_without_calling_a_peer_that_is_gone() -> void:
 	assert_bool(_host.run_state.is_active()).is_false()
 
 
+## A body outlives its peer until the end of the frame it left in, and the next run
+## can begin in that frame: such a player is not parked, nor called.
+func test_the_next_run_parks_no_player_who_is_gone() -> void:
+	_boot([])
+	var gone := 4242
+	_host.floor_spawner.spawn_player(gone)
+	await _wipe()
+
+	await _net.join_with_body(0)
+
+	assert_array(_capture.matching("run-restart: begin")).has_size(1)
+	assert_object(_host.actor_for_peer(gone)).is_null()
+	assert_bool(_host.run_restart.is_withheld(gone)).is_false()
+
+
 func test_a_returned_run_stays_returned_and_the_next_join_starts_another() -> void:
 	_boot_online()
 	var first := await _net.join_with_body(0)
@@ -631,6 +655,7 @@ func _die(peer_id: int) -> void:
 	var body := _host.actor_for_peer(peer_id)
 	TestSupport.down_player(self, body, TestSupport.ROOMY_CEILING)
 	_host.game_over._let_go(body, PackedStringArray(), false)
+	_host.game_over.death_deadline_ms = Time.get_ticks_msec() + HELD_BEAT_MS
 
 
 ## Every player falls and the beat runs out.
@@ -669,6 +694,14 @@ func _screen_of(client: int) -> GameOverScreen:
 	return null if body == null else body.screens.game_over_screen()
 
 
+## Whether client `client` sees its own Game Over and has heard that the host leaves
+## it to them. The screen opens off an unreliable stream that ENet thins when round
+## trips slow down, so a case waits for this rather than for a number of frames.
+func _is_on_game_over(client: int) -> bool:
+	var screen := _screen_of(client)
+	return screen != null and screen.visible and _net.arena(client).run_restart._host_holds
+
+
 ## Puts values no host sends into client `client`'s copies of the overlay and the
 ## roster, and returns the overlay as marked.
 func _mark_mirrors(client: int) -> Dictionary:
@@ -682,8 +715,12 @@ func _assert_mirrors_untouched(client: int, overlay: Dictionary) -> void:
 	assert_array(_net.arena(client).wanderer_roster._mirror_cleansed).is_equal([ENDED_LEVEL])
 
 
+## What client `client`'s stairs say, or "" while the floor is still on its way.
 func _stairs_text(client: int) -> String:
-	var stairs := _net.arena(client).floor_state.floor_root.get_node("Stairs")
+	var root := _net.arena(client).floor_state.floor_root
+	if root == null:
+		return ""
+	var stairs := root.get_node("Stairs")
 	return (stairs.get_node(FloorTrigger.SUBTITLE_NAME) as Label).text
 
 
@@ -692,14 +729,16 @@ func _pump_frames(count: int) -> void:
 		await TestSupport.advance_one_physics_frame(self)
 
 
-## The turns the host credits client `client`'s own body with for one board step.
+## The turns the host credits client `client`'s own body with for one board step,
+## sent as the game sends it: the position travels inside the request, so the step
+## and its request cannot reach the host apart and be billed as two.
 func _turns_for_one_step(client: int) -> int:
 	var body := _host.actor_for_peer(_net.peer_id(client))
 	await _pump_frames(SETTLE_FRAMES)
 	var before := body.turns_taken
 	_net.body(client).position += NetLoopback.STEP
-	await _pump_frames(2)
-	_net.arena(client).turn_controller.request_player_move.rpc_id(1, body.actor_id)
+	_net.arena(client).turn_controller.player_move_resolved(_net.body(client))
+	await _net.pump_until(func() -> bool: return body.turns_taken > before)
 	await _pump_frames(SETTLE_FRAMES)
 	return body.turns_taken - before
 

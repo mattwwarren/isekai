@@ -274,8 +274,13 @@ func _on_game_over(args: Array) -> GameOverScreen:
 	await _wipe(_dedicated.bootstrap.arena)
 	var body := _client.arena.actor_for_peer(_client._client_peer_id)
 	var screen := body.screens.game_over_screen()
-	await _dedicated.pump_until(func() -> bool: return screen.visible)
-	assert_bool(screen.visible).is_true()
+	# A dedicated host also says it leaves the screen to the player. That travels
+	# apart from the flag that opens it, so one arriving does not mean both have.
+	var held := _dedicated.bootstrap.arena.run_restart.is_processing()
+	var arrived := func() -> bool:
+		return screen.visible and _client.arena.run_restart._host_holds == held
+	await _dedicated.pump_until(arrived)
+	assert_bool(arrived.call()).is_true()
 	return screen
 
 
