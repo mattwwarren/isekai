@@ -163,9 +163,15 @@ func test_joiners_during_the_load_wait_for_it_and_start_no_second_run() -> void:
 	_ack()
 	await _net.leave(0)
 	_refuse_floors(true)
+	_host._floor_cleared = true
+	_host._on_floor_load_failed("the old run's")
 	await _net.join(0)
 	await _pump_frames(SETTLE_FRAMES)
 	var new_run := _host.run_state.run_id
+	assert_bool(_host.is_floor_loaded()).is_false()
+	assert_bool(_host.is_floor_cleared()).is_false()
+	assert_str(_host.last_floor_error()).is_empty()
+	assert_bool((_host.get_node("FloorError") as Label).visible).is_false()
 
 	await _net.join(1)
 	await _pump_frames(SETTLE_FRAMES)

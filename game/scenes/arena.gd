@@ -34,8 +34,8 @@ const FLOOR_HALF_HEIGHT_PX := 256.0
 
 ## Turn-consuming decisions resolved in this run. Reset only when a dedicated host
 ## starts the next one, unlike `TurnBasedCombat.turn_index`, which counts one
-## battle's turns. Nothing in
-## production reads it; `test_downed_state.gd` pins which decisions advance it.
+## battle's turns. Nothing in production reads it; `test_downed_state.gd` pins
+## which decisions advance it.
 var turn_index := 0
 
 var _floor_cleared := false
@@ -767,9 +767,8 @@ func _retire_current_floor(preserve_preloaded_roster: bool = false) -> void:
 ## Puts the arena back to what a launch starts from, for the run a dedicated host
 ## starts in place of an ended one (`RunRestart`). The bodies are already out, the
 ## run's own counters are `RunState.start_run`'s, and `GameOverFlow.end_game` has
-## emptied the overlay, the roster and the pending prompts.
+## ended the fight and emptied the overlay, the roster and the pending prompts.
 func _reset_for_new_run() -> void:
-	turn_controller._end_battle()
 	turn_controller.current_tick = 0
 	turn_index = 0
 	_retire_current_floor()
@@ -778,7 +777,6 @@ func _reset_for_new_run() -> void:
 	floor_transitions.end_run()
 	floor_index = 0
 	_floor_cleared = false
-	_floor_loaded = false
 	_floor_error = ""
 	_set_error_label("")
 
