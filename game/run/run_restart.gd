@@ -296,7 +296,7 @@ func park_on_drop(peer_id: int) -> bool:
 func _park(peer_id: int, reason: String, floor: int) -> void:
 	var arena := _arena()
 	var body := arena.actor_for_peer(peer_id)
-	if body == null or _is_parked:
+	if body == null:
 		return
 	var screen := body.get_node(SCREEN_PATH) as GameOverScreen
 	if not screen.is_open():

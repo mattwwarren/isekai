@@ -71,6 +71,7 @@ func test_a_dead_member_who_leaves_is_named_when_the_rest_of_the_party_falls() -
 	await TestSupport.finish_death(self, _arena)
 
 	assert_array(_only_run_ended().get("actors", [])).is_equal(["player:2", "player:3"])
+	assert_array(_departed()).is_empty()
 
 
 func test_two_dead_members_who_drop_together_end_one_run_naming_both_once() -> void:
@@ -209,6 +210,7 @@ func test_a_sole_player_who_leaves_alive_or_only_downed_ends_nothing(
 	downed: bool, _test_parameters := [[false], [true]]
 ) -> void:
 	var body := _body(2)
+	_grant_two(2)
 	if downed:
 		TestSupport.down_player(self, body, TestSupport.ROOMY_CEILING)
 
@@ -217,6 +219,7 @@ func test_a_sole_player_who_leaves_alive_or_only_downed_ends_nothing(
 
 	assert_bool(_arena.run_state.is_active()).is_true()
 	assert_array(_run_ends()).is_empty()
+	assert_array(_skill_ids(2)).is_equal([KEPT, LOST])
 
 
 func test_a_run_that_returned_stays_returned_when_its_dead_member_leaves() -> void:

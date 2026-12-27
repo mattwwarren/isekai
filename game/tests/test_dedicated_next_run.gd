@@ -11,6 +11,8 @@ extends GdUnitTestSuite
 
 const LOG_BOUND_MS := 20000
 const SETTLE_FRAMES := 10
+## A level, and a floor, no run here reaches.
+const ENDED_LEVEL := 7
 ## What a replacement run is meant to carry over, or mints fresh by design: the
 ## launch's own switches, the run's name and epoch, and the restart node itself.
 const NOT_COMPARED: Array[String] = [
@@ -77,6 +79,8 @@ func test_one_restart_starts_one_run_and_leaves_the_other_player_waiting() -> vo
 	assert_bool(screen != null and screen.visible).is_true()
 	var old_run := _host.run_state.run_id
 	var old_floor := _net.arena(1).floor_state.floor_root
+	# The screen reads the run it ended on from this client's own copy.
+	_net.arena(1).run_state.level = ENDED_LEVEL
 
 	await _net.leave(0)
 	var restarted := await _net.join_with_body(0)
@@ -88,6 +92,7 @@ func test_one_restart_starts_one_run_and_leaves_the_other_player_waiting() -> vo
 	assert_object(_host.actor_for_peer(waiting)).is_null()
 	assert_object(_net.body(1)).is_null()
 	assert_object(_net.arena(1).floor_state.floor_root).is_same(old_floor)
+	assert_int(_net.arena(1).run_state.level).is_equal(ENDED_LEVEL)
 	assert_bool(is_instance_valid(screen) and screen.visible).is_true()
 
 
@@ -104,15 +109,22 @@ func test_a_waiting_player_neither_blocks_the_floor_nor_acts_in_the_new_run() ->
 	var turns := _host.turn_index
 
 	_net.arena(1).turn_controller.request_player_move.rpc_id(1, old_actor)
+	var overlay := _mark_mirrors(1)
 	_host.floor_overlay.sync_to_all_peers()
 	_host.wanderer_roster.sync_to_all_peers()
 	var cleared := FloorFixtures.cleanse(_host)
 	await _pump_frames(SETTLE_FRAMES)
+	_assert_mirrors_untouched(1, overlay)
 
 	assert_bool(cleared).is_true()
 	assert_int(_host.turn_index).is_equal(turns)
 	assert_str(_stairs_text(1)).is_equal("CLEAR FLOOR FIRST")
 	assert_str(_stairs_text(0)).is_equal("STEP HERE TO DESCEND")
+
+	_host.floor_loader.load_floor(1)
+	await _net.pump_until(func() -> bool: return _net.arena(0).floor_index == 1)
+	await _pump_frames(SETTLE_FRAMES)
+	assert_int(_net.arena(1).floor_index).is_equal(0)
 
 
 func test_a_waiting_player_who_restarts_later_joins_the_same_run_late() -> void:
@@ -128,6 +140,7 @@ func test_a_waiting_player_who_restarts_later_joins_the_same_run_late() -> void:
 	await _net.leave(1)
 	var rejoined := await _net.join_with_body(1)
 	await _net.pump_until(func() -> bool: return _net.arena(1).floor_index == 1)
+	await _pump_frames(SETTLE_FRAMES)
 
 	assert_int(_capture.matching("run-restart: begin").size()).is_equal(1)
 	assert_str(_host.run_state.run_id).is_equal(new_run)
@@ -159,6 +172,7 @@ func test_two_restarts_at_once_share_one_new_run() -> void:
 func test_joiners_during_the_load_wait_for_it_and_start_no_second_run() -> void:
 	_boot_online()
 	await _net.join_with_body(0)
+	_host.floor_loader.load_floor(1)
 	await _wipe()
 	_ack()
 	await _net.leave(0)
@@ -168,6 +182,7 @@ func test_joiners_during_the_load_wait_for_it_and_start_no_second_run() -> void:
 	await _net.join(0)
 	await _pump_frames(SETTLE_FRAMES)
 	var new_run := _host.run_state.run_id
+	assert_int(_host.floor_index).is_equal(0)
 	assert_bool(_host.is_floor_loaded()).is_false()
 	assert_bool(_host.is_floor_cleared()).is_false()
 	assert_str(_host.last_floor_error()).is_empty()
@@ -176,6 +191,7 @@ func test_joiners_during_the_load_wait_for_it_and_start_no_second_run() -> void:
 	await _net.join(1)
 	await _pump_frames(SETTLE_FRAMES)
 	assert_array(_bodies()).is_empty()
+	assert_array(_capture.matching("run-restart: load_retry")).is_empty()
 
 	_refuse_floors(false)
 	_host.floor_loader.load_floor(0)
@@ -196,8 +212,14 @@ func test_a_join_during_the_last_beat_cannot_stop_the_wipe() -> void:
 	_die(first)
 
 	var joiner := await _net.join(1)
+	var overlay := _mark_mirrors(1)
+	_host.sync_floor_to_peer(joiner)
+	_host.floor_overlay.sync_to_all_peers()
+	_host.wanderer_roster.sync_to_all_peers()
 	await _pump_frames(SETTLE_FRAMES)
 	assert_object(_host.actor_for_peer(joiner)).is_null()
+	assert_object(_net.arena(1).floor_state.floor_root).is_null()
+	_assert_mirrors_untouched(1, overlay)
 	await TestSupport.finish_death(self, _host)
 	assert_bool(_host.run_state.is_active()).is_false()
 	_ack()
@@ -232,6 +254,8 @@ func test_a_join_beside_a_survivor_enters_the_same_run(
 	var run := _host.run_state.run_id
 	if downed:
 		TestSupport.down_player(self, _host.actor_for_peer(first), TestSupport.ROOMY_CEILING)
+	# A floor that fails in an ordinary run is not this node's news.
+	_host.floor_loader.floor_load_failed.emit("ordinary")
 
 	var joiner := await _net.join_with_body(1)
 
@@ -267,6 +291,9 @@ func test_nobody_is_admitted_until_the_close_is_acknowledged() -> void:
 
 	assert_bool(_is_alive(joiner)).is_true()
 	assert_array(_capture.matching("run-restart: admit")).has_size(1)
+	# The next wait is timed from its own start.
+	assert_int(_host.run_restart._wait_started_ms).is_equal(-1)
+	assert_int(_host.run_restart._wait_logged_ms).is_equal(-1)
 
 
 ## A close the contract refused was never sent, so no ack can ever cover it: the
@@ -489,16 +516,36 @@ func test_the_loader_follows_the_new_run_and_drops_the_old_ones_refresh() -> voi
 	var old_seed := _host.run_state.run_seed
 	await _wipe()
 	await _net.leave(0)
-	_refuse_floors(true)
+	var silent := StalledServer.new()
+	_host.floor_loader._oracle_base_url = "http://127.0.0.1:%d" % silent.listen()
 	_host.floor_loader.load_refresh(0)
+	await _net.pump_until(func() -> bool: return silent.connection_count() > 0)
 	assert_int(_host.floor_loader._pending_refresh_floor).is_equal(0)
 	_refuse_floors(false)
 
 	await _net.join_with_body(0)
+	silent.close()
 
 	assert_int(_host.run_state.run_seed).is_not_equal(old_seed)
 	assert_int(_host.floor_loader._local_seed).is_equal(_host.run_state.run_seed)
 	assert_int(_host.floor_loader._pending_refresh_floor).is_equal(-1)
+
+
+## With everyone gone nothing blocks the ended run's floor from clearing after its
+## end already forgot which floors were cleansed.
+func test_a_floor_cleansed_after_the_end_is_hostile_again_in_the_next_run() -> void:
+	_boot([])
+	await _net.join_with_body(0)
+	await _wipe()
+	await _net.leave(0)
+	await _pump_frames(SETTLE_FRAMES)
+	FloorFixtures.cleanse(_host)
+	assert_bool(_host.floor_state.is_floor_cleansed(0)).is_true()
+
+	await _net.join_with_body(0)
+
+	assert_bool(_host.floor_state.is_floor_cleansed(0)).is_false()
+	assert_bool(_host.evaluate_floor_clear()).is_false()
 
 
 func test_a_returned_run_stays_returned_and_the_next_join_starts_another() -> void:
@@ -536,6 +583,13 @@ func test_a_listen_server_holds_nobody_and_replaces_nothing() -> void:
 	assert_array(_capture.matching("run-restart:")).is_empty()
 	var client_restart := _net.arena(0).get_node_or_null("RunRestart")
 	assert_bool(client_restart != null and client_restart.get("_host_holds")).is_false()
+
+
+## A bot's launch plays one run and quits; its body has no peer to leave with.
+func test_a_dedicated_bot_run_is_never_replaced() -> void:
+	_boot(["--bot=dodge"])
+
+	assert_bool(_host.run_restart.is_processing()).is_false()
 
 
 # --- helpers -----------------------------------------------------------------
@@ -600,6 +654,19 @@ func _is_alive(peer_id: int) -> bool:
 func _screen_of(client: int) -> GameOverScreen:
 	var body := _net.body(client)
 	return null if body == null else body.screens.game_over_screen()
+
+
+## Puts values no host sends into client `client`'s copies of the overlay and the
+## roster, and returns the overlay as marked.
+func _mark_mirrors(client: int) -> Dictionary:
+	_net.arena(client).floor_overlay._baseline = {"ember": 0.75}
+	_net.arena(client).wanderer_roster._mirror_cleansed = [ENDED_LEVEL]
+	return _net.arena(client).floor_overlay.snapshot()
+
+
+func _assert_mirrors_untouched(client: int, overlay: Dictionary) -> void:
+	assert_dict(_net.arena(client).floor_overlay.snapshot()).is_equal(overlay)
+	assert_array(_net.arena(client).wanderer_roster._mirror_cleansed).is_equal([ENDED_LEVEL])
 
 
 func _stairs_text(client: int) -> String:

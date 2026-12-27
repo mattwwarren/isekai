@@ -95,6 +95,9 @@ func test_the_hosts_word_arrives_before_the_despawn_that_follows_it() -> void:
 func test_the_screen_outlives_the_body_and_the_client_never_rejoins_alone() -> void:
 	var screen := await _on_game_over(["--server", "--skip-intro"])
 	var peer_id := _client._client_peer_id
+	var body := _client.arena.actor_for_peer(peer_id)
+	var stream := body.get_node("PredictedStateSynchronizer") as MultiplayerSynchronizer
+	assert_bool(stream.public_visibility).is_false()
 
 	await _dedicated.join_with_body(RESTARTER)
 	await _dedicated.pump_until(
@@ -108,14 +111,35 @@ func test_the_screen_outlives_the_body_and_the_client_never_rejoins_alone() -> v
 	assert_float(_client._client_reconnect_remaining_s).is_less(0.0)
 
 
-func test_a_dropped_connection_leaves_the_screen_up_and_does_not_reconnect() -> void:
+func test_a_dropped_connection_leaves_the_screen_up_and_does_not_reconnect(
+	host_died: bool, _test_parameters := [[false], [true]]
+) -> void:
 	var screen := await _on_game_over(["--server", "--skip-intro"])
 
+	if host_died:
+		_dedicated.bootstrap.free()
+		_dedicated.server_api.multiplayer_peer.close()
 	await _drop_client()
 
 	_assert_still_on(screen)
 	assert_float(_client._client_reconnect_remaining_s).is_less(0.0)
 	assert_object(_client._client_peer).is_null()
+
+
+## With no body there is no screen to stay on, so the client rejoins as it would
+## from any other drop.
+func test_a_hold_without_a_body_still_reconnects_on_a_drop() -> void:
+	await _boot(["--server", "--skip-intro"])
+	var held := _client.arena.get_node_or_null("RunRestart")
+	assert_object(held).is_not_null()
+	if held == null:
+		return
+	held.call("_hold_game_over")
+	_client.arena.actor_for_peer(_client._client_peer_id).free()
+
+	await _drop_client()
+
+	assert_float(_client._client_reconnect_remaining_s).is_greater(0.0)
 
 
 ## A drop can land before the terminal flag does: the hold alone is enough to
@@ -257,7 +281,8 @@ func _on_game_over(args: Array) -> GameOverScreen:
 
 ## The transport goes away under the client.
 func _drop_client() -> void:
-	_client._client_peer.close()
+	if _dedicated.bootstrap != null and is_instance_valid(_dedicated.bootstrap):
+		_client._client_peer.close()
 	await _dedicated.pump_until(func() -> bool: return not _client._client_connected)
 	await get_tree().process_frame
 
