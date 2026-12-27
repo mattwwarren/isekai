@@ -121,6 +121,21 @@ wait_for() {
   fail "$1 $2 is '$(state "$1" "$2")', wanted $3 $4 within $5 s"
 }
 
+# How many lines of a process's log match.
+logged() {
+  grep -cE -- "$2" "${DIR}/$1.log" || true
+}
+
+# wait_logged <role> <pattern> <count> <seconds>
+wait_logged() {
+  local tries=$(($4 * 10))
+  for _ in $(seq "${tries}"); do
+    if [ "$(logged "$1" "$2")" -eq "$3" ]; then return 0; fi
+    sleep 0.1
+  done
+  fail "$1 logged '$2' $(logged "$1" "$2") times, wanted $3 within $4 s"
+}
+
 # The condition must be true at every look for the whole time.
 stays() {
   local tries=$(($5 * 5))
@@ -315,16 +330,32 @@ scenario_stay_on_game_over() {
   expect_replaced
 }
 
+# Both restarts reach the host while the next run is still pending, held there by a
+# stopped oracle that cannot acknowledge the old one's close. The second waits for
+# the first to be back: when two clients close in one network poll, Godot's own
+# peer-left relay prints `Unable to send packet on channel 0, max channels: 0`, with
+# or without this game's code, and the log scan would fail on it. Two joins landing
+# together are `test_two_restarts_at_once_share_one_new_run`.
 scenario_racing_restarts() {
+  local held="run-restart: hold .*reason=run_ended run=${OLD_RUN}\$" new_run
   start_client a
   start_client b
+  kill -STOP -- "-${ORACLE_PID}"
   scenario_wipe_two
   send a restart
+  wait_logged host "${held}" 1 20
   send b restart
+  wait_logged host "${held}" 2 20
+  kill -CONT -- "-${ORACLE_PID}"
   wait_for a playing = 1 40
   wait_for b playing = 1 40
   expect_on_floor_zero a
   expect_replaced
+  new_run="$(state host run_id)"
+  # `waiting=2`: neither gave up and came back, so the two holds were two players.
+  wait_logged host "run-restart: begin old_run=${OLD_RUN} run=${new_run} .*waiting=2 parked=0" 1 5
+  wait_logged host 'run-restart: begin' 1 5
+  wait_logged host "run-restart: admit .*run=${new_run}\$" 2 5
   is host bodies = 2 || fail "host has $(state host bodies) bodies, wanted 2"
 }
 
