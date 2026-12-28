@@ -546,6 +546,22 @@ func test_the_loader_follows_the_new_run_and_drops_the_old_ones_refresh() -> voi
 	assert_int(_host.floor_loader._pending_refresh_floor).is_equal(-1)
 
 
+## Each ended run turns the offline record once more: the replacement run reads
+## what the one before it wrote.
+func test_a_replacement_run_turns_the_local_record_again() -> void:
+	var path := create_temp_dir("dedicated_record").path_join("record.json")
+	_boot(["--local-record=" + path])
+	await _net.join_with_body(0)
+	await _wipe()
+	assert_int(LocalRecord.open(path).rotation).is_equal(1)
+
+	await _net.leave(0)
+	await _net.join_with_body(0)
+	await _wipe()
+
+	assert_int(LocalRecord.open(path).rotation).is_equal(2)
+
+
 ## With everyone gone nothing blocks the ended run's floor from clearing after its
 ## end already forgot which floors were cleansed.
 func test_a_floor_cleansed_after_the_end_is_hostile_again_in_the_next_run() -> void:

@@ -126,10 +126,13 @@ func configure(
 
 
 ## The next run on the same host (`RunRestart`): its own seed for the generated
-## floors, and no refresh of the old run's floor zero left to land on the new one.
+## floors, the offline record reread so it starts from what the last run wrote,
+## and no refresh of the old run's floor zero left to land on the new one.
 ## `load_floor` cancels an old load itself.
 func reset_for_new_run(local_seed: int) -> void:
 	_local_seed = local_seed
+	if local_record != null:
+		local_record = LocalRecord.open(local_record.path)
 	if _pending_refresh_floor >= 0:
 		_refresh_http.cancel_request()
 		_pending_refresh_floor = -1
