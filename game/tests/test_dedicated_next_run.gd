@@ -207,6 +207,10 @@ func test_joiners_during_the_load_wait_for_it_and_start_no_second_run() -> void:
 	await _net.admitted(1)
 	silent.close()
 
+	# `admitted` returns silently on timeout: a joiner held forever fails here.
+	assert_bool(_is_alive(_net.peer_id(0))).is_true()
+	assert_bool(_is_alive(_net.peer_id(1))).is_true()
+
 	assert_int(_capture.matching("run-restart: begin").size()).is_equal(1)
 	assert_str(_host.run_state.run_id).is_equal(new_run)
 
