@@ -76,6 +76,13 @@ func free_body(actor_id: String) -> void:
 	_bodies.erase(actor_id)
 
 
+## The next run starts with nothing left behind. The drawn bodies go with the floor
+## they lie on.
+func end_run() -> void:
+	_bodies.clear()
+	_must_leave_first.clear()
+
+
 func _mount_body(actor_id: String, floor_root: Node2D, floor_index: int) -> void:
 	var entry: Dictionary = _bodies.get(actor_id, {})
 	if entry.is_empty() or floor_root == null or int(entry["floor_index"]) != floor_index:

@@ -218,6 +218,8 @@ func sync_to_peer(peer_id: int) -> void:
 		return
 	if peer_id <= 0 or peer_id == multiplayer.get_unique_id():
 		return
+	if RunRestart.withholds(self, peer_id):
+		return
 	_receive_snapshot.rpc_id(peer_id, peer_id, Arena.floor_index_of(self), snapshot())
 
 

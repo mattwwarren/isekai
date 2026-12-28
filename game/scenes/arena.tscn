@@ -1,4 +1,4 @@
-[gd_scene load_steps=24 format=3]
+[gd_scene load_steps=25 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
@@ -22,6 +22,7 @@
 [ext_resource type="Script" path="res://floors/floor_overlay.gd" id="20_flov1"]
 [ext_resource type="Script" path="res://floors/wanderer_roster.gd" id="22_wndr1"]
 [ext_resource type="Script" path="res://actors/status_feed.gd" id="23_stfd1"]
+[ext_resource type="Script" path="res://run/run_restart.gd" id="24_rrst1"]
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_clk01"]
 properties/0/path = NodePath(".:current_tick")
@@ -165,3 +166,9 @@ script = ExtResource("20_flov1")
 ; path on every peer.
 [node name="WandererRoster" type="Node" parent="." unique_id=1327581458]
 script = ExtResource("22_wndr1")
+
+; The next run on a dedicated host (#1322), a flat sibling of RunState. A scene
+; node for FloorOverlay's reason: its two RPCs resolve by path, and
+; `/Arena/RunRestart` is the same path on every peer.
+[node name="RunRestart" type="Node" parent="." unique_id=1327581461]
+script = ExtResource("24_rrst1")
