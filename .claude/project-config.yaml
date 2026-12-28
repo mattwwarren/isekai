@@ -29,8 +29,13 @@ sprint_buildout:
     footer_epic_clause: ", Epic #{epic}"
 
 pr:
-  # The operator merges every PR here (CLAUDE.md "Merge gate"; ship-it.md
-  # Step 4). The ruleset on main requires the CI checks but no approval, so
-  # `gh pr merge --auto` would merge once they pass, without the operator —
-  # auto-dev-finalize's automerge arm must never fire.
-  auto_merge: false
+  # Auto-merge on green required checks (#1328; CLAUDE.md "Merge gate";
+  # ship-it.md Step 4). The ruleset on main requires the six CI jobs, allows
+  # squash only, requires no approving review and has no bypass actors, and the
+  # repository allows auto-merge, so an armed PR merges once those checks pass.
+  # This key lets an agent arm through `prep_pr_finalize.py arm-automerge`. It
+  # does not permit a direct `gh pr merge`, even where check-merge-allowed
+  # prints true. Exception: a PR touching ARCHITECTURE.md is not armed and the
+  # operator merges it (scripts/arch-no-arm.sh). This key is repo-wide and
+  # cannot express that exception.
+  auto_merge: true

@@ -15,14 +15,15 @@ A `D-*` id is added, reworded, or renamed only in a pull request that touches
 `ARCHITECTURE.md`, with the operator's approval, and the operator merges it.
 The ruleset on `main` requires a pull request and green checks but no approval,
 so it cannot tell who merges. Nothing enforces that mechanically, so it is a
-rule of conduct: never merge a pull request that touches `ARCHITECTURE.md`,
-never commit to it on main, and never write a `confirmed by the operator` line
-the operator did not give you — the merge is the confirmation. A decision found while
-implementing or playtesting is recorded there directly with its date and
-evidence; it does not need an RFC, and it does not become the contract by being
-written into an RFC, a README, a playtest report, or the code. If the work in
-front of you settles something a later plan would need to know, say so and
-propose the entry — never mint it on the way past.
+rule of conduct: never merge or arm auto-merge on a pull request that touches
+`ARCHITECTURE.md`, never commit to it on main, and never write a
+`confirmed by the operator` line the operator did not give you — the merge is
+the confirmation. A decision found while implementing or playtesting is
+recorded there directly with its date and evidence; it does not need an RFC,
+and it does not become the contract by being written into an RFC, a README, a
+playtest report, or the code. If the work in front of you settles something a
+later plan would need to know, say so and propose the entry — never mint it on
+the way past.
 
 ## Layout
 
@@ -108,9 +109,34 @@ recreates `LOOP_DB_NAME` empty (#1122), so concurrent worktrees need distinct
 to be up to date with `main`; to check the merged tree, run both scripts from a
 worktree that already contains the merge.
 
-The operator merges every PR in this repo; no agent runs `gh pr merge`, with
-or without `--auto` — see `.claude/commands/ship-it.md` Step 4. The ruleset
-requires no approving review, so this is a rule of conduct.
+Ordinary pull requests merge on green required checks
+(`pr.auto_merge: true`). An agent may arm auto-merge on one, through
+`prep_pr_finalize.py arm-automerge` (`.claude/commands/ship-it.md` Step 4),
+and GitHub squash-merges it once the checks pass. No approving review is
+required. No agent runs a direct `gh pr merge`, with or without `--auto`, on
+any pull request in this repo, including where a cw command would allow one
+after `check-merge-allowed` prints `true`.
+
+The exception is a pull request that touches `ARCHITECTURE.md`: no agent arms
+or merges it, and the operator merges it. Run `scripts/arch-no-arm.sh` from a
+checkout of the branch, with its commits in place, before every push to a pull
+request branch and before any arm or re-arm by any route, including
+`/review-monitor`'s. If the branch changes that file, the script sets cw's
+`no-arm` marker, which `check-automerge-allowed` and `arm-automerge` refuse
+on, and turns auto-merge off if it is on (`gh pr merge --disable-auto`, which
+merges nothing; agents use it only through this script). Exit 3 means leave
+the pull request unarmed; exit 1 means do not push or arm. Never release the
+marker: `no-arm release` is the operator's.
+
+Known gap: this is a rule of conduct with a tool behind it, not enforcement,
+and it fails open. The marker exists only if someone ran the script for the
+branch in this clone (all its worktrees, no other clone or machine). Without
+it, `arm-automerge` does not look at which files changed. `/review-monitor`,
+cw's finalize reuse path, repair and codex lanes do not run the script, and a
+re-arm after a fix would arm a never-armed `ARCHITECTURE.md` pull request,
+which then merges on green without the operator. The GitHub merge button and a
+bare `gh pr merge` ignore the marker too. The marker's refusal message speaks
+of "a person's guided run"; here it may be this rule.
 
 ## Toolchain
 

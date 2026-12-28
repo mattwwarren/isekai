@@ -111,6 +111,9 @@ jobs:
       - name: site page tests
         run: bash scripts/test-site.sh
 
+      - name: merge policy tests
+        run: bash scripts/test-arch-no-arm.sh
+
   game:
     name: game
     runs-on: ubuntu-latest
