@@ -100,7 +100,7 @@ tgit -C "${clone}" push -q origin main
 # --- helpers -----------------------------------------------------------------
 
 reset_stubs() {
-  rm -f "${GH_STATE}"/* "${scratch}/err"
+  rm -f "${GH_STATE:?}"/* "${scratch}/err"
   : >"${GH_LOG}"
   : >"${FINALIZE_LOG}"
 }
@@ -130,8 +130,10 @@ expect_exit() {
 
 marked() {
   if [ -n "${REAL_FINALIZE}" ]; then
-    "${finalize}" no-arm status --repo-path "${clone}" --branch "$1" |
-      grep -q '"marked": true'
+    local status
+    status="$("${finalize}" no-arm status --repo-path "${clone}" --branch "$1")" ||
+      fail "${case_name}: no-arm status failed"
+    grep -q '"marked": true' <<<"${status}"
   else
     grep -qxF "no-arm set --repo-path ${clone}" "${FINALIZE_LOG}"
   fi
