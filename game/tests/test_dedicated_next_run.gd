@@ -68,6 +68,8 @@ func test_a_sole_player_who_restarts_lands_alive_on_floor_zero_of_a_new_run() ->
 	assert_bool(_host.run_state.is_active()).is_true()
 	assert_int(_host.floor_index).is_equal(0)
 	assert_bool(_is_alive(peer_id)).is_true()
+	# `join_with_body` returns silently on timeout: the step below needs the body.
+	assert_object(_net.body(0)).is_not_null()
 	if _net.body(0) != null:
 		assert_int(await _turns_for_one_step(0)).is_equal(1)
 
