@@ -646,7 +646,14 @@ at most one encounter a room of at most 4, 6 or 7 points by depth, every body a
   rare, pressing at least 2.0 (points times `gap(str, 50)`). When its draw falls
   short, the first top-ranked body's `str` is raised by the least that reaches it;
   nothing is redrawn. The game weighs bodies by points only from B1.
-- A body's hp is five sixths of its rank's strikes (1, 2 or 5) at the floor's
+- A floor holds at most `floor + 2` heavies, rares and uniques, of which at most
+  `1 + floor // 2` are rares or uniques (#1330). `capped_members` applies both to
+  the drawn floor, before the chip raise: the reserved encounter's first special
+  stays, then rares and uniques, then heavies, in placement order. Each body past
+  a ceiling becomes grunts of the same points, keyed on the ordinals after its
+  encounter's drawn members, so a body's place in its group is not its ordinal.
+  The ceilings read depth, never a shift, and are no rule for a stored floor.
+- A body's hp is five sixths of its rank's strikes (1, 2 or 3) at the floor's
   expected strike: `expected_strike(floor)`, what an untrained player's plain
   strike deals to a body at the floor's attribute base, 12 on floors 0 to 4 and
   falling to 2 by floor 53.

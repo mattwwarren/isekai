@@ -21,11 +21,39 @@ const RETUNE := (
 const VERB_PARAMS := "res://resources/defaults/verb_params.tres"
 const WORLD := "world-1"
 const SWEEP_SEED_COUNT := 200
+## Floor to the most non-grunts, and the most rares and uniques among them, written
+## out by hand.
+const CEILINGS := {
+	0: [2, 1],
+	1: [3, 1],
+	2: [4, 2],
+	3: [5, 2],
+	4: [6, 3],
+	5: [7, 3],
+	6: [8, 4],
+	7: [9, 4],
+	8: [10, 5],
+	9: [11, 5],
+	11: [13, 6],
+	15: [17, 8],
+	31: [33, 16],
+}
 const DEEP_FLOOR := 101
 const NEUTRAL := 50
 const UNIQUE_FLOORS: Array[int] = [3, 5, 7]
 ## Floor to the points its bundled document places.
 const BUNDLED_POINTS := {0: 4, 1: 10, 2: 5}
+const PLACEMENT_SEEDS := [4242, 7, 991, 1, 2]
+## Floor to the sha256 of its spawns less their `hp_max`, with its point total, over
+## `PLACEMENT_SEEDS`, both switch states. Floors 3 and 5 were recaptured by #1330, whose
+## ceilings turn a body past them into grunts; they were 320529639fa6... and
+## 82a6c78b0a51... from before #1320 until then, and are again with the ceilings raised
+## out of reach. No floor 9 of these seeds passes a ceiling, so its digest stands.
+const PLACEMENT_DIGESTS := {
+	3: "c7862ee04fcf38ea2c82ec8f50d42c556ef19b7911232b8420aed9a6f7336e34",
+	5: "a37c1900ff233441e1f5f8bca1317a41ea5f6867df0eaa820ac016aaca3c7f21",
+	9: "a4e78361cef458dd01c9644497b7da45fbc591da796740c83730a2ced468d3ad",
+}
 
 var _capture: TestSupport.LogCapture
 
@@ -49,8 +77,8 @@ func test_the_directory_holds_exactly_the_one_file() -> void:
 	ContractFixtures.assert_vectors_dir_holds_only(self, TABLES_DIR, TABLES_FILE, RETUNE)
 
 
-## Every key of the file but its rows, so a key added there fails here until the
-## game holds it.
+## Every key of the file but its rows and its authored floors, so a key added there
+## fails here until the game holds it.
 func test_every_constant_equals_the_files() -> void:
 	var tables := _tables()
 	var caps: Array = LocalEncounters.ENCOUNTER_CAPS.map(
@@ -66,6 +94,9 @@ func test_every_constant_equals_the_files() -> void:
 		"chip_opposing_con": ActorAttributes.NEUTRAL,
 		"rare_grunts_min": LocalEncounters.RARE_GRUNTS_MIN,
 		"rare_grunts_max": LocalEncounters.RARE_GRUNTS_MAX,
+		"non_grunt_cap_base": LocalEncounters.NON_GRUNT_CAP_BASE,
+		"rare_cap_base": LocalEncounters.RARE_CAP_BASE,
+		"rare_cap_floors": LocalEncounters.RARE_CAP_FLOORS,
 		"bias_weight": LocalEncounters.BIAS_WEIGHT,
 		"unique_chance": LocalEncounters.UNIQUE_CHANCE,
 		"plain_strike":
@@ -89,6 +120,7 @@ func test_every_constant_equals_the_files() -> void:
 	}
 	tables.erase("_reason")
 	tables.erase("by_floor")
+	tables.erase("ceiling_vectors")
 	assert_array(_sorted_keys(mirror)).override_failure_message(RETUNE).is_equal(
 		_sorted_keys(tables)
 	)
@@ -112,6 +144,8 @@ func test_every_row_equals_the_files() -> void:
 			"floor": floor,
 			"pool": LocalEncounters.pool(floor),
 			"cap": LocalEncounters.cap(floor),
+			"non_grunt_cap": LocalEncounters.non_grunt_cap(floor),
+			"rare_cap": LocalEncounters.rare_cap(floor),
 			"strike_power": LocalFloorGenerator.hostile_strike_power(floor),
 			"con_base":
 			mini(ContractFloorChecks.ATTRIBUTE_MAX, LocalFloorGenerator.attribute_base(floor)),
@@ -123,6 +157,29 @@ func test_every_row_equals_the_files() -> void:
 			. override_failure_message("floor %d: %s; %s" % [floor, mirror, RETUNE])
 			. is_equal(_canonical(row))
 		)
+
+
+## Which bodies the ceilings keep, and the ordinals the new grunts take.
+func test_an_authored_floor_keeps_the_members_the_file_names() -> void:
+	var vectors: Array = _tables()["ceiling_vectors"]
+	assert_array(vectors).is_not_empty()
+	for vector: Dictionary in vectors:
+		var members := LocalEncounters.capped_members(vector["ranks"], int(vector["floor"]))
+		(
+			assert_str(_canonical(members))
+			. override_failure_message("%s: %s; %s" % [vector["name"], members, RETUNE])
+			. is_equal(_canonical(vector["members"]))
+		)
+
+
+func test_a_rare_or_unique_falls_to_the_third_clean_strike() -> void:
+	var offences: Array[String] = []
+	for floor: int in range(0, 101):
+		var strike := LocalEncounters.expected_strike(floor)
+		var hp := LocalEncounters.hp_max(floor, "rare")
+		_offend(hp <= 2 * strike or hp > 3 * strike, "floor %d: %d" % [floor, hp], offences)
+		_offend(LocalEncounters.hp_max(floor, "unique") != hp, "floor %d: unique" % floor, offences)
+	assert_array(offences).is_empty()
 
 
 ## The constant stands apart from the resource so no launch modifier reaches floor
@@ -145,7 +202,7 @@ func test_every_rule_holds_with_the_attribute_switch_on() -> void:
 
 
 func _sweep(stat_blocks: bool) -> void:
-	for floor: int in range(3, 10):
+	for floor: int in range(0, 10):
 		var offences: Array[String] = []
 		var grunts := 0
 		for seed_value: int in range(1, SWEEP_SEED_COUNT + 1):
@@ -156,11 +213,73 @@ func _sweep(stat_blocks: bool) -> void:
 			var spawns := FloorFixtures.hostile_spawns(doc)
 			_judge_placement(doc, spawns, label, offences)
 			_judge_chip(spawns, floor, label, offences)
+			_judge_ceilings(spawns, floor, label, offences)
 			for spawn: Dictionary in spawns:
 				_judge_body(spawn, floor, label, offences)
 				grunts += int(spawn["rank"] == "grunt")
 		assert_array(offences.slice(0, 10)).is_empty()
 		assert_int(grunts).is_greater(SWEEP_SEED_COUNT)
+
+
+## The deeper floors, where a grunt no longer falls to an untrained strike.
+func test_the_ceilings_hold_on_later_floors() -> void:
+	var offences: Array[String] = []
+	for floor: int in [11, 15, 31]:
+		for seed_value: int in range(1, SWEEP_SEED_COUNT + 1):
+			for stat_blocks: bool in [false, true]:
+				var doc := LocalFloorGenerator.build(WORLD, floor, seed_value, stat_blocks)
+				var label := "floor %d seed %d" % [floor, seed_value]
+				var spawns := FloorFixtures.hostile_spawns(doc)
+				_judge_placement(doc, spawns, label, offences)
+				_judge_chip(spawns, floor, label, offences)
+				_judge_ceilings(spawns, floor, label, offences)
+	assert_array(offences.slice(0, 10)).is_empty()
+
+
+## A body the ceilings keep is the body that was drawn, and one they add is a grunt
+## rolled on the next ordinal of its encounter. Only the reserved encounter's first
+## body may differ, by the `str` its chip raise gave it.
+func test_a_capped_floor_keeps_its_bodies_and_adds_keyed_grunts() -> void:
+	var offences: Array[String] = []
+	var added := 0
+	var whole := 0
+	var uniques_out := 0
+	for floor: int in [0, 1, 3, 5, 9]:
+		for seed_value: int in range(1, SWEEP_SEED_COUNT + 1):
+			var doc := LocalFloorGenerator.build(WORLD, floor, seed_value, true)
+			var rooms: Array[String] = []
+			rooms.assign(FloorFixtures.eligible_rooms(doc))
+			var drawn := LocalEncounters._tentative(seed_value, floor, rooms, true)
+			var ordinals := FloorFixtures.member_ordinals(doc)
+			var groups := _groups(doc["spawns"])
+			var before := added
+			for index: int in drawn.size():
+				var encounter := "encounter:%d:%d" % [floor, index]
+				var held: Array = groups.get(encounter, [])
+				var where := "floor %d seed %d %s" % [floor, seed_value, encounter]
+				_offend(held.size() != ordinals[encounter].size(), where, offences)
+				uniques_out += _uniques(drawn[index]) - _uniques(held)
+				for place: int in held.size():
+					var member: int = ordinals[encounter][place]
+					var spawn: Dictionary = held[place].duplicate(true)
+					var expected := {"room": spawn["room"], "encounter": encounter}
+					if member < drawn[index].size():
+						expected = drawn[index][member]
+						# A unique is named after the floor's other names are settled.
+						_offend(spawn.has("name") != (spawn["rank"] == "unique"), where, offences)
+						spawn.erase("name")
+					else:
+						added += 1
+						var key := "%s:%d" % [encounter, member]
+						expected.merge(LocalEncounters._body(seed_value, floor, key, "grunt", true))
+					if index == 0 and place == 0:
+						spawn["attributes"]["str"] = expected["attributes"]["str"]
+					_offend(spawn != expected, "%s:%d" % [where, member], offences)
+			whole += int(added == before)
+	assert_array(offences.slice(0, 10)).is_empty()
+	assert_int(added).is_greater(0)
+	assert_int(whole).is_greater(0)
+	assert_int(uniques_out).is_greater(0)
 
 
 ## Placed points, the cap, a room to each encounter, and no hostile outside a
@@ -169,7 +288,7 @@ func _judge_placement(
 	doc: Dictionary, spawns: Array, label: String, offences: Array[String]
 ) -> void:
 	var floor := int(doc["floor"])
-	var eligible := _eligible_rooms(doc)
+	var eligible := FloorFixtures.eligible_rooms(doc)
 	var cap := LocalEncounters.cap(floor)
 	var expected := mini(LocalEncounters.pool(floor), cap * eligible.size())
 	var placed := 0
@@ -206,6 +325,18 @@ func _judge_chip(spawns: Array, floor: int, label: String, offences: Array[Strin
 	_offend(_mix(chip) == "grunts", "%s: a chip group of grunts" % label, offences)
 	var pressure := _pressure(chip)
 	_offend(pressure < Clash.CHIP_PRESSURE, "%s: presses %s" % [label, pressure], offences)
+
+
+func _judge_ceilings(spawns: Array, floor: int, label: String, offences: Array[String]) -> void:
+	var strong := 0
+	var rares := 0
+	for spawn: Dictionary in spawns:
+		if spawn["rank"] != "grunt":
+			strong += int(spawn["count"])
+		if spawn["rank"] in ["rare", "unique"]:
+			rares += int(spawn["count"])
+	_offend(strong > CEILINGS[floor][0], "%s: %d non-grunts" % [label, strong], offences)
+	_offend(rares > CEILINGS[floor][1], "%s: %d rares" % [label, rares], offences)
 
 
 ## What one body bought is on it once, and a grunt falls to one plain strike, from a
@@ -447,12 +578,37 @@ func test_a_floor_is_a_function_of_its_seed_alone() -> void:
 	randomize()
 
 
+## A strike retune moves `hp_max` and nothing else: the draws, ranks, spends and
+## points of every body stay where they were.
+func test_all_but_the_hp_of_every_body_is_as_recorded() -> void:
+	for floor: int in PLACEMENT_DIGESTS:
+		var placed := []
+		for seed_value: int in PLACEMENT_SEEDS:
+			for stat_blocks: bool in [false, true]:
+				var doc := LocalFloorGenerator.build(WORLD, floor, seed_value, stat_blocks)
+				for spawn: Dictionary in doc["spawns"]:
+					spawn.erase("hp_max")
+				placed.append([doc[ContractFloorChecks.POINT_TOTAL_FIELD], doc["spawns"]])
+		var digest := _canonical(placed).sha256_text()
+		(
+			assert_str(digest)
+			. override_failure_message("floor %d digested to %s" % [floor, digest])
+			. is_equal(PLACEMENT_DIGESTS[floor])
+		)
+
+
 func test_a_boss_floor_has_no_hostile_and_states_no_points() -> void:
 	for floor: int in [10, 20]:
 		for stat_blocks: bool in [false, true]:
 			var doc := LocalFloorGenerator.build(WORLD, floor, 4242, stat_blocks)
 			assert_array(doc["spawns"]).is_empty()
 			assert_bool(doc.has(ContractFloorChecks.POINT_TOTAL_FIELD)).is_false()
+
+
+## Every chamber may be a miniboss event's, which leaves no reserved encounter to raise.
+func test_no_rooms_places_nothing() -> void:
+	var rooms: Array[String] = []
+	assert_array(LocalEncounters.generate(4242, 5, rooms, false, [])).is_empty()
 
 
 ## A pool too big for its rooms fills each to the cap, and what is left is dropped
@@ -567,24 +723,17 @@ static func _offend(offends: bool, line: String, offences: Array[String]) -> voi
 		offences.append(line)
 
 
-## Chambers no miniboss event claimed, in layout order.
-static func _eligible_rooms(doc: Dictionary) -> Array:
-	var closed := {}
-	for event: Dictionary in doc["events"]:
-		if event["kind"] == ContractVocabulary.MINIBOSS_EVENT_KIND:
-			closed[event["room"]] = true
-	var rooms := []
-	for room: Dictionary in doc["rooms"]:
-		if room["kind"] == "chamber" and not closed.has(room["id"]):
-			rooms.append(room["id"])
-	return rooms
-
-
 static func _groups(spawns: Array) -> Dictionary:
 	var groups := {}
 	for spawn: Dictionary in spawns:
 		(groups.get_or_add(spawn["encounter"], []) as Array).append(spawn)
 	return groups
+
+
+static func _uniques(group: Array) -> int:
+	return group.reduce(
+		func(sum: int, spawn: Dictionary) -> int: return sum + int(spawn["rank"] == "unique"), 0
+	)
 
 
 static func _points(group: Array) -> int:

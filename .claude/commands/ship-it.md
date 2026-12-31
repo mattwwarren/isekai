@@ -31,6 +31,14 @@ If the tree is dirty, stop. Committing is `/prep-pr`'s job, not this command's.
 
 ## Step 2: Push
 
+First run the `ARCHITECTURE.md` check, so an armed PR is disarmed before the
+new commit reaches it:
+
+```bash
+arch=0; bash scripts/arch-no-arm.sh || arch=$?
+[ "$arch" -eq 0 ] || [ "$arch" -eq 3 ] || { echo "BLOCK: arch-no-arm.sh failed; not pushing" >&2; exit 1; }
+```
+
 ```bash
 BRANCH=$(git branch --show-current)
 git push -u origin HEAD:refs/heads/"$BRANCH"
@@ -71,17 +79,50 @@ gh pr create --base main --head "$BRANCH" --title "<title>" --body "<body>"
 Use `--draft` if requested. `Closes #N` only when the PR genuinely completes
 the ticket; a partial step gets `Refs #N` so the issue survives the merge.
 
-## Step 4: Merge-gate hand-off
+## Step 4: Arm auto-merge
 
-The operator merges every PR in this repo; no agent runs `gh pr merge`, with
-or without `--auto`.
+This repo merges on green required checks (`CLAUDE.md` "Merge gate"). You may
+arm auto-merge on an ordinary PR through `prep_pr_finalize.py arm-automerge`,
+as below. No agent runs a direct `gh pr merge`, with or without `--auto`, on
+any PR in this repo.
 
-The ruleset on `main` requires every `CI` job to pass but no approving review,
-and the repository allows auto-merge. `gh pr merge --auto` would therefore
-merge as soon as the checks pass, without the operator. Do not use it. And do
-not hand the merge to `/review-monitor`: it approves and nudges but never
-merges, it relies on auto-merge, so a PR handed to it here sits open forever
-(observed on PR #31).
+A PR that touches `ARCHITECTURE.md` is neither armed nor merged by an agent;
+the operator merges it. `scripts/arch-no-arm.sh` leaves it unarmed through
+cw's `no-arm` marker. Run it before any arm or re-arm; the known gap is
+described in `CLAUDE.md`. Skip arming for a `--draft` PR.
+
+```bash
+PR_NUMBER=$(gh pr view --json number -q .number)
+REPO_ROOT=$(git rev-parse --show-toplevel)
+HEAD_SHA=$(git rev-parse HEAD)
+FINALIZE="$REPO_ROOT/.claude/scripts/prep_pr_finalize.py"
+[ -f "$FINALIZE" ] || FINALIZE="$HOME/.claude/scripts/prep_pr_finalize.py"
+
+arch=0; bash "$REPO_ROOT/scripts/arch-no-arm.sh" || arch=$?
+case "$arch" in
+  0) ;;
+  3) echo "PR #$PR_NUMBER touches ARCHITECTURE.md: unarmed, the operator merges it." ;;
+  *) echo "BLOCK: arch-no-arm.sh failed for PR #$PR_NUMBER; not arming" >&2; exit 1 ;;
+esac
+
+if [ "$arch" -eq 0 ]; then
+  gate=0; "$FINALIZE" check-automerge-allowed --repo-path "$REPO_ROOT" || gate=$?
+  case "$gate" in
+    0)
+      arm=0; "$FINALIZE" arm-automerge "$PR_NUMBER" --repo-path "$REPO_ROOT" --head-sha "$HEAD_SHA" || arm=$?
+      case "$arm" in
+        0) ;;
+        3) echo "arm refused (reason above); PR #$PR_NUMBER left open" ;;
+        *) echo "BLOCK: arm-automerge exit $arm for PR #$PR_NUMBER" >&2; exit 1 ;;
+      esac ;;
+    1) echo "arming refused (reason above); PR #$PR_NUMBER left open" ;;
+    *) echo "BLOCK: check-automerge-allowed exit $gate" >&2; exit 1 ;;
+  esac
+fi
+```
+
+A refusal is not a failure: report the reason printed on stderr. Never work
+around it with `gh pr merge`, and never release a hold or marker.
 
 The gate is set by `CLAUDE.md`'s "Merge gate" section: the PR's Actions checks.
 Wait for them:
@@ -91,7 +132,8 @@ timeout 1800 gh pr checks <n> --watch --fail-fast --interval 30
 ```
 
 A failing check blocks the hand-off: stop and report the failing job by name;
-do not retry past the failure.
+do not retry past the failure. A PR armed here stays pending on a red check and
+merges when a later push turns the checks green.
 
 Local runs are an optional pre-check. `scripts/ci-local.sh` needs `shellcheck`
 on PATH:
@@ -123,12 +165,21 @@ cd -
 git worktree remove ../ship-it-merge-check
 ```
 
-Once the PR's Actions checks are green, that is ship-it's done state for this
-step. The PR stays open, ready for the operator's merge. Report back with the
-PR number, each check's result, and the exact command for the operator to run:
+Done state: the PR is MERGED, or armed with green or pending checks, or
+deliberately unarmed. Report the PR number, each check's result and which of
+the three it is. For an unarmed `ARCHITECTURE.md` PR, tell the operator that
+the merge is theirs, with the command only the operator runs:
 `gh pr merge <n> --squash --delete-branch`.
 
-Headless callers (`--headless`) run this step exactly the same way. There is
-no `--no-wait` variant. A sentinel of `shipped` from this repo means the gate
-is green, not that the PR is merged — merging is the operator's action,
-always reported as the next step, never taken here.
+`/review-monitor` does not merge, but after a fix it can re-arm a PR whose
+auto-merge is off when the last `auto_merge_disabled` event has no actor or a
+bot actor. A PR that was never armed has no such event, so handing it over does
+not keep it unarmed. For an `ARCHITECTURE.md` PR, the `no-arm` marker in this
+clone is what stops that re-arm: run `scripts/arch-no-arm.sh` before handing
+the PR over, and again before any re-arm. A PR the script disarmed also carries
+a disable event under the operator's account, which `/review-monitor` treats as
+a deliberate hold.
+
+Headless callers (`--headless`) run this step the same way. There is no
+`--no-wait` variant. A sentinel of `shipped` means the PR exists, not that it
+is merged.

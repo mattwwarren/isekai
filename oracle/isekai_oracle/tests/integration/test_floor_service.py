@@ -1422,6 +1422,62 @@ class TestFloorPoints:
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("floor_points_on")
+    async def test_a_stored_ranked_floor_keeps_the_hp_it_was_stored_with(self, session: AsyncSession) -> None:
+        """41 is what a rare had on floor 9 at five strikes: a retune reaches new floors only (D-FLOOR)."""
+        world = f"{WORLD}-points-stored-hp"
+        await generate_floor(session, world, 9, seed_for_world(world))
+        result = await session.execute(
+            select(FloorRecord).where(
+                col(FloorRecord.world) == world, col(FloorRecord.rotation) == 0, col(FloorRecord.floor) == 9
+            )
+        )
+        record = result.scalars().one()
+        record.document = {
+            **record.document,
+            "spawns": [
+                {**spawn, "hp_max": 41} if spawn.get("rank") in ("rare", "unique") else spawn
+                for spawn in record.document["spawns"]
+            ],
+        }
+        session.add(record)
+        await session.commit()
+        stored = json.dumps(await _stored_document(session, world, 9), sort_keys=True)
+
+        again = await generate_floor(session, world, 9, seed_for_world(world))
+        read = await read_floor(session, world, 9)
+
+        assert read is not None
+        for document in (again, read):
+            strong = [spawn.hp_max for spawn in document.spawns if spawn.rank in ("rare", "unique")]
+            assert strong
+            assert set(strong) == {41}
+        assert json.dumps(await _stored_document(session, world, 9), sort_keys=True) == stored
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("floor_points_on")
+    async def test_a_floor_stored_above_the_ceilings_keeps_its_bodies(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The ceilings (#1330) limit generation; they are no rule a stored document must meet (D-FLOOR)."""
+        world = f"{WORLD}-points-above-the-ceilings"
+        with monkeypatch.context() as previous_build:
+            previous_build.setattr(encounters, "_apply_ceilings", lambda _draws, placed: placed)
+            await generate_floor(session, world, 0, seed_for_world(world))
+        document = await _stored_document(session, world, 0)
+        strong = [spawn for spawn in document["spawns"] if spawn.get("rank") in ("heavy", "rare", "unique")]
+        assert len(strong) > 2
+        stored = json.dumps(document, sort_keys=True)
+
+        again = await generate_floor(session, world, 0, seed_for_world(world))
+        read = await read_floor(session, world, 0)
+
+        assert read is not None
+        assert json.dumps(again.model_dump(mode="json"), sort_keys=True) == stored
+        assert json.dumps(read.model_dump(mode="json"), sort_keys=True) == stored
+        assert json.dumps(await _stored_document(session, world, 0), sort_keys=True) == stored
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("floor_points_on")
     async def test_a_floor_too_deep_for_its_rooms_logs_what_it_could_not_place(self, session: AsyncSession) -> None:
         world = f"{WORLD}-points-overflow"
 

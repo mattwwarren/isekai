@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tools/proof/wipe_proof_main.gd" id="1_wipeproof"]
+
+[node name="WipeProofMain" type="Node"]
+script = ExtResource("1_wipeproof")

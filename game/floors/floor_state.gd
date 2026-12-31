@@ -248,7 +248,10 @@ func is_floor_cleansed(floor: int) -> bool:
 ## A new run starts with no floor cleansed (D-CLEANSE) and no spawn dead: the dead
 ## are the run's too, or a wanderer killed once would stay dead for every run the
 ## arena outlives (RFC 0019 B2). Called where the run ends, alongside
-## `FloorOverlay.end_run`.
+## `FloorOverlay.end_run`. A checkpoint reached is the run's as well, or the next
+## run's first death would send its players to a floor they have never seen.
 func end_run() -> void:
 	_cleansed_floors.clear()
 	_dead_spawn_ids.clear()
+	visited_checkpoints.clear()
+	last_checkpoint_key = ""

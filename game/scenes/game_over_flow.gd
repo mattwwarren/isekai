@@ -29,6 +29,10 @@ const GAME_OVER_RETURNED := "Everyone who went down has come back up."
 ## uses and public for the same reason: a suite back-dates it rather than waiting
 ## out a real 1.5s, since what is under test is `now >= deadline`.
 var death_deadline_ms := 0
+## Whether the ended run's `run_ended` reached the link's buffer. False when there
+## was no run to name or the contract refused the frame, and then no ack can ever
+## cover it (`RunRestart`). Meaningful only while the run is over.
+var close_enqueued := false
 
 var _death_armed := false
 ## Everyone waiting out the delay. A list rather than one body: two players can
@@ -37,6 +41,9 @@ var _death_armed := false
 ## the same "extend, never shorten" rule `HitStop.trigger` applies.
 var _dying_players: Array[PlayerActor] = []
 var _dying_non_players: Array[Actor] = []
+## The ids of bodies that left inside the death beat now running, so a run that
+## ends in it still names them. Emptied when the beat resolves, however it does.
+var _departed_dead: Array[String] = []
 
 
 func _arena() -> Arena:
@@ -420,6 +427,8 @@ func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 			roster.end_run()
 		_report_run_ended(player, reason)
 		_record_run_close(reason)
+		arena.run_restart.announce_end()
+	forget_departed()
 	arena._sync_run_state_to_all_players()
 
 
@@ -428,9 +437,11 @@ func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 ## never reaches this, `end_game` being the authority's alone. A run is `returned`
 ## when the game ended on the return or any body came back up alive, else `death`
 ## (every body died): the S1 schema's own definition, and only a death turns the
-## wheel.
+## wheel. The bodies still here are named first, then those that left during the
+## last beat, which died with them.
 func _report_run_ended(player: PlayerActor, reason: String) -> void:
 	var arena := _arena()
+	close_enqueued = false
 	if arena.run_state.run_id.is_empty():
 		return
 	var actors: Array[String] = []
@@ -441,10 +452,13 @@ func _report_run_ended(player: PlayerActor, reason: String) -> void:
 		var body := child as PlayerActor
 		if actors.size() < ContractLinkChecks.MAX_HELLO_ACTORS:
 			actors.append(body.actor_id)
+	for departed: String in _departed_dead:
+		if actors.size() < ContractLinkChecks.MAX_HELLO_ACTORS and not actors.has(departed):
+			actors.append(departed)
 	if actors.is_empty():
 		actors.append(player.actor_id)
 	actors.sort()
-	(
+	close_enqueued = (
 		EventSink
 		. submit_run_ended(
 			{
@@ -511,10 +525,39 @@ func respawn_after_death() -> void:
 			if is_instance_valid(player) and not player.is_game_over:
 				end_game(player, _terminal_reason_for(player))
 		return
+	forget_departed()
 	for player in dying:
 		_respawn_player_after_death(player)
 	arena.run_level_up._present_level_up_screens()
 	arena._sync_run_state_to_all_players()
+
+
+## A body leaving the arena (`Arena.despawn_player`), while it is still in it. Only
+## one inside its death beat matters here: leaving does not undo the death, so it
+## settles now, as it would have when the beat ran out (D-DEATH). When it was the
+## last one dying and nobody is left standing, the run ends here too, since no beat
+## is left to end it (D-RUN).
+func settle_departed(player: PlayerActor) -> void:
+	if not _dying_players.has(player):
+		return
+	_dying_players.erase(player)
+	_departed_dead.append(player.actor_id)
+	_settle_one_death(player)
+	if not _dying_players.is_empty():
+		return
+	if _arena().run_state.is_active() and _no_living_player_remains():
+		end_game(player, _terminal_reason_for(player))
+	forget_departed()
+
+
+## The death beat resolved, or a new run began: nobody has left during this one.
+func forget_departed() -> void:
+	_departed_dead.clear()
+
+
+## Whether the beat now running ends the run unless somebody stands up first.
+func is_wipe_pending() -> bool:
+	return _death_armed and _arena().run_state.is_active() and _no_living_player_remains()
 
 
 ## The mechanics every death shares, solo or co-op (D-DEATH, D-LOAN, D-RATCHET):

@@ -7,6 +7,8 @@ through ``_sweep``, which builds each floor once per worker.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import random
 from collections import Counter
 from collections.abc import Sequence
@@ -16,7 +18,7 @@ from functools import cache
 import pytest
 
 from isekai_oracle.balance import fight, gap, stats
-from isekai_oracle.contract.common import ActorKind, DamageType, FloorEventKind, RoomKind
+from isekai_oracle.contract.common import ActorKind, DamageType, RoomKind
 from isekai_oracle.contract.floor import (
     ATTRIBUTE_NEUTRAL,
     ATTRIBUTE_SCALE_MAX,
@@ -28,14 +30,23 @@ from isekai_oracle.contract.floor import (
     Spend,
 )
 from isekai_oracle.contract.rotation import Answer
-from isekai_oracle.floors import curves, encounters, events, layout, roster, rumors, stat_block
+from isekai_oracle.floors import curves, encounters, layout, roster, rumors, stat_block
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.rotation_moves import FloorMoves
+from isekai_oracle.tests.helpers.point_pool import eligible_rooms, encounter_groups, member_ordinals
 from isekai_oracle.tests.helpers.stat_blocks import expected_attributes
 
 SEEDS = range(200)
 OVERFLOW_FLOOR = 201
 FLOORS = tuple(floor for floor in (*range(16), 31, OVERFLOW_FLOOR) if not curves.is_boss_floor(floor))
+PLACEMENT_FLOORS = (0, 5, 9, 31)
+PLACEMENT_DIGEST = "61b6c0eef70f18fd2f311c5eaf8ed8700b0710d3be265d4725c3c0e6579f6253"
+"""sha256 of every spawn on ``PLACEMENT_FLOORS`` less its ``hp_max``.
+
+Recaptured by #1330, whose ceilings turn a body past them into grunts. It was
+``5ee0a52c8891b436b3b8de03f72c64028ae41a24ff945e35ac52bd264c3fde17`` from before
+#1320 until then, and is again with the ceilings raised out of reach.
+"""
 CON_ANSWER = Answer.model_validate(
     {"op": "answer", "verb": "strike", "attribute": "con", "strength": 3, "damage_type": "heat"}
 )
@@ -57,35 +68,15 @@ class _Case:
 
 
 @cache
-def _rooms(floor: int, seed: int) -> tuple[str, ...]:
-    """The rooms an encounter may stand in, in layout order: chambers no miniboss event claimed."""
-    graph = layout.generate_layout(floor, seed)
-    closed = {
-        event.room
-        for event in events.generate_events(floor, seed, graph, graph.boss_room)
-        if event.kind is FloorEventKind.MINIBOSS
-    }
-    return tuple(room.id for room in graph.rooms if room.kind is RoomKind.CHAMBER and room.id not in closed)
-
-
-@cache
 def _sweep(floor: int, stat_blocks: bool = False) -> tuple[_Case, ...]:
     return tuple(
         _Case(
             seed,
-            _rooms(floor, seed),
-            tuple(encounters.generate_encounters(floor, seed, _rooms(floor, seed), stat_blocks=stat_blocks)),
+            eligible_rooms(floor, seed),
+            tuple(encounters.generate_encounters(floor, seed, eligible_rooms(floor, seed), stat_blocks=stat_blocks)),
         )
         for seed in SEEDS
     )
-
-
-def _groups(spawns: Sequence[Spawn]) -> dict[str, list[Spawn]]:
-    grouped: dict[str, list[Spawn]] = {}
-    for spawn in spawns:
-        assert spawn.encounter is not None
-        grouped.setdefault(spawn.encounter, []).append(spawn)
-    return grouped
 
 
 def _points(spawns: Sequence[Spawn]) -> int:
@@ -146,12 +137,12 @@ def _places_the_whole_pool_up_to_the_rooms_capacity(floor: int, stat_blocks: boo
         expected = min(encounters.floor_pool(floor), cap * len(case.rooms))
         assert _points(case.spawns) == expected
         assert encounters.point_total(case.spawns) == expected
-        assert all(_points(group) <= cap for group in _groups(case.spawns).values())
+        assert all(_points(group) <= cap for group in encounter_groups(case.spawns).values())
 
 
 def _gives_each_encounter_a_room_to_itself(floor: int, stat_blocks: bool) -> None:
     for case in _sweep(floor, stat_blocks):
-        groups = _groups(case.spawns)
+        groups = encounter_groups(case.spawns)
         rooms = [{spawn.room for spawn in group} for group in groups.values()]
         assert all(len(stood_in) == 1 for stood_in in rooms)
         assert len(set().union(*rooms)) == len(groups)
@@ -167,7 +158,7 @@ def _comes_out_in_room_order(floor: int, stat_blocks: bool) -> None:
 
 
 def _draws_every_mix_and_every_bias(floor: int, stat_blocks: bool) -> None:
-    mixes = {_mix(group) for case in _sweep(floor, stat_blocks) for group in _groups(case.spawns).values()}
+    mixes = {_mix(group) for case in _sweep(floor, stat_blocks) for group in encounter_groups(case.spawns).values()}
 
     assert mixes == set(encounters.MIXES)
     assert {encounters.floor_bias(seed, floor) for seed in SEEDS} == set(encounters.MIXES)
@@ -175,7 +166,7 @@ def _draws_every_mix_and_every_bias(floor: int, stat_blocks: bool) -> None:
 
 def _composes_each_mix_as_it_is_named(floor: int, stat_blocks: bool) -> None:
     for case in _sweep(floor, stat_blocks):
-        for group in _groups(case.spawns).values():
+        for group in encounter_groups(case.spawns).values():
             ranks = Counter(_rank(spawn) for spawn in group)
             if _mix(group) == "rare":
                 assert ranks["rare"] + ranks["unique"] == 1
@@ -185,7 +176,7 @@ def _composes_each_mix_as_it_is_named(floor: int, stat_blocks: bool) -> None:
 
 def _chips_with_its_first_encounter(floor: int, stat_blocks: bool) -> None:
     for case in _sweep(floor, stat_blocks):
-        chip = _groups(case.spawns)[f"encounter:{floor}:0"]
+        chip = encounter_groups(case.spawns)[f"encounter:{floor}:0"]
         strs = [_block(spawn).str for spawn in chip]
         assert _points(chip) >= 4
         assert _mix(chip) != "grunts"
@@ -195,14 +186,15 @@ def _chips_with_its_first_encounter(floor: int, stat_blocks: bool) -> None:
 
 def _raises_only_the_top_body_and_only_as_far_as_needed(floor: int, stat_blocks: bool) -> None:
     for case in _sweep(floor, stat_blocks):
-        for name, group in _groups(case.spawns).items():
+        ordinals = member_ordinals(floor, case.seed, case.rooms)
+        for name, group in encounter_groups(case.spawns).items():
             drawn = [
                 min(
                     ATTRIBUTE_SCALE_MAX,
                     _expected_block(case, floor, f"{name}:{m}", spawn, stat_blocks).str
                     + 8 * _spends(spawn).count("might"),
                 )
-                for m, spawn in enumerate(group)
+                for m, spawn in zip(ordinals[name], group, strict=True)
             ]
             strs = [_block(spawn).str for spawn in group]
             if strs == drawn:
@@ -230,8 +222,9 @@ def _spends_every_point_within_the_caps(floor: int, stat_blocks: bool) -> None:
 
 def _carries_what_its_spends_bought_once(floor: int, stat_blocks: bool) -> None:
     for case in _sweep(floor, stat_blocks):
-        for name, group in _groups(case.spawns).items():
-            for m, spawn in enumerate(group):
+        ordinals = member_ordinals(floor, case.seed, case.rooms)
+        for name, group in encounter_groups(case.spawns).items():
+            for m, spawn in zip(ordinals[name], group, strict=True):
                 spends, rank = _spends(spawn), _rank(spawn)
                 assert spawn.speed == 1.0 + 0.5 * spends.count("speed")
                 assert spawn.strike_power == curves.hostile_strike_power(floor) + 3 * spends.count("might")
@@ -310,11 +303,26 @@ class TestTables:
 
     @pytest.mark.parametrize(
         ("floor", "hp_maxes"),
-        [(0, (10, 20, 50, 50)), (5, (9, 18, 45, 45)), (9, (8, 16, 41, 41)), (31, (5, 10, 25, 25)), (54, (1, 3, 8, 8))],
+        [
+            (0, (10, 20, 30, 30)),
+            (4, (10, 20, 30, 30)),
+            (5, (9, 18, 27, 27)),
+            (8, (9, 18, 27, 27)),
+            (9, (8, 16, 25, 25)),
+            (10, (8, 16, 25, 25)),
+            (31, (5, 10, 15, 15)),
+            (54, (1, 3, 5, 5)),
+        ],
     )
     def test_a_ranks_hp_is_five_sixths_of_its_strikes(self, floor: int, hp_maxes: tuple[int, ...]) -> None:
         ranks: tuple[Rank, ...] = ("grunt", "heavy", "rare", "unique")
         assert tuple(encounters.rank_hp_max(floor, rank) for rank in ranks) == hp_maxes
+
+    @pytest.mark.parametrize("rank", ["rare", "unique"])
+    def test_a_rare_or_unique_falls_to_the_third_clean_strike(self, rank: Rank) -> None:
+        for floor in range(101):
+            strike = encounters.expected_strike(floor)
+            assert 2 * strike < encounters.rank_hp_max(floor, rank) <= 3 * strike, floor
 
     def test_the_point_total_counts_ranked_bodies_only(self) -> None:
         (spawn, *_) = _sweep(3)[0].spawns
@@ -332,8 +340,10 @@ def _shifted(floor: int, shift: float) -> tuple[_Case, ...]:
     return tuple(
         _Case(
             seed,
-            _rooms(floor, seed),
-            tuple(encounters.generate_encounters(floor, seed, _rooms(floor, seed), stat_blocks=True, moves=moves)),
+            eligible_rooms(floor, seed),
+            tuple(
+                encounters.generate_encounters(floor, seed, eligible_rooms(floor, seed), stat_blocks=True, moves=moves)
+            ),
         )
         for seed in SEEDS
     )
@@ -351,7 +361,7 @@ class TestAShiftedPool:
 
     def test_caps_rooms_and_counts_are_not_scaled(self, floor: int, shift: float) -> None:
         for case in _shifted(floor, shift):
-            groups = _groups(case.spawns)
+            groups = encounter_groups(case.spawns)
             stood_in = [{spawn.room for spawn in group} for group in groups.values()]
             assert all(_points(group) <= encounters.encounter_cap(floor) for group in groups.values())
             assert all(len(rooms) == 1 for rooms in stood_in)
@@ -361,7 +371,7 @@ class TestAShiftedPool:
 
     def test_the_first_encounter_still_chips(self, floor: int, shift: float) -> None:
         for case in _shifted(floor, shift):
-            chip = _groups(case.spawns)[f"encounter:{floor}:0"]
+            chip = encounter_groups(case.spawns)[f"encounter:{floor}:0"]
             assert _points(chip) >= 4
             assert _mix(chip) != "grunts"
             assert _pressure(chip, [_block(spawn).str for spawn in chip]) >= 2.0
@@ -370,8 +380,9 @@ class TestAShiftedPool:
         weights = roster.archetype_weights(CON_ANSWER)
         ceiling = curves.attribute_base(floor) + 8
         for case in _shifted(floor, shift):
-            for name, group in _groups(case.spawns).items():
-                for m, spawn in enumerate(group):
+            ordinals = member_ordinals(floor, case.seed, case.rooms, shift)
+            for name, group in encounter_groups(case.spawns).items():
+                for m, spawn in zip(ordinals[name], group, strict=True):
                     key = f"{name}:{m}"
                     rng = keyed_random(case.seed, floor, encounters.ARCHETYPE_KIND, key)
                     assert spawn.archetype == roster.draw_archetype(rng, weights)
@@ -407,10 +418,24 @@ class TestDeterminism:
             for seed in SEEDS
         }
 
-        assert any(len(_rooms(floor, seed)) < count for seed, count in chambers.items())
+        assert any(len(eligible_rooms(floor, seed)) < count for seed, count in chambers.items())
+
+    def test_all_but_the_hp_of_every_body_is_as_recorded(self) -> None:
+        """A strike retune moves ``hp_max`` and nothing else: the draws, ranks, spends and points stay put."""
+        lines = [
+            json.dumps(spawn.model_dump(mode="json", exclude={"hp_max"}), sort_keys=True)
+            for floor in PLACEMENT_FLOORS
+            for stat_blocks in (False, True)
+            for seed in SEEDS[:50]
+            for spawn in encounters.generate_encounters(
+                floor, seed, eligible_rooms(floor, seed), stat_blocks=stat_blocks
+            )
+        ]
+
+        assert hashlib.sha256("\n".join(lines).encode()).hexdigest() == PLACEMENT_DIGEST
 
     def test_the_seed_moves_the_encounters(self) -> None:
-        rooms = _rooms(3, 7)
+        rooms = eligible_rooms(3, 7)
 
         assert encounters.generate_encounters(3, 7, rooms) != encounters.generate_encounters(3, 8, rooms)
 
@@ -429,7 +454,7 @@ class TestPlacement:
 
     def test_a_deep_floor_fills_every_room_to_the_cap(self) -> None:
         for case in _sweep(OVERFLOW_FLOOR):
-            groups = _groups(case.spawns)
+            groups = encounter_groups(case.spawns)
             assert len(case.rooms) == 24
             assert _points(case.spawns) == 168
             assert len(groups) == 24
@@ -451,7 +476,9 @@ class TestMixes:
             for case in _sweep(floor):
                 bias = encounters.floor_bias(case.seed, floor)
                 drawn[bias].update(
-                    _mix(group) for name, group in _groups(case.spawns).items() if name != f"encounter:{floor}:0"
+                    _mix(group)
+                    for name, group in encounter_groups(case.spawns).items()
+                    if name != f"encounter:{floor}:0"
                 )
 
         for bias, counts in drawn.items():
@@ -466,11 +493,12 @@ class TestChip:
         """Without this the minimality test could pass by never seeing a raise."""
         raised = 0
         for case in _sweep(3, stat_blocks=True):
-            chip = _groups(case.spawns)["encounter:3:0"]
+            chip = encounter_groups(case.spawns)["encounter:3:0"]
+            ordinals = member_ordinals(3, case.seed, case.rooms)["encounter:3:0"]
             drawn = [
                 _expected_block(case, 3, f"encounter:3:0:{m}", spawn, stat_blocks=True).str
                 + 8 * _spends(spawn).count("might")
-                for m, spawn in enumerate(chip)
+                for m, spawn in zip(ordinals, chip, strict=True)
             ]
             raised += [_block(spawn).str for spawn in chip] != drawn
 
@@ -497,10 +525,10 @@ class TestChip:
         monkeypatch.setattr(encounters, "POOL_BASE", 3)
         monkeypatch.setattr(encounters, "POOL_PER_FLOOR", 0)
 
-        built = [encounters.generate_encounters(3, seed, _rooms(3, seed), stat_blocks=True) for seed in SEEDS]
+        built = [encounters.generate_encounters(3, seed, eligible_rooms(3, seed), stat_blocks=True) for seed in SEEDS]
 
         assert all(_points(spawns) == 3 for spawns in built)
-        chips = [_groups(spawns)["encounter:3:0"] for spawns in built]
+        chips = [encounter_groups(spawns)["encounter:3:0"] for spawns in built]
         assert "grunts" in {_mix(chip) for chip in chips}
         assert min(encounters.encounter_pressure(chip) for chip in chips) < 2.0
 
@@ -583,19 +611,21 @@ class TestStatBlocksAndTheAnswer:
         weights = None if answer is None else roster.archetype_weights(answer)
         for seed in SEEDS:
             moves = FloorMoves(answer=answer)
-            spawns = encounters.generate_encounters(3, seed, _rooms(3, seed), stat_blocks=True, moves=moves)
-            for name, group in _groups(spawns).items():
-                for m, spawn in enumerate(group):
+            spawns = encounters.generate_encounters(3, seed, eligible_rooms(3, seed), stat_blocks=True, moves=moves)
+            ordinals = member_ordinals(3, seed, eligible_rooms(3, seed))
+            for name, group in encounter_groups(spawns).items():
+                for m, spawn in zip(ordinals[name], group, strict=True):
                     rng = keyed_random(seed, 3, encounters.ARCHETYPE_KIND, f"{name}:{m}")
                     assert spawn.archetype == roster.draw_archetype(rng, weights)
 
     def test_the_answer_raises_a_body_and_its_resistance(self) -> None:
         """A heavy or rare keeps the whole ``con`` raise; a grunt's is held by its cap."""
         moves = FloorMoves(answer=CON_ANSWER)
-        spawns = encounters.generate_encounters(3, 7, _rooms(3, 7), stat_blocks=True, moves=moves)
+        spawns = encounters.generate_encounters(3, 7, eligible_rooms(3, 7), stat_blocks=True, moves=moves)
 
-        for name, group in _groups(spawns).items():
-            for m, spawn in enumerate(group):
+        ordinals = member_ordinals(3, 7, eligible_rooms(3, 7))
+        for name, group in encounter_groups(spawns).items():
+            for m, spawn in zip(ordinals[name], group, strict=True):
                 drawn = expected_attributes(stat_block.HOSTILE_KIND, 7, 3, f"{name}:{m}", spawn.archetype)
                 raised = drawn.con + 9 + 8 * _spends(spawn).count("guard")
                 held = min(raised, curves.attribute_base(3) + 8) if spawn.rank == "grunt" else raised
@@ -608,7 +638,7 @@ class TestStatBlocksAndTheAnswer:
         grunts = [
             [_block(spawn) for spawn in group if spawn.rank == "grunt"]
             for case in _sweep(3, stat_blocks=True)[:20]
-            for group in _groups(case.spawns).values()
+            for group in encounter_groups(case.spawns).values()
         ]
         packs = [pack for pack in grunts if len(pack) > 1]
 

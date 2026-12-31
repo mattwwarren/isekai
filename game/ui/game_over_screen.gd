@@ -78,6 +78,17 @@ func _unhandled_input(input: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
+## A tap once the body is gone, which took the touch layer with it (`RunRestart`).
+## While the body is here that layer routes the tap. In `_input` because the frame
+## stops a touch before it is unhandled.
+func _input(input: InputEvent) -> void:
+	if not visible or is_instance_valid(player) or not input is InputEventScreenTouch:
+		return
+	var touch := input as InputEventScreenTouch
+	if touch.pressed and TouchModalTap.handle(self, touch.position):
+		get_viewport().set_input_as_handled()
+
+
 func _await_terminal_ack() -> void:
 	var tree := get_tree()
 	if tree == null:

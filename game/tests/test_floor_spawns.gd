@@ -306,6 +306,41 @@ func test_local_floors_never_stand_two_bodies_within_a_tile() -> void:
 		_assert_no_two_bodies_within_a_tile()
 
 
+## The ceilings on ranked bodies (#1330) turn a heavy into two grunts and a rare into
+## three, so floors hold more bodies. The floor with the most of them need not have
+## the fullest room, so both are built. Floors zero to two ship authored; what the
+## generator makes of them is held to the same rule.
+func test_the_fullest_local_floors_stand_every_body_a_tile_apart() -> void:
+	for floor: int in 10:
+		var most := 0
+		var fullest := 0
+		var most_doc := {}
+		var fullest_doc := {}
+		for seed_value: int in range(1, 201):
+			var doc := LocalFloorGenerator.build("world-1", floor, seed_value)
+			var by_room := _hostiles_by_room(doc)
+			var bodies: int = by_room.values().reduce(
+				func(sum: int, count: int) -> int: return sum + count, 0
+			)
+			if bodies > most:
+				most = bodies
+				most_doc = doc
+			if by_room.values().max() > fullest:
+				fullest = by_room.values().max()
+				fullest_doc = doc
+		for doc: Dictionary in [most_doc, fullest_doc]:
+			_arena.build_floor(doc)
+			await get_tree().process_frame
+			var by_room := _hostiles_by_room(doc)
+			for room: String in by_room:
+				(
+					assert_int(FloorFixtures.enemies_in_room(_arena, room).size())
+					. override_failure_message("floor %d seed %d %s" % [floor, doc["seed"], room])
+					. is_equal(by_room[room])
+				)
+			_assert_no_two_bodies_within_a_tile()
+
+
 ## One tier above the floor's own hostiles, and a visibly bigger body — the
 ## boss has to read as a different kind of fight before it swings.
 func test_the_boss_spawns_a_tier_above_with_a_larger_body() -> void:
@@ -839,6 +874,14 @@ func _build_floor_with_player_at(pos: Vector2, spawns: Array) -> PlayerActor:
 func _assert_no_two_bodies_within_a_tile() -> void:
 	var crowded := FloorFixtures.bodies_within_a_tile(_arena)
 	assert_array(crowded).override_failure_message("\n".join(crowded)).is_empty()
+
+
+## Room id to the hostile bodies its spawns call for.
+func _hostiles_by_room(doc: Dictionary) -> Dictionary:
+	var by_room := {}
+	for spawn: Dictionary in FloorFixtures.hostile_spawns(doc):
+		by_room[spawn["room"]] = by_room.get(spawn["room"], 0) + int(spawn["count"])
+	return by_room
 
 
 func _entry_neutral_spawn() -> Dictionary:

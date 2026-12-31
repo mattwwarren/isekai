@@ -323,6 +323,38 @@ static func hostile_spawns(doc: Dictionary) -> Array:
 	)
 
 
+## The rooms a floor document's encounters may stand in: chambers no miniboss event
+## claimed, in layout order.
+static func eligible_rooms(doc: Dictionary) -> Array:
+	var closed := {}
+	for event: Dictionary in doc["events"]:
+		if event["kind"] == ContractVocabulary.MINIBOSS_EVENT_KIND:
+			closed[event["room"]] = true
+	var rooms := []
+	for room: Dictionary in doc["rooms"]:
+		if room["kind"] == "chamber" and not closed.has(room["id"]):
+			rooms.append(room["id"])
+	return rooms
+
+
+## Encounter id to the member ordinal each of its bodies is keyed on, in the order
+## the bodies stand, for a floor `LocalFloorGenerator` built. A body's place in its
+## group is not its ordinal once the ceilings have taken one out (#1330).
+static func member_ordinals(doc: Dictionary) -> Dictionary:
+	var floor := int(doc["floor"])
+	var rooms: Array[String] = []
+	rooms.assign(eligible_rooms(doc))
+	var ranks := LocalEncounters._tentative(int(doc["seed"]), floor, rooms, false).map(
+		func(group: Array) -> Array:
+			return group.map(func(spawn: Dictionary) -> String: return spawn["rank"])
+	)
+	var members := LocalEncounters.capped_members(ranks, floor)
+	var ordinals := {}
+	for index: int in members.size():
+		ordinals["encounter:%d:%d" % [floor, index]] = members[index]
+	return ordinals
+
+
 ## The hostile bodies standing in `room_id` of `arena`'s built floor. A floor's
 ## spawns carry their room in their actor id, so a suite can ask for one room's
 ## bodies without re-deriving the embedding to find them by position.
