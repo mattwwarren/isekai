@@ -561,11 +561,14 @@ func _request_origin_choice(actor_id: String, leaning_id: String, rite_id: Strin
 	var sender_id := multiplayer.get_remote_sender_id()
 	if sender_id <= 0:
 		return
+	print("origin: request from peer %d for %s" % [sender_id, actor_id.left(32).c_escape()])
 	var player := arena.actor_for_peer(sender_id)
 	if SenderGuard.refuses_claim(player, actor_id, sender_id, "_request_origin_choice"):
+		print("origin: peer %d refused, not its character" % sender_id)
 		_send_origin_result(sender_id, actor_id, false, "That player does not own this character.")
 		return
 	var accepted := choose_origin(player, leaning_id, rite_id)
+	print("origin: peer %d %s" % [sender_id, "accepted" if accepted else "refused"])
 	_send_origin_result(
 		sender_id,
 		actor_id,
@@ -597,6 +600,7 @@ func _receive_origin_result(
 		return
 	var player := _apply_run_snapshot(target_peer_id, run_snapshot, actor_id)
 	if player == null:
+		push_warning("origin: an answer arrived for a character this client does not have")
 		return
 	var screen := player._origin_screen()
 	if screen != null:
@@ -850,6 +854,9 @@ func _receive_run_state(target_peer_id: int, run_snapshot: Dictionary) -> void:
 		_pending_player_snapshots[target_peer_id] = run_snapshot.duplicate(true)
 		return
 	_refresh_build(player)
+	var screen := player._origin_screen()
+	if screen != null:
+		screen.reoffer_after_check()
 
 
 ## The spawn packet and a deferred run snapshot may cross on a busy connection.
@@ -883,6 +890,9 @@ func _apply_run_snapshot(
 	apply_snapshot(run_snapshot)
 	apply_to_player(player)
 	arena.run_level_up._reconcile_level_up_screen(player)
+	var screen := player._origin_screen()
+	if screen != null and not _origin_pending_for(player):
+		screen.settle()
 	return player
 
 
