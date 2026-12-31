@@ -917,6 +917,11 @@ on encounters instead of placing one pack in each chamber:
 - A rotation's `roster_mix` scales the floor's pool by `1 + shift`, rounded half
   up, once, before anything is placed. Encounter caps, rooms and every `count`
   are unscaled, so the number of bodies need not follow the shift's direction.
+- At floor `d` at most `d + 2` hostiles are heavy, rare or unique, and at most
+  `1 + floor(d / 2)` of those are rare or unique, shift or no shift (#1330). A
+  body past a ceiling is written as grunts of the same points in the same
+  encounter. The ceilings limit generation. They are not a validity rule: a floor
+  stored above them is valid, and a reader accepts it.
 
 ### The point pool parity vectors
 
@@ -936,6 +941,9 @@ keys:
 - `chip_min_points`, `chip_pressure`, `chip_opposing_con` — the reserved first
   encounter: its least points, and the pressure it must reach against that `con`.
 - `rare_grunts_min`, `rare_grunts_max` — the grunts beside a rare.
+- `non_grunt_cap_base`, `rare_cap_base`, `rare_cap_floors` — a floor's ceilings:
+  `non_grunt_cap_base + floor` heavies, rares and uniques, of which
+  `rare_cap_base + floor / rare_cap_floors`, rounded down, are rares or uniques.
 - `bias_weight` — what the floor's biased mix weighs; each other mix weighs 1.
 - `unique_chance` — how often a rare is a unique.
 - `plain_strike` — an untrained player's strike, `{str, power, factor}`. A
@@ -948,9 +956,12 @@ keys:
 - `might_str`, `might_strike_power`, `speed_base`, `speed_step`, `guard_con` —
   what a spend buys; `grunt_con_margin` — how far a grunt's `con` may stand
   above the floor's attribute base; `neutral_attribute` — a body with no block.
-- `by_floor` — worked `{floor, pool, cap, strike_power, con_base,
-  expected_strike, hp_max}` rows; `con_base` is the floor's attribute base, held
-  to 100, so the last two stop falling at floor 54.
+- `by_floor` — worked `{floor, pool, cap, non_grunt_cap, rare_cap, strike_power,
+  con_base, expected_strike, hp_max}` rows; `con_base` is the floor's attribute
+  base, held to 100, so the last two stop falling at floor 54.
+- `ceiling_vectors` — authored `{name, floor, ranks, members}` floors. `ranks` is
+  each encounter's drawn ranks in placement order; `members` is the ordinals each
+  holds under the ceilings, one at or past the drawn count being a new grunt.
 
 The draws are not in it: Python's do not port.
 
