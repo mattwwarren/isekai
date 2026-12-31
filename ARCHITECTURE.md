@@ -359,9 +359,9 @@ moves, two today and tuning rather than contract, is a count and not D-BUDGET's
 scaling: a reply over it is refused, never scaled down. Three ops ship,
 `roster_mix`, which shifts a floor's hostile head-count within a clamp (this
 head-count rule is for legacy generation; for ranked generation with the point
-pool on, that same clamped shift is instead to scale the floor's point pool,
-rounded half up, before encounter placement, so a particular seed's head-count
-need not follow the shift's direction),
+pool on, that same clamped shift instead scales the floor's point pool, rounded
+half up, before encounter placement, so a particular seed's head-count need not
+follow the shift's direction),
 `add_standing`, one extra standing whose `lineage` must name a persona the
 record shows killed on that floor, and `lean` (D-LEAN), which sets a later
 floor's `ambient` and `resilience` inside clamps and counts against the same
@@ -387,6 +387,10 @@ Reworded by [RFC 0021 A2](docs/rfcs/0021-the-point-pool.md#a2--oracle-world-move
 within a clamp": that rule now covers legacy generation, and ranked generation
 with the point pool on is to scale the pool instead. Everything else is
 unchanged.
+Reworded by [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)
+(#1292), shipped in PR #1305: replaces, as #1302 worded it, "for ranked
+generation with the point pool on, that same clamped shift is instead to scale
+the floor's point pool". The record above quotes what #1300 replaced.
 
 ### D-LEAN — Across rotations the world leans and nothing is carried
 This rewords D-GROW's refused list. The record (D-MEMORY) names, per floor and
@@ -565,7 +569,9 @@ See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions).
 A body's `speed` is set where the body is created, and is 1.0 unless its spawn
 supplies one. A floor's hostile spawn may carry an optional `speed` (RFC 0021
 S1), already resolved: it is applied as written, and the spawn's `spends` never
-raise it again. A spawn without it, as on every legacy floor, runs at 1.0. At
+raise it again. A spawn without it, as on every legacy floor, runs at 1.0; a
+ranked spawn from the pool carries it, 1.0 plus 0.5 (tuning) for each `speed`
+the body bought, at most twice (a bound validation imposes, D-SPEND). At
 uniform speed the clock is one action per body per rotation, the equivalence
 proven before anything was tuned. Deriving speed from the attribute gap is
 D-TEMPO's, in RFC 0005, which is a draft and not the contract; until it is
@@ -576,6 +582,11 @@ Recorded directly, 2026-12-23:
 field on the contract (#1281). The game did not apply it when this was recorded
 (B1, #1285), so every body still ran at 1.0. No clock rule changes. Evidence:
 plan review for #1285 (#1299).
+Carried as shipped, 2026-12-31 (#1292): PR #1294, PR #1298, PR #1310 and
+PR #1315, so the game now applies the field. For ranked floors it replaces, as
+the sentence stood before #1301, "A body's `speed` is set where the body is
+created, and every body ships at 1.0; no contract document carries a speed field
+yet."
 
 ### D-PACE — Time is paced relative to the fastest thing on the field
 The beat between two player decisions plays at a pace normalised to the fastest
@@ -811,6 +822,10 @@ and 2), 3 with a four-strike target (40 HP) and factors 2 and 1, and 28 with a
 three-strike target (30 HP) and factors 2 and 1. It measures one fixed opening
 under two bot policies, not a player win rate; the operator's retest is still
 open (#1291).
+Carried as shipped, 2026-12-31 (#1292): D-RARE, PR #1310 and PR #1321. The
+operator's retest that the record of 2026-12-26 names as open is done: on
+2026-12-31 the operator kept the merged values
+([the E1 report](docs/playtests/2026-12-24-1291-point-pool.md)).
 
 ### D-REACT — A reaction is not a decision
 It resolves on its own path, never through the verb resolver: it spends no turn,
@@ -848,6 +863,10 @@ Recorded directly, 2026-12-23: the ranked weights are
 D-POINTPRESS (not carried here; #1292), and had not shipped when recorded (B1,
 #1285). Evidence: plan review for #1285 found them in conflict with this entry
 (#1299).
+Carried as shipped, 2026-12-31 (#1292): D-POINTPRESS, PR #1310, unchanged by E1.
+For ranked floors it replaces, as the wording stood before #1301, "The floor's
+boss weighs 5 and every other body, the bravest included, weighs 1 (starting
+values)".
 
 ### D-LADDER — Pressure picks what a lost clash costs
 Four rungs in rising order: turned (no cost), stumble (one action lost), chip (a
@@ -880,6 +899,13 @@ Recorded directly, 2026-12-23: the big-blow exception is
 [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
 D-BIGBLOW (not carried here; #1292), and had not shipped when recorded (B2,
 #1287). Evidence: #1306.
+Carried as shipped, 2026-12-31 (#1292): D-POINTPRESS (PR #1310) and D-BIGBLOW
+(PR #1312). For ranked floors it replaces, as the sentence stood before #1301,
+"between equals one or two ordinary bodies turn a blow, three stumble the
+striker, four chip it and six draw a backlash, and a lone boss chips, needing a
+lead of just over 2 in `str` over the striker's `con` to draw a backlash." and,
+for a big blow only, as the entry stood before #1307 added its exception, "a
+player's chosen parry keeps that stagger on the attacker."
 
 ### D-OPENING — A chosen answer that works leaves an opening
 A player whose chosen dodge avoided a blow, or whose chosen block parried one,
@@ -1150,6 +1176,21 @@ two-floor descents with no attribute points spent, capped rosters cleared both
 floors 90 times against 39 (33 against 25 of 42 on the fresh layouts alone). The
 comparison overweights two captured layouts, and the ceilings do not keep any
 build from rolling.
+Carried as shipped, 2026-12-31 (#1292): D-RANK, D-ENCOUNTER and D-SPEND below;
+the game and the offline mirror both apply rank (PR #1310, PR #1315). For ranked
+floors it replaces, as these sentences stood before #1307, "Hostiles on floors
+zero to four ship at 10 HP, at or below one plain player strike (12) at equal
+attributes, so one clean strike fells one and a blocked strike does not. They
+stand three to a room, strike 9 on telegraph tier zero, and the curves reach the
+player's starting 100 HP and strike 12 near floor ten and exceed them after."
+Their strike and telegraph figures still hold on both kinds of floor, as the
+entry says.
+The record of 2026-12-30 above calls the ceilings approved for review. On
+2026-12-31, after a live run to floor 10, the operator kept the merged floor
+ceilings and the three-strike tuning of rare and unique bodies for milestone 19
+([the E1 report](docs/playtests/2026-12-24-1291-point-pool.md), PR #1332).
+The ceiling figures and the three-strike target are tuning; that depth caps a
+floor's heavies, rares and uniques is contract (D-ENCOUNTER).
 
 ### D-CADENCE — Bosses every ten floors, minibosses on the fives
 Boss entries and boss rooms exist only on floors divisible by ten, never on
@@ -1179,6 +1220,11 @@ Recorded directly, 2026-12-23: the empty chamber under ranked placement is
 D-FLOORPOINTS (not carried here; #1292). The oracle's ranked placement was
 merged behind its setting, default off (#1284), and the offline mirror's had not
 shipped when recorded (B3, #1289). Evidence: #1306.
+Carried as shipped, 2026-12-31 (#1292): D-FLOORPOINTS, PR #1298 and PR #1315. For
+ranked floors it replaces, as the sentence stood before #1307, "On a floor five
+modulo ten where a miniboss event rolls, no `actor_kind` `hostile` spawn is
+placed in the room named by that event's `room`, and every other chamber keeps
+its spawn; where none rolls, the floor is an ordinary floor."
 
 ### D-BRAVEST — The miniboss on the fives is a named body with one figure, and besting it yields the figure
 The floor document's miniboss, which D-CADENCE places on floors that are five
@@ -1270,6 +1316,12 @@ Recorded directly, 2026-12-23: the ranked payout is
 [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
 D-POINTPAY (not carried here; #1292), and had not shipped when recorded (B1,
 #1285). Evidence: plan review for #1285 (#1299).
+Carried as shipped, 2026-12-31 (#1292): D-POINTPAY, PR #1310; the "not carried
+here" of the record above is closed. For a ranked body it replaces the rule of
+"`heal_on_kill` lives on the floor document: 1.0 through floor four, 0.5 from
+floor five, and 0.25 on boss floors." as that sentence stood alone before #1301:
+the field is unchanged, and such a body pays its points' share of it. The third
+a point pays is tuning (D-POINTPAY).
 
 ### D-FLOORPOINTS — A floor spends a pool of points on its ordinary hostiles
 A floor's ordinary hostiles are bought from a pool of `20 + 2 * floor` points
