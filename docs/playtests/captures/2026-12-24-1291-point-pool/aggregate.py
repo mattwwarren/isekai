@@ -710,13 +710,15 @@ def band_of(floor: int) -> str:
 
 def spend_table(rows: list[Row]) -> list[Row]:
     """Completed fights with and without each spend among the bodies met, in strata of floor
-    band and points met, since a fight with a spend also tends to hold more points."""
+    band and points met, since a fight with a spend also tends to hold more points. The idle
+    fights of an incomplete run are left out of this table only."""
     groups: dict[tuple[Any, ...], Row] = {}
     names = ("fights", "fatal", "with_downing", "hp_lost")
     for row in rows:
+        stalled = run_class(row) == "incomplete"
         for fight in completed_fights(row):
             end = fight["end"]
-            if not end.get("builds"):
+            if not end.get("builds") or (stalled and is_idle(end)):
                 continue
             points = sum(build["points"] for build in end["builds"])
             band = band_of(fight["floor"])

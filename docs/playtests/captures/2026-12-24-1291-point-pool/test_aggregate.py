@@ -893,6 +893,21 @@ class Builds(unittest.TestCase):
         self.assertAlmostEqual(effect, 20.0 * 0.75 / 1.75)
         self.assertEqual(aggregate.spend_effect([alone], "hp_lost"), (0, 0.0))
 
+    def test_only_a_stalled_runs_idle_fights_are_left_out_of_the_spends(self) -> None:
+        built = [{"actor": "a", "points": 2, "spends": ["guard"]}]
+        fights = [end(builds=built, turns=3, hp_lost=8.0), end(builds=built)]
+        stuck = result({"3": fights}, status="failed", reason="timeout")
+        cases = {
+            "incomplete": (row(result=stuck), 1),
+            "cleared": (row({"3": fights}), 2),
+            "death": (death({"3": fights}), 2),
+        }
+        for name, (case, counted) in cases.items():
+            with self.subTest(name):
+                lines = aggregate.spend_table([case])
+                (guard,) = (line for line in lines if line["spend"] == "guard")
+                self.assertEqual((guard["fights"], guard["hp_lost"]), (counted, 8.0))
+
     def test_the_floor_bands(self) -> None:
         bands = [aggregate.band_of(floor) for floor in (2, 3, 4, 5)]
         self.assertEqual(bands, ["0-2", "3-4", "3-4", "5-9"])
