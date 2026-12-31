@@ -85,8 +85,6 @@ func _reset_state() -> void:
 	_panel = null
 	_status_override = ""
 	_awaiting_result = false
-	_held_refusal = ""
-	_check_sent = false
 	_overdue = false
 
 
@@ -144,7 +142,7 @@ func choose(choice_id: String) -> bool:
 
 ## Takes `delta` seconds of the wait for the host.
 func tick_wait(delta: float) -> void:
-	if not visible or not _awaiting_result or _overdue:
+	if not _awaiting_result or _overdue:
 		return
 	# wall-clock: round-trip (D-AUTH)
 	_waited_s += delta
@@ -160,7 +158,7 @@ func tick_wait(delta: float) -> void:
 ## The player's own retry of the state check, on the same connection. It asks and
 ## never chooses, and is overdue again after the wait the first check had.
 func retry_check() -> bool:
-	if not visible or not _overdue:
+	if not _overdue:
 		return false
 	_overdue = false
 	_waited_s = CHECK_AFTER_S
@@ -179,7 +177,7 @@ func settle() -> void:
 ## A run state has arrived that still owes the loan. Before the check is sent it
 ## says nothing about the choice in flight; after it, the player chooses again.
 func reoffer_after_check() -> void:
-	if not visible or not _awaiting_result or not _check_sent:
+	if not _awaiting_result or not _check_sent:
 		return
 	_offer_again(OFFER_AGAIN_TEXT if _held_refusal.is_empty() else _held_refusal)
 
