@@ -255,6 +255,84 @@ func test_a_press_refused_while_queued_is_not_counted_as_free() -> void:
 	_assert_stance_neutral("the first admitted press")
 
 
+func test_the_stall_bound_counts_one_turn_at_a_time() -> void:
+	var on_top := _player.global_position
+	_enemy.global_position = on_top
+	_substitute("strike", "sneak")
+	# The free press, then one step short of the bound.
+	_decide(20)
+	_enemy.global_position = on_top + Vector2(40.0, 0.0)
+
+	_decide(1)
+
+	assert_int(_player.turns_taken).is_equal(50)
+	assert_bool(_bot._finished).is_false()
+
+	_enemy.global_position = _player.global_position
+	_decide(20)
+
+	assert_bool(_bot._finished).is_false()
+
+	_decide(1)
+
+	assert_str(_bot.last_result.get("reason", "")).is_equal(STUCK_REASON)
+
+
+func test_waiting_on_another_body_after_a_free_press_is_not_a_stall() -> void:
+	_substitute("strike", "sneak")
+	_decide(1)
+	var other := TestSupport.add_player_to_arena(self, _arena, "player:other")
+	other.global_position = Vector2(0.0, 40.0)
+	_arena.turn_controller.begin_battle(other)
+
+	_decide(30)
+
+	assert_array(_player_verbs()).contains_exactly(["sneak"])
+	assert_bool(_bot._finished).is_false()
+
+
+func test_a_hostile_that_is_gone_leaves_no_direction_to_step() -> void:
+	_substitute("strike", "sneak")
+	_decide(1)
+	_enemy.disposition = 1.0
+
+	_decide(20)
+
+	assert_str(_bot.last_result.get("reason", "")).is_equal(STUCK_REASON)
+
+
+func test_a_jump_that_spent_the_turn_is_not_let_go() -> void:
+	_substitute("strike", "jump")
+
+	_decide(1)
+
+	assert_int(_player.turns_taken).is_equal(50)
+	assert_int(_player.height_layer).is_equal(HeightLayer.AIRBORNE)
+
+
+func test_a_stance_held_before_a_free_press_is_kept() -> void:
+	_player.movement_component.mode = MovementComponent.Mode.SPRINT
+	_player.height_layer = HeightLayer.CROUCHED
+	_substitute("strike", "parry")
+
+	_decide(1)
+
+	assert_array(_player_verbs()).contains_exactly(["parry"])
+	assert_int(_player.movement_component.mode).is_equal(MovementComponent.Mode.SPRINT)
+	assert_int(_player.height_layer).is_equal(HeightLayer.CROUCHED)
+
+
+func test_off_the_turn_clock_a_press_is_repeated_as_before() -> void:
+	_arena.turn_controller.enabled = false
+	_substitute("strike", "sneak")
+	var before := _player.global_position
+
+	_decide(2)
+
+	assert_array(_player_verbs()).contains_exactly(["sneak", "sneak"])
+	assert_vector(_player.global_position).is_equal(before)
+
+
 ## Five decisions from the recorded state on a fresh fight: what the body did
 ## after each, then what it pressed.
 func _replay_recorded() -> Array:
