@@ -23,13 +23,19 @@ CHILD_PID=""
 SOCKET_DIR=""
 
 cleanup() {
-  local status=$? pid
+  local status=$?
+  # A second interrupt must not skip the relay or the socket directory.
+  trap '' INT TERM
   trap - EXIT
-  for pid in "${CHILD_PID}" "${RELAY_PID}"; do
-    [ -n "${pid}" ] || continue
-    kill -TERM "${pid}" 2>/dev/null || true
-    wait "${pid}" 2>/dev/null || true
-  done
+  if [ -n "${CHILD_PID}" ]; then
+    # The whole group: a shell holds its TERM while its own foreground job runs.
+    kill -TERM -- "-${CHILD_PID}" 2>/dev/null || kill -TERM "${CHILD_PID}" 2>/dev/null || true
+    wait "${CHILD_PID}" 2>/dev/null || true
+  fi
+  if [ -n "${RELAY_PID}" ]; then
+    kill -TERM "${RELAY_PID}" 2>/dev/null || true
+    wait "${RELAY_PID}" 2>/dev/null || true
+  fi
   if [ -n "${SOCKET_DIR}" ]; then rm -rf -- "${SOCKET_DIR}"; fi
   exit "${status}"
 }
@@ -47,10 +53,12 @@ start_relay() {
   return 1
 }
 
-# In the background and waited for, so a signal reaches the trap at once.
+# In the background and waited for, so a signal reaches the trap at once. In a
+# process group of its own, so cleanup can reach all of it: a background job
+# ignores INT, so a Ctrl-C arrives only as the TERM sent from here.
 run_child() {
   local status=0
-  "$@" <&0 &
+  setsid "$@" <&0 &
   CHILD_PID=$!
   wait "${CHILD_PID}" || status=$?
   CHILD_PID=""
