@@ -26,6 +26,12 @@ const PANEL_SIZE := UITokens.PANEL_LG
 const ROW_HEIGHT := UITokens.BUTTON_HEIGHT_TOUCH
 const ROW_STEP := 48.0
 const FIRST_ROW_Y := 144.0
+## The retry sits beside the title, where no choice row is drawn, and its key is
+## no choice's digit: the rites can come back under a player about to retry, and
+## that input must not spend the loan.
+const RETRY_KEY := KEY_0
+const RETRY_SIZE := Vector2(320.0, ROW_HEIGHT)
+const RETRY_Y := 17.0
 ## How long after a choice the host is asked for its run state, and how long until
 ## the wait is shown as overdue.
 ## wall-clock: round-trip (D-AUTH)
@@ -231,7 +237,7 @@ func _unhandled_input(input: InputEvent) -> void:
 	if not key_event.pressed or key_event.is_echo():
 		return
 	var key := key_event.physical_keycode
-	if key == KEY_1 and retry_check():
+	if key == RETRY_KEY and retry_check():
 		get_viewport().set_input_as_handled()
 		return
 	if key == KEY_BACKSPACE:
@@ -302,15 +308,15 @@ func _add_retry_button(panel: ColorRect) -> void:
 	var button := Button.new()
 	button.name = "RetryCheck"
 	button.text = RETRY_TEXT
-	button.position = Vector2(28.0, FIRST_ROW_Y)
-	button.size = Vector2(PANEL_SIZE.x - 56.0, ROW_HEIGHT)
+	button.position = Vector2(PANEL_SIZE.x - 28.0 - RETRY_SIZE.x, RETRY_Y)
+	button.size = RETRY_SIZE
 	button.pressed.connect(retry_check)
 	panel.add_child(button)
 
 
 func _hint_text() -> String:
 	if _overdue:
-		return "Press 1, or click."
+		return "Press 0, or click."
 	var hint := "Press 1–%d or click." % maxi(1, _buttons.size())
 	if _step == Step.RITE:
 		hint += "   Backspace goes back to your leaning."

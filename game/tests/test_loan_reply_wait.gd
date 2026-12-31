@@ -13,6 +13,8 @@ const OTHER_RITE := "skill:loan:debt-collected"
 const HOST_MESSAGE := "The host gave this reason."
 const RUN_SEED := 4246
 const SETTLE_FRAMES := 5
+## A desktop layout for the click cases: a headless viewport is 64x64.
+const VIEWPORT := Vector2(1152.0, 648.0)
 
 var _net: NetLoopback
 var _run: RunState
@@ -212,7 +214,7 @@ func test_an_overdue_prompt_retries_without_choosing() -> void:
 	assert_object(_retry_button()).is_null()
 	assert_bool(_rites_enabled()).is_false()
 	assert_str(_status()).is_equal(OriginScreen.CHECKING_TEXT)
-	_screen._unhandled_input(TestSupport.key_event(KEY_1, true))
+	_press_key(KEY_0)
 	assert_int(_checks).override_failure_message("one check at a time").is_equal(2)
 	_screen.tick_wait(11.9)
 	assert_object(_retry_button()).is_null()
@@ -222,13 +224,13 @@ func test_an_overdue_prompt_retries_without_choosing() -> void:
 	_screen.tick_wait(1.0)
 	assert_object(_retry_button()).override_failure_message("rebuilt every frame").is_same(button)
 
-	var echo := TestSupport.key_event(KEY_1, true)
+	var echo := TestSupport.key_event(KEY_0, true)
 	echo.echo = true
 	_screen._unhandled_input(echo)
-	_screen._unhandled_input(TestSupport.key_event(KEY_2, true))
+	_press_key(KEY_1)
 	assert_int(_checks).is_equal(2)
 	assert_bool(get_viewport().is_input_handled()).is_false()
-	_screen._unhandled_input(TestSupport.key_event(KEY_1, true))
+	_press_key(KEY_0)
 	assert_int(_checks).is_equal(3)
 	assert_bool(get_viewport().is_input_handled()).is_true()
 	assert_object(_retry_button()).is_null()
@@ -272,6 +274,64 @@ func test_an_overdue_prompt_reopens_with_its_choices() -> void:
 
 	assert_bool(_rites_enabled()).is_true()
 	assert_object(_retry_button()).is_null()
+
+
+## A late run state puts the rites back under a player about to retry: the key
+## the screen named for that chooses none, after one press or between two.
+func test_a_retry_key_never_chooses_a_rite() -> void:
+	if not await _join():
+		return
+	var host := _run as HeldReplyRunState
+	var key := await _overdue_prompt()
+
+	await _sync_state()
+	_press_key(key)
+	await _assert_nothing_chosen(1)
+
+	assert_bool(_screen.choose(OTHER_RITE)).is_true()
+	await _held_replies(2)
+	_screen.tick_wait(OriginScreen.OVERDUE_AFTER_S)
+	_press_key(key)
+	assert_bool(_screen._overdue).override_failure_message("the key did not retry").is_false()
+	await _sync_state()
+	_press_key(key)
+	await _assert_nothing_chosen(2)
+
+	host.commit = true
+	_press_key(KEY_1)
+	await _held_replies(3)
+	_assert_granted_once()
+
+
+## The same for a click or a tap where the retry button was, with a late refusal
+## as what brings the rites back.
+func test_a_retry_click_never_chooses_a_rite() -> void:
+	if not await _join():
+		return
+	var host := _run as HeldReplyRunState
+	_screen._fit_to(VIEWPORT)
+	await _overdue_prompt()
+	var at := _retry_button().get_global_rect().get_center()
+
+	await _release()
+	assert_bool(_rites_enabled()).is_true()
+	assert_object(TouchModalTap.target(_screen, at)).is_null()
+	_click(at)
+	await _assert_nothing_chosen(0)
+
+	assert_bool(_screen.choose(OTHER_RITE)).is_true()
+	await _held_replies(1)
+	_screen.tick_wait(OriginScreen.OVERDUE_AFTER_S)
+	_click(at)
+	assert_bool(_screen._overdue).override_failure_message("the click did not retry").is_false()
+	await _sync_state()
+	_click(at)
+	await _assert_nothing_chosen(1)
+
+	host.commit = true
+	_click((_screen._buttons[RITE] as Button).get_global_rect().get_center())
+	await _held_replies(2)
+	_assert_granted_once()
 
 
 ## A dead transport is the connection's to report: the check is not sent on it.
@@ -763,6 +823,40 @@ func _adopt_wipe_client(client: int) -> bool:
 	return _prompt_open()
 
 
+## A rite chosen and left unanswered until overdue. Returns the key the screen
+## then names for the retry.
+func _overdue_prompt() -> Key:
+	(_run as HeldReplyRunState).commit = false
+	_drop_checks()
+	_pick(RITE)
+	await _held_replies(1)
+	_screen.tick_wait(OriginScreen.OVERDUE_AFTER_S)
+	_assert_overdue()
+	var hints := _screen.find_children("*", "Label", true, false).filter(
+		func(label: Label) -> bool: return label.text.begins_with("Press ")
+	)
+	assert_array(hints).has_size(1)
+	var named := (hints[0] as Label).text.trim_prefix("Press ").get_slice(",", 0)
+	return OS.find_keycode_from_string(named)
+
+
+func _press_key(key: Key) -> void:
+	_screen._unhandled_input(TestSupport.key_event(key, true))
+
+
+## A click or a tap at `at`. Headless Godot delivers no GUI pointer event, so
+## this is the touch layer's own hit test: the button drawn there is pressed.
+func _click(at: Vector2) -> void:
+	TouchModalTap.handle(_screen, at)
+
+
+## The host has been sent no further choice, and the rites wait for one.
+func _assert_nothing_chosen(held: int) -> void:
+	await _net.advance_frames(self, SETTLE_FRAMES)
+	assert_int((_run as HeldReplyRunState).held.size()).is_equal(held)
+	assert_bool(_rites_enabled()).is_true()
+
+
 func _status() -> String:
 	return _screen._status_label.text
 
@@ -780,7 +874,7 @@ func _assert_overdue() -> void:
 	var lines := _screen.find_children("*", "Label", true, false).map(
 		func(label: Label) -> String: return label.text
 	)
-	assert_array(lines).contains(["Press 1, or click."])
+	assert_array(lines).contains(["Press 0, or click."])
 
 
 func _rites_enabled() -> bool:
