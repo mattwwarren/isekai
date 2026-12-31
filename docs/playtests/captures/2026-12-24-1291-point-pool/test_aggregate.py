@@ -369,6 +369,21 @@ class Fights(unittest.TestCase):
         self.assertEqual(lines["censored"]["rung_chip"], 1)
         self.assertEqual(lines["censored"]["hostiles"], 2)
 
+    def test_an_open_fight_is_in_no_met_or_spend_figure(self) -> None:
+        built = {"actor": "a", "points": 2, "spends": ["guard"]}
+        rungs = {**dict.fromkeys(RUNGS, 0), **OPEN_FIGHT["rungs"]}
+        still_open = {**OPEN_FIGHT, "rungs": rungs, "builds": {"a": built}}
+        case = row(
+            {"3": [end(builds=[built], turns=3, hp_lost=5.0)]},
+            seen=seen([body("a", "heavy", spends=["guard"])]),
+            finish={"open": True, "f": 3, "in": True, "fight": still_open},
+        )
+        (met,) = aggregate.met_table([case])
+        self.assertEqual((met["fights"], met["hp_lost"]), (1, 5.0))
+        lines = aggregate.spend_table([case])
+        (guard,) = (line for line in lines if line["spend"] == "guard")
+        self.assertEqual((guard["fights"], guard["hp_lost"]), (1, 5.0))
+
     def test_a_fight_opened_by_stepping_past_a_start_is_its_own_kind(self) -> None:
         onward = {"open": True, "f": 4, "fight": {**OPEN_FIGHT, "floor": 4}}
         kinds = [
