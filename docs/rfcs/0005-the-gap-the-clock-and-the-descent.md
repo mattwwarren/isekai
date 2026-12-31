@@ -1,7 +1,7 @@
 # RFC 0005 — The gap, the clock, and the descent
 
 **Date:** 2026-09-20
-**Status:** draft — partially superseded: the relative-gap form of its proposed D-ATTR is superseded by RFC 0012's D-GAP (v0.9.0), per the operator's decision on #808; D-TEMPO, D-POOL and the relative red are unbuilt and kept for a later RFC; never filed
+**Status:** draft — partially superseded: the relative-gap form of its proposed D-ATTR is superseded by RFC 0012's D-GAP (v0.9.0), per the operator's decision on #808; its proposed D-POOL, and D-POOL only, is replaced by RFC 0021's D-FLOORPOINTS (v0.18.0, #1292); D-TEMPO and the relative red are unbuilt and kept for a later RFC, and every deferral RFC 0021's D-POINTLATER names, D-GATE included, stays deferred; never filed
 **Project:** isekai (異世界)
 **Milestone:** _(filled by `/sprint-buildout`)_
 **Issues:** _(filled by `/sprint-buildout`)_
