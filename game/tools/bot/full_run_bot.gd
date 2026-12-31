@@ -70,6 +70,8 @@ const MOVE_LEFT_ACTION := "move_left"
 const MOVE_RIGHT_ACTION := "move_right"
 const MOVE_UP_ACTION := "move_up"
 const MOVE_DOWN_ACTION := "move_down"
+## By path, not `class_name`: a checkout with no import has no cache entry for it.
+const FullRunPress := preload("res://tools/bot/full_run_press.gd")
 
 ## `Arena.evaluate_floor_clear()` flags a clear on `Arena._physics_process`, and
 ## this bot ticks on `_physics_process` after the arena (`BOT_PHYSICS_PRIORITY`),

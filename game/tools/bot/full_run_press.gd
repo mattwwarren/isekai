@@ -1,4 +1,3 @@
-class_name FullRunPress
 extends RefCounted
 
 ## The full-run bot's battle presses (#1318). A backlash (D-BACKLASH) can turn a
