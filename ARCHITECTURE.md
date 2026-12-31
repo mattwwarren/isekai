@@ -1136,6 +1136,19 @@ D-RANK, D-ENCOUNTER and D-SPEND (not carried here; #1292). The oracle writes
 ranked floors behind `ISEKAI_FLOOR_POINTS`, default off (#1284); when recorded,
 the game did not yet apply rank (B1, #1285) and the offline mirror did not
 generate ranked floors (B3, #1289). Evidence: #1306.
+Recorded directly, 2026-12-30: floor-wide ceilings on ranked head count for
+newly generated point-pool floors, approved for review during the E1 playtest
+([#1291](https://github.com/mattwwarren/isekai/issues/1291#issuecomment-8239534041),
+#1330). This clarifies "On a ranked floor the body's rank and the floor's
+expected strike set its HP, and the encounter's composition sets the
+head-count." At zero-based depth d, at most d + 2 bodies on a floor are heavy,
+rare or unique, and at most 1 + floor(d / 2) of those are rare or unique. Each
+excess body becomes grunts of the same point cost, so the ceilings also set the
+head-count. Stored floors keep their bodies (D-FLOOR). Evidence: in 126 paired
+two-floor descents with no attribute points spent, capped rosters cleared both
+floors 90 times against 39 (33 against 25 of 42 on the fresh layouts alone). The
+comparison overweights two captured layouts, and the ceilings do not keep any
+build from rolling.
 
 ### D-CADENCE — Bosses every ten floors, minibosses on the fives
 Boss entries and boss rooms exist only on floors divisible by ten, never on
