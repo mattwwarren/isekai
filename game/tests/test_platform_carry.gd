@@ -528,7 +528,9 @@ func _follower_case(centre: Vector2, rider: Actor) -> void:
 
 
 ## A coasting body's path must be the one it takes alone, whatever a player
-## at `player_offset` does beside it.
+## at `player_offset` does beside it. These two cases alone guard the floating
+## motion mode: a resting body never reaches `move_and_slide`, so the others hold
+## in grounded mode too.
 func _coast_case(velocity: Vector2, player_offset: Vector2, direction: Vector2) -> void:
 	var beside := await _coast_path(velocity, player_offset, direction)
 	var alone := await _coast_path(velocity)
