@@ -605,6 +605,12 @@ func test_a_boss_floor_has_no_hostile_and_states_no_points() -> void:
 			assert_bool(doc.has(ContractFloorChecks.POINT_TOTAL_FIELD)).is_false()
 
 
+## Every chamber may be a miniboss event's, which leaves no reserved encounter to raise.
+func test_no_rooms_places_nothing() -> void:
+	var rooms: Array[String] = []
+	assert_array(LocalEncounters.generate(4242, 5, rooms, false, [])).is_empty()
+
+
 ## A pool too big for its rooms fills each to the cap, and what is left is dropped
 ## and logged once, never squeezed in.
 func test_a_pool_past_the_rooms_is_dropped_and_logged() -> void:
