@@ -854,6 +854,8 @@ func _receive_run_state(target_peer_id: int, run_snapshot: Dictionary) -> void:
 		_pending_player_snapshots[target_peer_id] = run_snapshot.duplicate(true)
 		return
 	_refresh_build(player)
+	# Only here: the check's reply is a run state. An event or level-up answer
+	# carries a snapshot too, and says nothing about the choice in flight.
 	var screen := player._origin_screen()
 	if screen != null:
 		screen.reoffer_after_check()
