@@ -202,6 +202,8 @@ var _detour_heading := Vector2.ZERO
 var _detour_side := Vector2.ZERO
 var _detour_sidesteps := 0
 var _detour_progress := 0
+## Makes the battle presses, and never repeats one that spent no turn (#1318).
+var _presser := FullRunPress.new()
 
 
 func _ready() -> void:
@@ -684,12 +686,12 @@ func _fight(enemy: EnemySquare) -> void:
 	var incoming := FullRunTargets.imminent_enemy(_arena, actor)
 	if incoming != null:
 		_release_movement()
-		actor.request_battle_action("dodge")
+		_press_verb("dodge")
 		return
 	var reach := actor.verb_controller.verb_params.strike.range
 	if actor.edge_distance_to(enemy) <= reach:
 		_release_movement()
-		actor.request_battle_action("strike", enemy)
+		_press_verb("strike", enemy)
 		return
 	_drive_to(enemy.global_position)
 
@@ -707,8 +709,14 @@ func _defend() -> bool:
 	if verb.is_empty():
 		return false
 	_release_movement()
-	actor.request_battle_action(verb, opened)
+	_press_verb(verb, opened)
 	return true
+
+
+func _press_verb(verb: String, target: Actor = null) -> void:
+	var stuck := _presser.press(_arena, actor, verb, target)
+	if not stuck.is_empty():
+		_finish(false, stuck)
 
 
 ## RFC 0015 B6: an entry-only menu has no candidate to take, and the bot never
