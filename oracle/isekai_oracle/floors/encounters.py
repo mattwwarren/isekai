@@ -222,29 +222,42 @@ def generate_encounters(
     if curves.is_boss_floor(floor):
         return []
     draws = _Draws(seed, floor, stat_blocks, moves.answer if stat_blocks else None)
+    placed, chip_room = _tentative(draws, rooms, moves.shift)
+    if chip_room is not None:
+        placed[chip_room] = _reach_chip(placed[chip_room])
+    return [spawn for room in rooms for spawn in placed.get(room, [])]
+
+
+def _tentative(draws: _Draws, rooms: Sequence[str], shift: float) -> tuple[dict[str, list[Spawn]], str | None]:
+    """The drawn encounters by room, in placement order, before the chip raise, and the reserved one's room.
+
+    There is no reserved room when there is no room at all, or when the pool is
+    too small for ``CHIP_MIN_POINTS``.
+    """
+    seed, floor = draws.seed, draws.floor
     order = list(rooms)
     keyed_random(seed, floor, PLACEMENT_KIND, FLOOR_ENTITY).shuffle(order)
     bias = floor_bias(seed, floor)
     cap = encounter_cap(floor)
-    remaining = floor_pool(floor, moves.shift)
+    remaining = floor_pool(floor, shift)
     placed: dict[str, list[Spawn]] = {}
+    chip_room: str | None = None
     for index, room in enumerate(order):
         if remaining == 0:
             break
         high = min(cap, remaining)
         # The least this encounter may hold and still leave the later rooms able to take the rest.
         low = min(high, max(1, remaining - cap * (len(order) - index - 1)))
-        encounter = f"encounter:{floor}:{index}"
+        encounter = _encounter_id(floor, index)
         rng = keyed_random(seed, floor, MIX_KIND, encounter)
-        chip = index == 0 and high >= CHIP_MIN_POINTS
-        if chip:
+        if index == 0 and high >= CHIP_MIN_POINTS:
+            chip_room = room
             ranks = _composition(rng, bias, max(low, CHIP_MIN_POINTS), high, CHIP_MIXES)
         else:
             ranks = _composition(rng, bias, low, high, MIXES)
-        entries = [_entry(draws, room, encounter, member, rank) for member, rank in enumerate(ranks)]
-        placed[room] = _reach_chip(entries) if chip else entries
-        remaining -= point_total(entries)
-    return [spawn for room in rooms for spawn in placed.get(room, [])]
+        placed[room] = [_entry(draws, room, encounter, member, rank) for member, rank in enumerate(ranks)]
+        remaining -= point_total(placed[room])
+    return placed, chip_room
 
 
 def name_uniques(spawns: Sequence[Spawn], seed: int, floor: int, taken: Collection[str]) -> list[Spawn]:
@@ -268,6 +281,10 @@ def name_uniques(spawns: Sequence[Spawn], seed: int, floor: int, taken: Collecti
         used.add(name)
         named.append(spawn.model_copy(update={"name": name}))
     return named
+
+
+def _encounter_id(floor: int, index: int) -> str:
+    return f"encounter:{floor}:{index}"
 
 
 def _entry_key(encounter: str, member: int) -> str:

@@ -145,27 +145,44 @@ static func floor_bias(seed: int, floor: int) -> String:
 ## bodies in `rooms`' order. The caller leaves out every room a miniboss event
 ## claimed. `stat_blocks` buys onto each body's derived block, and types its blow,
 ## where off buys onto a neutral one. No unique takes a name in `taken_names`.
+static func generate(
+	seed: int, floor: int, rooms: Array[String], stat_blocks: bool, taken_names: Array
+) -> Array:
+	var groups := _tentative(seed, floor, rooms, stat_blocks)
+	if not groups.is_empty():
+		_reach_chip(groups[0])
+	var placed := {}
+	for group: Array in groups:
+		if not group.is_empty():
+			placed[group[0]["room"]] = group
+	var spawns := []
+	for room: String in rooms:
+		spawns.append_array(placed.get(room, []))
+	_name_uniques(spawns, seed, floor, taken_names)
+	return spawns
+
+
+## The drawn encounters in placement order, before the chip raise: `encounter:<floor>:<n>`
+## is entry `n`, and the first is the reserved one.
 ##
 ## Each encounter's size has a lower bound that still lets the rooms after it hold
 ## the rest, so the whole pool is placed whenever it fits. Once it is spent, every
 ## room left draws the one mix that fits zero points: no grunts.
-static func generate(
-	seed: int, floor: int, rooms: Array[String], stat_blocks: bool, taken_names: Array
-) -> Array:
+static func _tentative(seed: int, floor: int, rooms: Array[String], stat_blocks: bool) -> Array:
 	var order := _shuffled(
 		rooms, LocalFloorGenerator.keyed_rng(seed, floor, PLACEMENT_KIND, FLOOR_KEY)
 	)
 	var bias := floor_bias(seed, floor)
 	var most := cap(floor)
 	var remaining := pool(floor)
-	var placed := {}
+	var groups := []
 	for index: int in order.size():
 		var chip := index == 0
 		var high := mini(most, remaining)
 		var low := mini(high, maxi(1, remaining - most * (order.size() - index - 1)))
 		if chip:
 			low = maxi(low, CHIP_MIN_POINTS)
-		var encounter := "encounter:%d:%d" % [floor, index]
+		var encounter := _encounter_id(floor, index)
 		var ranks := _composition(
 			LocalFloorGenerator.keyed_rng(seed, floor, MIX_KIND, encounter),
 			bias,
@@ -175,19 +192,16 @@ static func generate(
 		)
 		var entries := []
 		for member: int in ranks.size():
-			var key := "%s:%d" % [encounter, member]
-			var entry := {"room": order[index], "encounter": encounter}
-			entry.merge(_body(seed, floor, key, ranks[member], stat_blocks))
-			entries.append(entry)
-		if chip:
-			_reach_chip(entries)
-		placed[order[index]] = entries
+			entries.append(
+				_entry(seed, floor, order[index], encounter, member, ranks[member], stat_blocks)
+			)
+		groups.append(entries)
 		remaining -= point_total(entries)
-	var spawns := []
-	for room: String in rooms:
-		spawns.append_array(placed.get(room, []))
-	_name_uniques(spawns, seed, floor, taken_names)
-	return spawns
+	return groups
+
+
+static func _encounter_id(floor: int, index: int) -> String:
+	return "encounter:%d:%d" % [floor, index]
 
 
 ## A Fisher-Yates copy of `rooms` off `rng`.
@@ -240,6 +254,22 @@ static func _composition(
 	for _grunt: int in left:
 		ranks.append("grunt")
 	return ranks
+
+
+## Member `member` of `encounter`, standing in `room`: every roll of its body is keyed
+## on the two.
+static func _entry(
+	seed: int,
+	floor: int,
+	room: String,
+	encounter: String,
+	member: int,
+	rank: String,
+	stat_blocks: bool
+) -> Dictionary:
+	var entry := {"room": room, "encounter": encounter}
+	entry.merge(_body(seed, floor, "%s:%d" % [encounter, member], rank, stat_blocks))
+	return entry
 
 
 ## One body's spawn entry but for where it stands: its archetype, whether a rare is a
