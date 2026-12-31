@@ -127,6 +127,13 @@ func test_a_moving_follower_does_not_carry_the_npc_above_it() -> void:
 	await _follower_case(centre, TestSupport.add_npc_to_arena(_arena, NPC_ID, centre))
 
 
+func test_a_fleeing_enemy_does_not_carry_the_waiting_hostile_above_it() -> void:
+	var centre := _build_room()
+	var hostile := _add_hostile(centre)
+	_assert_paused(_arena, hostile)
+	await _follower_case(centre, hostile, SocialParams.FLEE_STATE, -104.0)
+
+
 func test_a_step_down_onto_a_waiting_npc_does_not_push_it() -> void:
 	var centre := _build_room()
 	var npc := TestSupport.add_npc_to_arena(_arena, NPC_ID, centre)
@@ -269,7 +276,7 @@ func test_a_walker_pressing_straight_into_a_resting_body_does_not_creep_it() -> 
 			)
 			if body is EnemySquare:
 				_assert_paused(_arena, body)
-			_start_following(follower)
+			_start_walking(follower)
 			await _assert_holds(label, body, centre, PRESS_FRAMES)
 			(
 				assert_float(follower.edge_distance_to(body))
@@ -412,9 +419,10 @@ func _add_follower(at: Vector2, anchor_at: Vector2) -> EnemySquare:
 	return follower
 
 
-func _start_following(follower: EnemySquare) -> void:
+## Breaks the follower into `state` with the anchor as its target.
+func _start_walking(follower: EnemySquare, state := SocialParams.FOLLOW_STATE) -> void:
 	follower.aim_at(_arena.actor_for_id(ANCHOR_ID))
-	follower.enter_break_state(SocialParams.FOLLOW_STATE, 1_000_000)
+	follower.enter_break_state(state, 1_000_000)
 
 
 func _settle() -> void:
@@ -513,12 +521,15 @@ func _beside_case(direction: Vector2) -> void:
 	_assert_at("the player did not step", player, before + direction * STEP_PX)
 
 
-## A follower touching `rider` from below walks right, toward an anchor.
-func _follower_case(centre: Vector2, rider: Actor) -> void:
+## A follower touching `rider` from below walks right in break `state`: toward an
+## anchor `anchor_px` to its right, or in flight from one to its left.
+func _follower_case(
+	centre: Vector2, rider: Actor, state := SocialParams.FOLLOW_STATE, anchor_px := 104.0
+) -> void:
 	var start := centre + Vector2(0.0, CONTACT_START_PX)
-	var follower := await _add_follower(start, start + Vector2(104.0, 0.0))
+	var follower := await _add_follower(start, start + Vector2(anchor_px, 0.0))
 	_assert_at("precondition: rider at centre", rider, centre)
-	_start_following(follower)
+	_start_walking(follower, state)
 	await _assert_holds("the rider", rider, centre, FOLLOW_FRAMES)
 	(
 		assert_float(follower.global_position.x)
