@@ -18,8 +18,9 @@ A decision reaches this file one of two ways, and each entry names which.
   [RFC 0009](docs/rfcs/0009-the-clock.md),
   [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md),
   [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md),
-  [RFC 0012](docs/rfcs/0012-the-world-that-answers.md), and
-  [RFC 0020](docs/rfcs/0020-the-clash.md).
+  [RFC 0012](docs/rfcs/0012-the-world-that-answers.md),
+  [RFC 0020](docs/rfcs/0020-the-clash.md), and
+  [RFC 0021](docs/rfcs/0021-the-point-pool.md).
 - **Recorded directly.** A decision found during ticket hardening, implementation,
   or a playtest does not need an RFC written around it. It is recorded here with
   a `Recorded directly` line giving the date, the evidence (commit, ticket,
@@ -1269,6 +1270,209 @@ Recorded directly, 2026-12-23: the ranked payout is
 [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions)'s proposal
 D-POINTPAY (not carried here; #1292), and had not shipped when recorded (B1,
 #1285). Evidence: plan review for #1285 (#1299).
+
+### D-FLOORPOINTS — A floor spends a pool of points on its ordinary hostiles
+A floor's ordinary hostiles are bought from a pool of `20 + 2 * floor` points
+(tuning, unchanged by E1), scaled by the world's clamped `roster_mix` shift and
+rounded half up before anything is placed (D-GROW). The oracle does this only
+behind `ISEKAI_FLOOR_POINTS` (D-POINTWRITER); the offline generator always does
+it, with no setting and no shift. The pool is spent one encounter a room, on
+chambers only, until it is empty or the rooms are; what cannot be placed is
+dropped and logged, never squeezed in. A miniboss event's room is left out
+before anything is spent, so no point is lost to it and the bravest is outside
+the pool. A chamber stands empty when the pool is spent before the rooms are
+(D-CADENCE). A boss floor has no pool. A document whose floor spent a pool
+states the points it placed as `point_total`, and validation refuses a total
+that is not the sum of its ranked spawns (contract). The three bundled offline
+floors are authored, and state 4, 10 and 5 points (tuning) rather than the
+formula's figure. This takes up RFC 0005's proposed D-POOL and replaces it; the
+player's attribute points are not the pool.
+See [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions).
+Carried as shipped, 2026-12-31 (#1292): PR #1294, PR #1298, PR #1305 and
+PR #1315.
+
+### D-ENCOUNTER — An encounter is a group with an id, and a room is only where it stands
+An encounter is the bodies that share one `encounter` id. Each draws one of
+three mixes: grunts; heavies, with or without grunts; or one rare with one to
+four grunts (tuning). A floor draws one bias that weighs one mix three times
+(tuning) as much as each other one, so every mix stays possible. An encounter
+holds at most 4 points on floors zero and one, 6 on floors two to four and 7
+deeper (tuning). The first encounter placed is reserved, when there is a room
+and it can hold 4 points (tuning): it draws heavies or a rare at that size or
+more, and if its summed pressure against a neutral `con` is below the chip
+threshold (D-LADDER), the `str` of its first largest body is raised by the least
+that reaches it, with no further draw. Depth puts ceilings on the heavies, rares
+and uniques of a newly generated floor: today at most `floor + 2` of the three
+together, of which at most `1 + floor // 2` are rares or uniques (the figures
+are tuning). That depth caps them, and that `encounter` and `rank` come together
+(validation refuses one without the other), are contract. These are ceilings,
+not targets. The reserved encounter's first such body is kept first, then other
+rares and uniques, then heavies, each in placement and member order, and each
+body over a ceiling becomes grunts of the same points in the same encounter.
+Every draw has a keyed stream of its own (D-FLOOR); the two runtimes share the
+tables, not the draws (D-SPLIT). Membership changes no aggro, turn or resolution
+rule (D-GROUP and D-TURN unchanged).
+See [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions).
+Carried as shipped, 2026-12-31 (#1292): PR #1298, PR #1315 and PR #1331. The
+ceilings are not in the RFC's text; D-FODDER's records give their evidence and
+the operator's decision to keep them.
+
+### D-RANK — A rank is a number of clean strikes at any depth
+A rank is a fixed number of clean strikes at any depth, and is worth points:
+grunt 1, heavy 2, rare and unique 3. Both rules are contract, and validation
+counts those points for `point_total` and `spends`. The strike counts are
+tuning: today a grunt is built to fall to 1 clean strike, a heavy to 2, and a
+rare or a unique to 3. `hp_max` is five sixths (tuning) of those strikes times
+the floor's expected strike, rounded down for each body. The expected strike is
+what an untrained player's plain strike deals to a body whose `con` is the
+floor's attribute base, held at 100, rounded down: 12 on floors zero to four, so
+10, 20 and 30 HP, falling with depth to 2 by floor 53; the base reaches 100 at
+floor 54 and the figure falls no further. A strike count is a target, not a
+guarantee. The margin lets a slightly low strike still count; a player whose
+strikes fall below five sixths of the expected strike can leave bodies standing.
+An untrained player's one strike leaves the toughest grunt standing on floors
+30, 31 and 37 alone, of floors 0 to 100; and `guard` can add a strike. E1's
+figures for `guard` count clean kills only, every strike a plain one from full
+HP: in its one-floor bot starts on floors 3 to 9, all 124 clean kills of a heavy
+without `guard` took two strikes, 26 of 93 with one took three, and all 23 with
+two took three. 48 of the 376 heavies struck there were not felled, and the
+counts say nothing of them. The world's answer can add a strike too (RFC 0013's
+proposed D-ANSWER, not yet in this file): with `ISEKAI_SPAWN_ATTRIBUTES` on, the
+oracle weighs a ranked floor's archetype draw by it and raises the answered
+attribute, and any typed resistance, before the spends resolve. A grunt's `con`
+bound holds then too, and the offline mirror has no answer. Telegraph tier and
+the attribute base keep their depth curves.
+See [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions).
+Carried as shipped, 2026-12-31 (#1292): PR #1304, PR #1298, PR #1310, PR #1315
+and PR #1321;
+[the E1 report](docs/playtests/2026-12-24-1291-point-pool.md). The RFC proposed
+5 strikes for a rare; 3 shipped (#1320). E1's strike table was taken before that
+change.
+
+### D-SPEND — A body's points buy what it is good at
+Each of a body's points buys one of four things, drawn evenly among those it may
+still buy: `might` (`str` +8 and `strike_power` +3), `speed` (+0.5 on a speed of
+1.0), `guard` (`con` +8) or `big_blow` (D-BIGBLOW). The closed list of four, no
+more spends than the rank's points, `speed` at most twice, `big_blow` at most
+once and attributes stopping at 100 are contract, bounds validation imposes; the
+amounts, the even draw and the grunt margin below are tuning. The generator
+resolves the spends once and writes the raised `attributes`, `strike_power` and
+`speed` on the spawn, starting from a neutral block when the body has none. A
+grunt's `con` never exceeds the floor's base by more than 8, however it was
+raised. The game applies those values as written and reads `spends` only to arm
+the big blow and to name the build, so nothing is applied twice. `speed` reaches
+the clock through D-SPEED's field; D-CLOCK, D-PACE and D-GROUP are unchanged,
+and D-TEMPO stays unbuilt.
+See [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions).
+Carried as shipped, 2026-12-31 (#1292): PR #1294, PR #1298, PR #1310 and
+PR #1315.
+
+### D-RARE — A rare exaggerates its archetype's lean
+A rare or unique ordinary body reacts with its archetype's row, the leading
+reaction times 2 and the other two times 1; a row with no leader, the default,
+is unchanged, and the boss and the bravest keep their own (D-ODDS). Observe
+reads the lean off the unscaled row, so it names the reaction a rare
+exaggerates. Each rare drawn has a 0.1 chance of being a unique, rolled before
+D-ENCOUNTER's ceilings, so a rolled unique can become grunts and the share of
+uniques on an emitted floor can be lower than the roll. A unique has a rare's
+points, strikes and rates, and a name from the shared persona pool. Neither
+teaches a skill or pays anything beyond its points. The factors of 2 and 1 and
+the 0.1 chance are tuning; that a unique is worth a rare's points, and that only
+a unique carries a `name`, are contract.
+See [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions).
+Carried as shipped, 2026-12-31 (#1292): PR #1298, PR #1310, PR #1315 and
+PR #1321. The RFC proposed factors of 4 and 2; 2 and 1 shipped (#1320).
+
+### D-BIGBLOW — One strong strike a fight, then a stumble
+A body that bought `big_blow` makes its second (tuning) swung strike of a fight
+at double power (tuning), under a tell of its own, a purple diamond, and then
+stumbles, losing one action, whether or not the blow hurt. One such blow a fight
+and then a stumble is the rule, and validation lets a body buy `big_blow` at
+most once. A strike counts once it is swung: it reached resolution, dodged and
+parried strikes included, or the gate refused a prepared strike for range alone.
+A strike that was cancelled, was refused for any other reason, or could not be
+prepared again for a second action in a beat because the player had stepped out
+of reach is not swung: it spends nothing, brings no stumble and leaves the blow
+owed. The lost action is committed even with the target out of reach and is
+still owed if the battle ends first; a social verb that leaves the body
+non-hostile (a soothe, or a persuade that makes it yield) turns it into a
+stagger on the run clock (D-LADDER). The blow is rearmed when the battle ends,
+not when one player leaves a turn queue that others remain in. The stumble is
+the clash stumble, in place of a parry's stagger, and a stumbling body does not
+react (D-REACT). It is a fixed variant of `strike`, not a verb and not a skill,
+so D-VERBS, D-GEN and the rule on which bodies hold skills are unchanged, and
+dodge, block and parry answer it as any strike (D-TURN).
+See [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions).
+Carried as shipped, 2026-12-31 (#1292): PR #1312. The case of a speed-2 body
+whose told blow is cancelled by stepping away was not observed in E1.
+
+### D-POINTPRESS — A body presses by its points
+D-PRESSURE's weight for a ranked ordinary body is its rank's points: 1, 2 or 3
+(D-RANK). That a body presses by its points is contract. The boss's 5, the 1 of
+a body with no rank and D-LADDER's thresholds are tuning; this decision moves
+none of them, so at equal attributes 3 points in reach stumble a striker, 4 chip
+it and 6 draw a backlash. Who joins is still decided by strike reach, not by
+encounter.
+See [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions).
+Carried as shipped, 2026-12-31 (#1292): PR #1310.
+
+### D-POINTPAY — A defeat pays by points
+Pay follows points, and that is contract; the share a point pays is tuning. Each
+point of a ranked body pays a third of the floor's `heal_on_kill`, of its
+`pool_on_defeat` shares for body and mana, and of the defeat XP, so a rare or
+unique pays a whole one; the XP is rounded. The three thirds are separate
+constants. A boss, a bravest and any body with no rank pay the whole heal and
+refund as before, their XP still divided by three (tuning) on floors zero to
+four. This narrows D-HEAL, and, for ranked bodies, RFC 0015's proposed
+D-DEFEATPAY, "A defeat refunds both pools by the floor's shares; a level-up
+refunds nothing.", which is not yet in this file.
+See [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions).
+Carried as shipped, 2026-12-31 (#1292): PR #1310.
+
+### D-POINTMETER — The cost of acting is measured, never gated
+The full-run bot reports, for each completed fight, HP lost, HP healed by
+defeats, the part of that heal wasted at full HP, body spent and refunded, and
+downings. Where it observed them, it also reports the encounters' points, ranks,
+spends, ids and builds, and, for counters on the player's own strikes only, each
+counter and the peak pressure. A zero cost or rung count is a measured zero; an
+encounter or counter key with nothing observed is left out rather than zeroed; a
+fight still open when a run stops is not reported. An opt-in policy
+(`--bot-defend`) answers tells with dodge and block. No threshold on any figure
+fails a run, as RFC 0016's proposed D-FIGHTPACE, not yet in this file, has it.
+See [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions).
+Carried as shipped, 2026-12-31 (#1292): PR #1296 and PR #1311.
+
+### D-POINTWRITER — Every game applies the fields before anything writes them
+A spawn's `encounter`, `rank`, `spends`, `speed` and `name`, and a floor's
+`point_total`, travel on the floor document, and an older game or oracle refuses
+a floor with a key it does not know. Accepting them is not enough: a game with
+S1 alone would play a rare at a grunt's pressure and pay. The oracle writes them
+only under `ISEKAI_FLOOR_POINTS`, default off; off, generation is byte-identical
+to what it was. The order is S1 on every oracle, then B1, B2 and B4 on every
+installed game, then the setting. A floor stored before the setting is on
+carries no rank and plays as it did. Turning the setting off changes future
+floors only: a stored ranked floor keeps its ranks, so rolling an oracle back
+below S1, or a game below B2, is unsafe once one is stored. A host sends its
+floor to joining peers and the offline generator always writes ranks, so every
+peer needs B1, B2 and B4 before any host runs a build with B3.
+See [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions).
+Carried as shipped, 2026-12-31 (#1292): PR #1294, PR #1298, PR #1310, PR #1312,
+PR #1313 and PR #1315. The rollout ran in that order and the setting was turned
+on on 2026-12-24
+([#1292](https://github.com/mattwwarren/isekai/issues/1292#issuecomment-8049875110)).
+The shipped default stays off.
+
+### D-POINTLATER — What the point pool defers
+None of these is built, and each is a later decision: a new home for healing (a
+floor function, a cooldown item, which D-SCOPE excludes today, or magic); an
+advantage table; rares that hold or teach a skill (#870); lineage between bodies
+(#240); an encounter that aggroes as one (#406); more pressure from a bravest;
+and stating the floor below's points at the stairs (RFC 0005's proposed
+D-GATE). The RFC put each outside its own scope. E1 moved none of them: it found
+no evidence for or against an advantage table and did not settle whether kill
+healing alone keeps a player up.
+See [RFC 0021](docs/rfcs/0021-the-point-pool.md#resolved-decisions).
+Carried as deferred, 2026-12-31 (#1292).
 
 ### D-CALM — Calm is a fourth vital and sets how deep a meditation reaches
 Calm takes D-VITALS's existing shape: credited from the `meditate` event the
