@@ -527,33 +527,32 @@ func _follower_case(centre: Vector2, rider: Actor) -> void:
 	)
 
 
-## A coasting body's path must be the one it takes alone, whatever a player
+## A coasting body must come to rest where it does alone, whatever a player
 ## at `player_offset` does beside it. These two cases alone guard the floating
 ## motion mode: a resting body never reaches `move_and_slide`, so the others hold
 ## in grounded mode too.
 func _coast_case(velocity: Vector2, player_offset: Vector2, direction: Vector2) -> void:
-	var beside := await _coast_path(velocity, player_offset, direction)
-	var alone := await _coast_path(velocity)
+	var beside := await _coast_rest(velocity, player_offset, direction)
+	var alone := await _coast_rest(velocity)
 	(
-		assert_float(alone[-1].x)
+		assert_float(alone.x)
 		. override_failure_message("precondition: the body never coasted")
 		. is_greater(1.0)
 	)
-	var worst := 0.0
-	for frame: int in COAST_FRAMES:
-		worst = maxf(worst, beside[frame].distance_to(alone[frame]))
+	var moved := beside.distance_to(alone)
 	(
-		assert_float(worst)
-		. override_failure_message("the player moved the coasting body %.3f px" % worst)
+		assert_float(moved)
+		. override_failure_message("the player moved the coasting body %.3f px" % moved)
 		. is_less_equal(1.0)
 	)
 
 
-## Offsets from the start, one per frame. No player at all when `direction` is
-## zero.
-func _coast_path(
+## Where the coasting body stops, as an offset from its start. No player at all
+## when `direction` is zero. Only the rest position is compared: a stalled main
+## loop pays back several ticks in one await, so two runs' frames do not line up.
+func _coast_rest(
 	velocity: Vector2, player_offset := Vector2.ZERO, direction := Vector2.ZERO
-) -> Array[Vector2]:
+) -> Vector2:
 	var centre := _build_room()
 	var measured := TestSupport.add_enemy_to_arena(_arena, MEASURED_ID, centre)
 	measured.disposition = 0.5
@@ -564,12 +563,16 @@ func _coast_path(
 	await _settle()
 	measured.velocity = velocity
 	var start := measured.global_position
-	var path: Array[Vector2] = []
 	for frame: int in COAST_FRAMES:
 		if player != null and frame == COAST_STEP_FRAME:
 			var moved := _arena.turn_controller.request_player_move_step(player, direction)
 			assert_bool(moved).override_failure_message("the player never stepped").is_true()
 		await TestSupport.advance_one_physics_frame(self)
-		path.append(measured.global_position - start)
+	(
+		assert_bool(measured.velocity.is_zero_approx())
+		. override_failure_message("precondition: still coasting at %s" % measured.velocity)
+		. is_true()
+	)
+	var rest := measured.global_position - start
 	await _free_arena()
-	return path
+	return rest

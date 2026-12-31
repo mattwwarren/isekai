@@ -209,8 +209,10 @@ func test_a_body_slides_along_a_wall_at_walk_speed() -> void:
 	for into: Vector2 in WALL_SIDES:
 		var track := await _push_wall(into, 45.0)
 		var late: float = track["at"][60] - track["at"][30]
-		# Half a second at walk speed.
-		var expected: float = track["walk"] * 0.5
+		# Walk speed over the ticks that ran: a stalled main loop pays back several
+		# ticks in one await.
+		var ticks: int = track["tick"][60] - track["tick"][30]
+		var expected: float = track["walk"] * ticks / Engine.physics_ticks_per_second
 		(
 			assert_float(late)
 			. override_failure_message("45 deg into %s: %.3f px over frames 31-60" % [into, late])
@@ -307,7 +309,8 @@ func _push_body(into: Vector2, degrees: float) -> Dictionary:
 
 
 ## Holds `input_direction` at `degrees` off `into`; `at` is the tangential
-## travel after each frame, `min_gap` the closest the mover came to `body`.
+## travel after each frame, `tick` the physics tick it was read on, `min_gap` the
+## closest the mover came to `body`.
 func _drive(
 	mover: Actor, into: Vector2, degrees: float, frames: int, body: Actor = null
 ) -> Dictionary:
@@ -318,19 +321,27 @@ func _drive(
 	var component := mover.movement_component
 	component.input_direction = into * cos(angle) + tangent * sin(angle)
 	var at: Array[float] = [0.0]
+	var tick: Array[int] = [Engine.get_physics_frames()]
 	var worst := 0.0
 	var min_gap := INF
 	for _frame: int in frames:
 		await TestSupport.advance_one_physics_frame(self)
 		var along := (mover.global_position - start).dot(tangent)
 		at.append(along)
+		tick.append(Engine.get_physics_frames())
 		worst = maxf(worst, absf(along))
 		if body != null:
 			var delta := (mover.global_position - body.global_position).abs()
 			min_gap = minf(
 				min_gap, maxf(delta.x, delta.y) - mover.half_extent() - body.half_extent()
 			)
-	return {"at": at, "worst_abs": worst, "min_gap": min_gap, "walk": component.max_speed()}
+	return {
+		"at": at,
+		"tick": tick,
+		"worst_abs": worst,
+		"min_gap": min_gap,
+		"walk": component.max_speed(),
+	}
 
 
 func _add_board_step_player() -> PlayerActor:
