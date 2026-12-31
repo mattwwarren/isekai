@@ -12,6 +12,12 @@ extends RefCounted
 ## bit-portable here, so the same seed gives a different, equally legal floor. A
 ## rotation's moves have no twin either, because offline there is no world to move.
 ##
+## A floor holds at most `non_grunt_cap` heavies, rares and uniques, of which at most
+## `rare_cap` are rares or uniques. Both climb with depth and are ceilings, never
+## quotas. They are applied to the drawn floor, before the chip raise: a body past
+## one becomes grunts of the same points, in the same encounter, keyed on the
+## ordinals after its drawn members (`capped_members`).
+##
 ## Every draw comes from a stream of its own, keyed on the floor, the encounter or
 ## the body (`LocalFloorGenerator.keyed_rng`). Never `Array.shuffle()`,
 ## `pick_random()` or a bare `randi()`: they read the global stream, and a floor
@@ -30,6 +36,10 @@ const MIXES: Array[String] = [GRUNTS, HEAVIES, RARE]
 const CHIP_MIXES: Array[String] = [HEAVIES, RARE]
 const RARE_GRUNTS_MIN := 1
 const RARE_GRUNTS_MAX := 4
+const NON_GRUNT_CAP_BASE := 2
+const RARE_CAP_BASE := 1
+## How many floors it takes `rare_cap` to climb by one.
+const RARE_CAP_FLOORS := 2
 ## What the floor's biased mix weighs in the draw; each other mix weighs 1.
 const BIAS_WEIGHT := 3
 const UNIQUE_CHANCE := 0.1
@@ -72,6 +82,16 @@ static func cap(floor: int) -> int:
 		if floor <= band[0]:
 			return band[1]
 	return ENCOUNTER_CAP_DEEP
+
+
+## The most heavies, rares and uniques `floor` may hold together.
+static func non_grunt_cap(floor: int) -> int:
+	return floor + NON_GRUNT_CAP_BASE
+
+
+## The most rares and uniques `floor` may hold together, within `non_grunt_cap`.
+static func rare_cap(floor: int) -> int:
+	return RARE_CAP_BASE + floor / RARE_CAP_FLOORS
 
 
 ## What one plain strike of an untrained player deals to a body at `floor`'s
@@ -148,7 +168,8 @@ static func floor_bias(seed: int, floor: int) -> String:
 static func generate(
 	seed: int, floor: int, rooms: Array[String], stat_blocks: bool, taken_names: Array
 ) -> Array:
-	var groups := _tentative(seed, floor, rooms, stat_blocks)
+	var drawn := _tentative(seed, floor, rooms, stat_blocks)
+	var groups := _apply_ceilings(drawn, seed, floor, stat_blocks)
 	if not groups.is_empty():
 		_reach_chip(groups[0])
 	var placed := {}
@@ -162,8 +183,83 @@ static func generate(
 	return spawns
 
 
-## The drawn encounters in placement order, before the chip raise: `encounter:<floor>:<n>`
-## is entry `n`, and the first is the reserved one.
+## Which members each encounter holds once `floor`'s ceilings are applied. `groups[n]`
+## is the drawn ranks of `encounter:<floor>:<n>` in member order. An ordinal below its
+## size is a drawn body that stays; one at or past it is a replacement grunt, one for
+## each point of a body taken out, so no encounter's points move.
+static func capped_members(groups: Array, floor: int) -> Array:
+	var kept := _kept_specials(groups, floor)
+	var members := []
+	for n: int in groups.size():
+		var ranks: Array = groups[n]
+		var held := []
+		var grunts := 0
+		for m: int in ranks.size():
+			if ranks[m] == "grunt" or kept.has(Vector2i(n, m)):
+				held.append(m)
+			else:
+				grunts += int(ContractFloorChecks.RANK_POINTS[ranks[m]])
+		held.append_array(range(ranks.size(), ranks.size() + grunts))
+		members.append(held)
+	return members
+
+
+## The (encounter, member) of every heavy, rare and unique the ceilings leave, as the
+## keys of a set. The reserved encounter's first is considered before any other, then
+## every rare and unique, then every heavy, each in placement and member order. The
+## reservation is stated rather than left to follow: under today's numbers the ceilings
+## always have room for that body wherever it is considered.
+static func _kept_specials(groups: Array, floor: int) -> Dictionary:
+	var reserved: Array[Vector2i] = []
+	var rares: Array[Vector2i] = []
+	var heavies: Array[Vector2i] = []
+	for n: int in groups.size():
+		for m: int in groups[n].size():
+			if groups[n][m] == "grunt":
+				continue
+			if n == 0 and reserved.is_empty():
+				reserved.append(Vector2i(n, m))
+			elif groups[n][m] == "heavy":
+				heavies.append(Vector2i(n, m))
+			else:
+				rares.append(Vector2i(n, m))
+	var kept := {}
+	var kept_rares := 0
+	for body: Vector2i in reserved + rares + heavies:
+		var rare: bool = groups[body.x][body.y] != "heavy"
+		if kept.size() >= non_grunt_cap(floor) or (rare and kept_rares >= rare_cap(floor)):
+			continue
+		kept[body] = true
+		kept_rares += int(rare)
+	return kept
+
+
+## `groups` held to the floor's ceilings: the bodies that stay as drawn, then the
+## grunts that replace the rest.
+static func _apply_ceilings(groups: Array, seed: int, floor: int, stat_blocks: bool) -> Array:
+	var ranks := groups.map(
+		func(group: Array) -> Array:
+			return group.map(func(spawn: Dictionary) -> String: return spawn["rank"])
+	)
+	var members := capped_members(ranks, floor)
+	var capped := []
+	for n: int in groups.size():
+		var group: Array = groups[n]
+		var held := []
+		for m: int in members[n]:
+			if m < group.size():
+				held.append(group[m])
+			else:
+				var room: String = group[0]["room"]
+				held.append(
+					_entry(seed, floor, room, _encounter_id(floor, n), m, "grunt", stat_blocks)
+				)
+		capped.append(held)
+	return capped
+
+
+## The encounters as drawn, in placement order, before the ceilings and the chip raise:
+## `encounter:<floor>:<n>` is entry `n`, and the first is the reserved one.
 ##
 ## Each encounter's size has a lower bound that still lets the rooms after it hold
 ## the rest, so the whole pool is placed whenever it fits. Once it is spent, every

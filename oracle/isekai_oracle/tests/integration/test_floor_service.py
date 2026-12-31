@@ -1455,6 +1455,29 @@ class TestFloorPoints:
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("floor_points_on")
+    async def test_a_floor_stored_above_the_ceilings_keeps_its_bodies(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The ceilings (#1330) limit generation; they are no rule a stored document must meet (D-FLOOR)."""
+        world = f"{WORLD}-points-above-the-ceilings"
+        with monkeypatch.context() as previous_build:
+            previous_build.setattr(encounters, "_apply_ceilings", lambda _draws, placed: placed)
+            await generate_floor(session, world, 0, seed_for_world(world))
+        document = await _stored_document(session, world, 0)
+        strong = [spawn for spawn in document["spawns"] if spawn.get("rank") in ("heavy", "rare", "unique")]
+        assert len(strong) > 2
+        stored = json.dumps(document, sort_keys=True)
+
+        again = await generate_floor(session, world, 0, seed_for_world(world))
+        read = await read_floor(session, world, 0)
+
+        assert read is not None
+        assert json.dumps(again.model_dump(mode="json"), sort_keys=True) == stored
+        assert json.dumps(read.model_dump(mode="json"), sort_keys=True) == stored
+        assert json.dumps(await _stored_document(session, world, 0), sort_keys=True) == stored
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("floor_points_on")
     async def test_a_floor_too_deep_for_its_rooms_logs_what_it_could_not_place(self, session: AsyncSession) -> None:
         world = f"{WORLD}-points-overflow"
 

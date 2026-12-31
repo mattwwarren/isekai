@@ -278,10 +278,11 @@ func test_every_gate_on_hostile_block_lies_inside_the_files_envelope() -> void:
 			var where := "seed %d floor %d" % [seed, floor]
 			var doc := LocalFloorGenerator.build(DIGEST_WORLD, floor, seed, true)
 			var encounters := _encounters(doc)
+			var ordinals := FloorFixtures.member_ordinals(doc)
 			for encounter: String in encounters:
 				for member: int in encounters[encounter].size():
 					var spawn: Dictionary = encounters[encounter][member]
-					var raw := _raw_block(seed, floor, spawn, member)
+					var raw := _raw_block(seed, floor, spawn, ordinals[encounter][member])
 					raw["archetype"] = spawn["archetype"]
 					if spawn.has(ContractFloorChecks.BLOW_TYPE_KEY):
 						raw[ContractFloorChecks.BLOW_TYPE_KEY] = spawn[
@@ -301,10 +302,11 @@ func test_every_gate_on_hostile_is_its_block_with_its_spends() -> void:
 		for floor: int in LOCAL_FLOOR_MAX + 1:
 			var doc := LocalFloorGenerator.build(DIGEST_WORLD, floor, seed, true)
 			var encounters := _encounters(doc)
+			var ordinals := FloorFixtures.member_ordinals(doc)
 			for encounter: String in encounters:
 				for member: int in encounters[encounter].size():
 					var spawn: Dictionary = encounters[encounter][member]
-					var raw := _raw_block(seed, floor, spawn, member)
+					var raw := _raw_block(seed, floor, spawn, ordinals[encounter][member])
 					var build := _bought(raw, floor, spawn)
 					var attributes: Dictionary = spawn["attributes"].duplicate()
 					if encounter == "encounter:%d:0" % floor:
@@ -328,10 +330,12 @@ func test_the_chip_raise_is_the_least_and_on_the_first_body_alone() -> void:
 		for floor: int in [3, 5, 9]:
 			var where := "seed %d floor %d" % [seed, floor]
 			var doc := LocalFloorGenerator.build(DIGEST_WORLD, floor, seed, true)
-			var chip: Array = _encounters(doc)["encounter:%d:0" % floor]
+			var reserved := "encounter:%d:0" % floor
+			var chip: Array = _encounters(doc)[reserved]
+			var ordinals: Array = FloorFixtures.member_ordinals(doc)[reserved]
 			for member: int in chip.size():
 				var spawn: Dictionary = chip[member]
-				var build := _bought(_raw_block(seed, floor, spawn, member), floor, spawn)
+				var build := _bought(_raw_block(seed, floor, spawn, ordinals[member]), floor, spawn)
 				var lift: int = spawn["attributes"]["str"] - build["attributes"]["str"]
 				if member > 0:
 					assert_int(lift).override_failure_message(where).is_equal(0)

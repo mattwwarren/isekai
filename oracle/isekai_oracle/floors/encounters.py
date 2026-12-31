@@ -19,7 +19,12 @@ chamber:
 * the first encounter placed is reserved: at least ``CHIP_MIN_POINTS`` points,
   with a heavy or a rare in it, and pressing at least ``CHIP_PRESSURE`` on a
   neutral ``con``, so every floor holds one fight the player cannot shrug off
-  (``_reach_chip``).
+  (``_reach_chip``);
+* a floor holds at most ``non_grunt_cap`` heavies, rares and uniques, of which
+  at most ``rare_cap`` are rares or uniques. Both climb with depth alone and are
+  ceilings, never quotas. They are applied to the drawn floor, before the chip
+  raise: a body past one becomes grunts of the same points, in the same
+  encounter, keyed on the ordinals after its drawn members (``capped_members``).
 
 The size of each encounter has a lower bound that still lets the rooms after it
 hold the rest, so the whole pool is placed whenever it fits; when it does not,
@@ -81,6 +86,10 @@ CHIP_PRESSURE = 2.0
 """The pressure at which a hit chips through a block: the twin of the game's ``Clash.CHIP_PRESSURE``."""
 RARE_GRUNTS_MIN = 1
 RARE_GRUNTS_MAX = 4
+NON_GRUNT_CAP_BASE = 2
+RARE_CAP_BASE = 1
+RARE_CAP_FLOORS = 2
+"""How many floors it takes ``rare_cap`` to climb by one."""
 BIAS_WEIGHT = 3
 """What the floor's biased mix weighs in the draw; each other mix weighs 1."""
 UNIQUE_CHANCE = 0.1
@@ -142,6 +151,16 @@ def floor_pool(floor: int, shift: float = 0.0) -> int:
 def encounter_cap(floor: int) -> int:
     """The most points one encounter on ``floor`` may hold."""
     return next((cap for last_floor, cap in ENCOUNTER_CAPS if floor <= last_floor), ENCOUNTER_CAP_DEEP)
+
+
+def non_grunt_cap(floor: int) -> int:
+    """The most heavies, rares and uniques ``floor`` may hold together. Depth alone sets it, never a shift."""
+    return floor + NON_GRUNT_CAP_BASE
+
+
+def rare_cap(floor: int) -> int:
+    """The most rares and uniques ``floor`` may hold together, within ``non_grunt_cap``."""
+    return RARE_CAP_BASE + floor // RARE_CAP_FLOORS
 
 
 def expected_strike(floor: int) -> int:
@@ -222,14 +241,73 @@ def generate_encounters(
     if curves.is_boss_floor(floor):
         return []
     draws = _Draws(seed, floor, stat_blocks, moves.answer if stat_blocks else None)
-    placed, chip_room = _tentative(draws, rooms, moves.shift)
+    drawn, chip_room = _tentative(draws, rooms, moves.shift)
+    placed = _apply_ceilings(draws, drawn)
     if chip_room is not None:
         placed[chip_room] = _reach_chip(placed[chip_room])
     return [spawn for room in rooms for spawn in placed.get(room, [])]
 
 
+def capped_members(groups: Sequence[Sequence[Rank]], floor: int) -> list[list[int]]:
+    """Which members each encounter holds once ``floor``'s ceilings are applied.
+
+    ``groups[n]`` is the drawn ranks of ``encounter:<floor>:<n>`` in member
+    order. An ordinal below its length is a drawn body that stays; one at or past
+    it is a replacement grunt, one for each point of a body taken out, so no
+    encounter's points move.
+    """
+    kept = _kept_specials(groups, floor)
+    members: list[list[int]] = []
+    for n, ranks in enumerate(groups):
+        excess = [m for m, rank in enumerate(ranks) if rank != "grunt" and (n, m) not in kept]
+        grunts = sum(RANK_POINTS[ranks[m]] for m in excess)
+        members.append(
+            [m for m in range(len(ranks)) if m not in excess] + list(range(len(ranks), len(ranks) + grunts))
+        )
+    return members
+
+
+def _kept_specials(groups: Sequence[Sequence[Rank]], floor: int) -> set[tuple[int, int]]:
+    """The ``(encounter, member)`` of every heavy, rare and unique the ceilings leave.
+
+    The reserved encounter's first is considered before any other, then every
+    rare and unique, then every heavy, each in placement and member order. The
+    reservation is stated rather than left to follow: under today's numbers the
+    ceilings always have room for that body wherever it is considered.
+    """
+    specials = [(n, m) for n, ranks in enumerate(groups) for m, rank in enumerate(ranks) if rank != "grunt"]
+    reserved = [(n, m) for n, m in specials if n == 0][:1]
+    others = [body for body in specials if body not in reserved]
+    rares = [(n, m) for n, m in others if groups[n][m] != "heavy"]
+    heavies = [(n, m) for n, m in others if groups[n][m] == "heavy"]
+    kept: set[tuple[int, int]] = set()
+    kept_rares = 0
+    for n, m in reserved + rares + heavies:
+        rare = groups[n][m] != "heavy"
+        if len(kept) >= non_grunt_cap(floor) or (rare and kept_rares >= rare_cap(floor)):
+            continue
+        kept.add((n, m))
+        kept_rares += rare
+    return kept
+
+
+def _apply_ceilings(draws: _Draws, placed: dict[str, list[Spawn]]) -> dict[str, list[Spawn]]:
+    """``placed`` held to the floor's ceilings: the bodies that stay, as drawn, then the replacement grunts."""
+    ranks = [[spawn.rank for spawn in group if spawn.rank is not None] for group in placed.values()]
+    members = capped_members(ranks, draws.floor)
+    return {
+        room: [
+            group[m] if m < len(group) else _entry(draws, room, _encounter_id(draws.floor, n), m, "grunt")
+            for m in members[n]
+        ]
+        for n, (room, group) in enumerate(placed.items())
+    }
+
+
 def _tentative(draws: _Draws, rooms: Sequence[str], shift: float) -> tuple[dict[str, list[Spawn]], str | None]:
-    """The drawn encounters by room, in placement order, before the chip raise, and the reserved one's room.
+    """The encounters as drawn, by room in placement order, before the ceilings and the chip raise.
+
+    With them comes the reserved encounter's room.
 
     There is no reserved room when there is no room at all, or when the pool is
     too small for ``CHIP_MIN_POINTS``.
