@@ -345,6 +345,12 @@ func _ready() -> void:
 	# collision without also dropping collision with the room walls.
 	collision_layer = PhysicsLayers.ACTOR
 	collision_mask = PhysicsLayers.ACTOR_AND_WALL
+	# Top-down (D-MOVE): no side of a body is a floor. Grounded mode treats a body
+	# below as a moving platform and one above as a ceiling that hands on its
+	# velocity, so one actor's step moves another (#1333).
+	motion_mode = MOTION_MODE_FLOATING
+	# Slide at any angle, as before; floating's default stops inside 15 degrees.
+	wall_min_slide_angle = 0.0
 	# Starting the animation already settled on the HP the body spawned with,
 	# so a square that opens on less than full HP does not play a hit it never
 	# took on its first frame.
