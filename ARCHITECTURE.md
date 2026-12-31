@@ -170,6 +170,41 @@ malformed or contract-invalid floor document still fails at once.
 Recorded directly, 2026-09-20: `5468bc4`, `a3af9bb`, and
 [the 2026-09-19 touch and network report](docs/playtests/2026-09-19-touch-network.md);
 confirmed by the operator.
+Recorded directly, 2026-12-31: the operator's decision of 2026-12-27
+([#1322](https://github.com/mattwwarren/isekai/issues/1322#issuecomment-8127035218)),
+shipped in PR #1327 (`6bbbd54c`). It narrows one case only, a client whose run a
+dedicated host has ended: for that client's drop it replaces "shows its
+status, and reconnects with a capped backoff" above. Once the host has put such a
+player on Game Over, that player stays there until choosing to rejoin, and a
+connection that drops from that screen leaves the screen up and is not
+reconnected. Another player starting again neither admits them nor closes their
+screen, and they do not block progress. After a full wipe the first player to
+restart or join starts one new run on floor zero; a later rejoin is an ordinary
+late join into the active run and resets nothing. A run that ends `returned` is
+held the same way. A player who drops while their run is still going reconnects
+as above, and leaving during a death beat does not undo the death (D-DEATH).
+D-RUN's abandoned record is unchanged. The death-beat rule above holds on
+every authority, listen servers and bot runs included; their restart is as
+before.
+Safety rule: a dedicated host with an oracle link starts the new run only after
+the oracle has acknowledged the ended run's close (D-RUN, D-WHEEL), even if its
+socket drops, and admits nobody until the new floor zero has loaded. A timeout
+never authorizes admission to a stale floor: ruling PF-48ed47ec-2, in the same
+comment, rejected a 5 s bypass. A dedicated host with no oracle link has no
+close to wait for. A listen server's restart is unchanged: it waits at most 2
+seconds (tuning) for the acknowledgement and then reloads anyway. On a
+dedicated host the two ends differ. A joining client's wait for its body is
+bounded: after `GameBootstrap.CLIENT_SPAWN_GIVE_UP_S` (20 seconds, tuning) it
+drops the connection, reconnects after its backoff delay and, if the host still
+cannot admit it, is held again. The dedicated host's wait for the
+acknowledgement has no deadline.
+Known open implementation defect, not a decision
+([#1334](https://github.com/mattwwarren/isekai/issues/1334)): the host has no
+bounded recovery of its own, and a close that was never enqueued can never be
+acknowledged, so only a host restart clears it. D-AUTH and D-WALL stand, and
+that ticket tracks bringing the host in line with them.
+Evidence: PR #1327, whose `scripts/wipe-proof.sh` passed 10 of 10 on
+`7fd300b0`.
 
 ### D-MOVE — Momentum-based movement
 Movement is velocity plus friction on `CharacterBody2D` from the first
