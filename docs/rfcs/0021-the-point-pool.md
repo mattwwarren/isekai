@@ -1,6 +1,6 @@
 # RFC 0021 — The point pool
 
-**Status:** filed under [v0.18.0](https://github.com/mattwwarren/isekai/milestone/19). The operator approved the design on 2026-12-22. RFC 0020's C1 (#1228) merged in #1273.
+**Status:** shipped — [v0.18.0](https://github.com/mattwwarren/isekai/milestone/19), issues #1277–#1292 (+#1274 and the follow-ups #1299, #1300, #1306, #1314, #1320, #1322, #1330); C1 #1292; open remainder: #611 (hostiles seen overlapping and vibrating, cause unconfirmed; moved out of the milestone on 2026-12-31)
 
 ## Summary
 
@@ -106,6 +106,15 @@ that #1228 rewords first.
 These are proposals until an `ARCHITECTURE.md` pull request merges (C1). Each is
 reversible at ticket hardening if the code contradicts it. Every number is a
 starting value and tuning, not contract.
+
+C1 (#1292) carries D-FLOORPOINTS through D-POINTLATER into `ARCHITECTURE.md` as
+shipped. `ARCHITECTURE.md` records the shipped balance numbers, and they remain
+tuning, not contract. Where a shipped value differs from the text below,
+`ARCHITECTURE.md` says what shipped: a rare or unique falls to 3 clean strikes,
+not 5, and reacts at 2 and 1 times its row, not 4 and 2 (#1320), and a newly
+generated floor holds at most `floor + 2` heavies, rares and uniques, at most
+`1 + floor // 2` of them rare or unique (#1330). The text below is the design as
+approved.
 
 - **D-FLOORPOINTS — A floor spends a pool of points on its ordinary hostiles.** The pool grows with depth (starting `20 + 2 * floor`, near today's 21 bodies on a generated floor zero) and is spent on encounters until it is empty or placement runs out; what cannot be placed is dropped and logged, never squeezed in. The floor document states the points it placed as `point_total`. A boss floor has no pool, and a bravest is outside it. A bravest's room is taken out of placement before the pool is spent, so no point is lost to it. This rewords D-CADENCE's "every other chamber keeps its spawn": a chamber may now stand empty. D-BRAVEST is unchanged. This takes up RFC 0005's D-POOL and replaces it. The pool is not in the player's attribute points: one of those moves strike damage by about 2%, too little to define a body.
 - **D-ENCOUNTER — An encounter is a group with an id, and a room is only where it stands.** Each encounter draws one of three mixes: grunts, heavies with or without grunts, or one rare with one to four grunts. A floor draws one bias that makes one mix likelier; every mix stays possible. An encounter holds at most 4 points on floors zero and one, 6 on floors two to four, and 7 deeper. Every floor with a pool has one encounter of at least 4 points, holding a heavy or a rare, whose summed pressure against a neutral `con` reaches the chip threshold; if attribute draws leave it short, its largest body's `str` is raised by the least that suffices, with no further draw. All draws use keyed streams of their own (D-FLOOR). Membership is authoring and measurement: it changes no aggro, turn or resolution rule (D-GROUP and D-TURN unchanged).
