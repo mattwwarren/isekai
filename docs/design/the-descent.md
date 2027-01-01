@@ -1,6 +1,6 @@
 # The Descent — what a turn can become
 
-Design vision · 1 January 2027 · Discovery and discussions 1–4 of 6 complete
+Design vision · 1 January 2027 · Discovery and discussions 1–5 of 6 complete
 
 > By floor five, a player who put twenty points into dexterity should be able to
 > draw a turn that a player who put twenty into strength couldn't execute.
@@ -23,10 +23,11 @@ Both players made a plan. Both could have died getting it wrong.
    a patrol and a player through the same breach on one continuous clock.
 4. [Instinct, magic and skill development](descent-instinct.md) follows an
    extraordinary stride from first sensation to a technique you can repeat.
-5. [Multiplayer and intervention](#next-discussion) is next.
-6. Bot evaluation and human playtesting.
+5. [Multiplayer and intervention](descent-multiplayer.md) follows two
+   companions through a failed breach and back to the village.
+6. [Bot evaluation and human playtesting](#next-discussion) is next.
 
-The first four discussions settled conceptual direction. Their notes refine the
+The first five discussions settled conceptual direction. Their notes refine the
 discovery examples below. Benchmarks are hypotheses to test.
 [ARCHITECTURE.md](../../ARCHITECTURE.md) remains the contract. Implementation,
 tuning, changes to standing decisions and release scope require separate work.
@@ -219,6 +220,11 @@ One launches an enemy into the other's path. A protector saves time to shield
 an ally. Enemy formations can have protectors too. Familiarity predicts a
 partner's habits without granting access to their private plan.
 
+[Thought Acceleration](descent-multiplayer.md#thought-acceleration) can let
+two fighters experience an entire exchange before a companion can respond.
+The party can wait for them. Back in the village, the three can compare
+memories and practice what they discovered together.
+
 ## The false bottom
 
 On the way to five, learn to survive. By five, recognize the build. Meeting
@@ -347,32 +353,32 @@ shorthand. It has no standing entry.
 Copy this prompt into a session on the design branch.
 
 ```text
-Use ideate's Survey path to continue The Descent, discussion 5 of 6,
-multiplayer and intervention. Discovery and discussions 1–4 are complete.
+Use ideate's Survey path to continue The Descent, discussion 6 of 6,
+bot evaluation and human playtesting. Discovery and discussions 1–5 are complete.
 On design/descent-vision read these files in docs/design/:
 the-descent.md, descent-combat.md, descent-progression.md,
-descent-battlefield.md and descent-instinct.md.
+descent-battlefield.md, descent-instinct.md and descent-multiplayer.md.
 
-Survey current main independently. Read CLAUDE.md and ARCHITECTURE.md.
-Trace how host and guests submit actions, how the authority orders them,
-what each player can see and what happens when someone waits, disconnects
-or rejoins. Check prepared defenses, reactions and shared pauses today.
+Survey current main independently. Read CLAUDE.md, ARCHITECTURE.md and
+docs/playtests/2026-12-24-1291-point-pool.md. Trace what the full-run bot
+can perceive, choose and measure, how replay and the balance simulator
+differ, and what the existing trials and human playtest actually establish.
 
-Return to the closed door, guard and patrol. Compare a starter with my
-floor-five build with 20 Dexterity and 1 Strength placed. I'm about to
-breach. A healer wants to reinforce my shoulder at impact. I've declined
-magic for myself. Start with what each of us can see, share and authorize
-before we commit. Then let the door hold or the guard react early.
+Start with my floor-five build with 20 Dexterity and 1 Strength placed.
+How would we tell whether I became the fast attacker I wanted to be?
+Compare a starter, equal-budget alternatives and an unspent control.
+Separate what fits, what gets attempted, what lands and what the player
+can recognize. Account for pilot policy, growth, equipment and roster drift.
 
-Explore prepared help, earned intervention, conflicting actions, joint
-mastery and what each of us remembers afterward. Bound reaction chains
-and waits. Preserve private plans, limited perception, player choice,
-one shared timeline and solo pace.
+Return to the closed door, guard, patrol and healer. Explore controlled
+encounters, full descents and human play. Include failed plans, the stationary
+counterfighter, subjective time, intervention, party waits and solo pace.
+What needs a human witness? What evidence would change our minds?
 
 Lead with findings. Ask one concrete question at a time, with three named
 options, tradeoffs and a recommendation. Design discussion only. Leave
-milestone 19, its demo, tuning and workers alone. No implementation,
-RFC or tickets.
+milestone 19, its demo, tuning and workers alone. No experiments,
+implementation, RFC or tickets.
 ```
 
 ## Discovery survey

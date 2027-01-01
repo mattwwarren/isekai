@@ -145,9 +145,9 @@ keep costly ones manual or ignore others. Automation inherits the character's
 blind spots. It never acquires hidden information or overrides the player's
 instructions.
 
-For discussion 5, bound chains so time advances, resolve competing interventions,
-protect hidden information during shared pauses and revisit multiplayer
-timeouts. Measure prompt frequency. A master should still enjoy ordinary rooms.
+[Multiplayer and intervention](descent-multiplayer.md) follows competing
+interrupts through a shared pause and separates deliberation from absence.
+Measure prompt frequency. A master should still enjoy ordinary rooms.
 
 ## What needs reconciliation with the game
 

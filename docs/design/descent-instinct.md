@@ -180,4 +180,4 @@ At main `6ae1697b`, these are design directions. The
   validated [effects](../../contract/schema/effect.json) on fixed verbs
   (D-GEN, D-READ, D-SOURCE). Broader laws exceed D-GROW and D-LEAN today.
 
-Next discuss [Multiplayer and intervention](the-descent.md#next-discussion).
+Next read [Multiplayer and intervention](descent-multiplayer.md).
