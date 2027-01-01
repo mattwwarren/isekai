@@ -1,6 +1,6 @@
 # The Descent — what a turn can become
 
-Design vision · 31 December 2026 · Discovery complete
+Design vision · 31 December 2026 · Discovery and discussions 1–2 of 6 complete
 
 > By floor five, a player who put twenty points into dexterity should be able to
 > draw a turn that a player who put twenty into strength couldn't execute.
@@ -13,10 +13,21 @@ sequence. A companion at the door might only see where the first fighter landed.
 
 Both players made a plan. Both could have died getting it wrong.
 
-This document records the direction agreed in discovery. The scenes illustrate
-how it could feel. Benchmarks are hypotheses to test. [ARCHITECTURE.md](../../ARCHITECTURE.md)
-remains the contract. No new mechanics, tuning, release scope or implementation
-have been approved here.
+## Reading order
+
+1. [Combat timeline and action economy](descent-combat.md) records the shared
+   window, what survives a broken plan and when someone can intervene.
+2. [Attributes and progression](descent-progression.md) records seven attributes,
+   four resources and how an ambitious mistake becomes a practiced technique.
+3. [Battlefield and enemy awareness](#next-discussion) is next. Start at a door.
+4. Instinct, magic and skill development.
+5. Multiplayer and intervention.
+6. Bot evaluation and human playtesting.
+
+The first two discussions settled conceptual direction. Their notes refine the
+discovery examples below. Benchmarks are hypotheses to test.
+[ARCHITECTURE.md](../../ARCHITECTURE.md) remains the contract. Implementation,
+tuning, changes to standing decisions and release scope require separate work.
 
 ## What to protect
 
@@ -68,12 +79,11 @@ responses execute as charted. Rare, earned opportunities for conscious
 intervention pause the shared timeline. Only a character who can perceive and
 reach the event can meaningfully intervene.
 
-**A case to work through.** Dash, strike a grunt, move through its square,
-shock the heavy, then dodge. The grunt counters and stays put. Did the counter
-break motion? Is the path blocked? Does the dodge still happen? A missed swing,
-a stumble and displacement should have distinguishable consequences. Which
-later actions survive, how recovery consumes time and how simultaneous events
-break ties are open. Keep the player responsible for the original commitment.
+**A broken plan.** Dash, strike a grunt, move through its square, shock the
+heavy, then dodge. The grunt counters and stays put. The blocked step spends
+time. A breakpoint can skip the attack on the heavy. The independently
+scheduled dodge still depends on readiness. See [what survives a broken
+plan](descent-combat.md#what-survives-a-broken-plan).
 
 ### Starting benchmarks
 
@@ -126,11 +136,11 @@ faces heavy hitters and learns to return their force. The other holds a doorway
 and learns to redirect blows across a crowd. Each should recognize their own
 history in the result. The named moves are examples, never guaranteed grants.
 
-### Seven attributes to explore
+### Seven attributes
 
 Keep Strength, Dexterity, Constitution, Wisdom, Charisma and Luck. Add
 Intelligence as a distinct design direction. Test the split against real choices
-before settling formulas. Potential roles include force for Strength, movement
+before settling formulas. Roles include force for Strength, movement
 and cadence for Dexterity, resilience and follow-through for Constitution,
 influence for Charisma and uncertain outcomes for Luck.
 
@@ -161,6 +171,13 @@ patrols to make range, speed, stealth and elements matter. The first descent
 retains its clear requirement. Sneaking past a group can buy position or a
 better moment to negotiate. Hostiles still need to be defeated or made
 non-hostile before the floor clears.
+
+Start world interaction with **doors**. Consider listening, opening, locking,
+forcing, breaking, barricading and preparing an ambush. The list supplies
+examples for discussion. A strong, fast fighter could breach a door and get
+two hits in before anyone responds, or bounce off it and alert the room.
+Keep walls intact. General material simulation, structural collapse and
+destructible floors are outside this starting scope.
 
 Enemies perceive individually, draw conclusions and communicate. A guard could
 see a fallen companion, investigate, then try to raise an alarm. A fast player
@@ -263,15 +280,73 @@ guarantee the same roster across versions.
    in suggestions? Can they follow a companion's intervention? Measure
    planning burden and ask whether they want another floor.
 
-## Where detailed design starts
+### Lives outside the descent
 
-Start with one commitment window. Then revisit attributes and progression,
-the battlefield and enemy awareness, instinct and magic, multiplayer and
-intervention, and the broader bot evaluation. Carry the floor-five comparison
-through every discussion.
+Eventually recovery could give someone a reason to try a different life.
+An injured adventurer might undertake suitable work at a desk or a forge.
+Time spent learning metalwork could later reveal a weakness in an opponent's
+armor. A merchant could learn to negotiate, a guard to cooperate, a retired
+fighter to forge better weapons. Let occupations emerge through activity.
+Keep employment and extended downtime optional and outside the first descent.
 
-The following are boundaries on current main at `1da6beb9`. Recheck them as
-design proceeds.
+### What should the next world learn?
+
+Imagine healers discover how to draw life from the land. They conquer death
+and eventually drain the world dry. A successor might inherit warnings in
+its stories, life that resists the transfer, or predators attracted to the
+residue. Preserve the possibility of extraordinary healing. One disastrous
+world can be a great story. The same trivial exploit ending every world calls
+for a closer look at the underlying rule.
+
+Separate inherent variation, consequences of history and deliberate balance
+corrections. Give builds occasions to show what they can do. A fleeing
+messenger can reveal speed better than a longer enemy health bar. Check
+stacked changes, runaway loops and investments that never pay off.
+
+**Operator control is the starting assumption.** The open-source deployment
+could make autonomy configurable. Options discussed include fixed laws with
+fresh seeds, operator review of proposed changes, automatic changes inside
+operator limits and experimental autonomy within a validated grammar. Keep
+these as possible future modes. No unattended rotation policy or objective
+for the universe was settled. Consider inspectable histories of causes,
+changes and outcomes, and forks to compare different successors.
+
+On main at `6ae1697b`, D-WHEEL turns on a wipe, D-MEMORY bounds the record,
+and D-GROW and D-LEAN constrain mechanical changes. A world ending through
+prosperity or catastrophe is a future question. “D-WORLD” was conversational
+shorthand. It has no standing entry.
+
+## Next discussion
+
+Copy this prompt into a session on the design branch.
+
+```text
+Use ideate's Survey path to continue The Descent, discussion 3 of 6,
+battlefield and enemy awareness. Read docs/design/the-descent.md,
+docs/design/descent-combat.md and docs/design/descent-progression.md
+on design/descent-vision. Survey current main separately. Check CLAUDE.md,
+ARCHITECTURE.md and how detection, grouping, movement, observation,
+combat entry and floor clearing work today.
+
+Start with one closed door, a guard behind it and a patrol that can raise
+an alarm. Draw the same room for a starter and my floor-five build with
+20 Dexterity and 1 Strength placed. Compare listening and opening quietly
+with a running breach. Show what each actor sees, hears, infers and can
+communicate on the shared clock. Can I earn two surprise hits? What if
+the door holds? Separate what I can predict from what actually happens.
+
+Lead with findings. Ask one concrete question at a time, with three named
+options, tradeoffs and a recommendation. Keep doors as the first world
+interaction, walls intact and the floor 0–10 clear requirement. Protect
+solo pace. Design discussion only. Leave milestone 19, its demo, tuning
+and workers alone. No implementation, RFC or tickets.
+```
+
+## Discovery survey
+
+These boundaries were recorded at `1da6beb9` before discussions 1 and 2.
+Recheck them as design proceeds. Carry the floor-five comparison through
+every discussion.
 
 - **Time.** D-TURN spends one decision on a verb or step. D-CLOCK and D-ORDER
   schedule bodies in one queue. D-SPEED reads spawn speed. D-PACE separates
