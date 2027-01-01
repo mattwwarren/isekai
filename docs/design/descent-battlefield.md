@@ -179,4 +179,4 @@ alongside shared clash feedback (D-READOUT). Keep the fixed verbs in view
 when mapping door interactions (D-VERBS), walkable routes under D-FLOOR
 and the [floor clear](../../game/scenes/arena.gd) under D-SOCIAL.
 
-Next discuss [Instinct, magic and skill development](the-descent.md#next-discussion).
+Next read [Instinct, magic and skill development](descent-instinct.md).

@@ -1,6 +1,6 @@
 # The Descent — what a turn can become
 
-Design vision · 1 January 2027 · Discovery and discussions 1–3 of 6 complete
+Design vision · 1 January 2027 · Discovery and discussions 1–4 of 6 complete
 
 > By floor five, a player who put twenty points into dexterity should be able to
 > draw a turn that a player who put twenty into strength couldn't execute.
@@ -21,11 +21,12 @@ Both players made a plan. Both could have died getting it wrong.
    four resources and how an ambitious mistake becomes a practiced technique.
 3. [Battlefield and enemy awareness](descent-battlefield.md) follows a guard,
    a patrol and a player through the same breach on one continuous clock.
-4. [Instinct, magic and skill development](#next-discussion) is next.
-5. Multiplayer and intervention.
+4. [Instinct, magic and skill development](descent-instinct.md) follows an
+   extraordinary stride from first sensation to a technique you can repeat.
+5. [Multiplayer and intervention](#next-discussion) is next.
 6. Bot evaluation and human playtesting.
 
-The first three discussions settled conceptual direction. Their notes refine the
+The first four discussions settled conceptual direction. Their notes refine the
 discovery examples below. Benchmarks are hypotheses to test.
 [ARCHITECTURE.md](../../ARCHITECTURE.md) remains the contract. Implementation,
 tuning, changes to standing decisions and release scope require separate work.
@@ -126,9 +127,10 @@ These avenues answer different questions about the same action.
 - **Mastery** gives everyone who practices a capability a path to new ways of
   using it. Combining actions or recovering during a sequence can change what
   fits in a turn.
-- **Evolution and fusion** make that expertise individual. The Oracle can
-  develop a practiced pattern into a distinctive technique and combine skills
-  used together. Avoid prescribing the same progression tree for every duelist.
+- **Evolution and fusion** make that expertise individual. Habits, chosen
+  refinements and personal ambitions shape evolution. Fusion preserves both
+  parents. What limits execution is the complexity of the resulting technique
+  and what the body and universe can sustain. A long lineage can yield one cut.
 - **Magic** can alter the body's limits, an opponent or the environment.
   Purely physical mastery can also produce feats worth retelling.
 
@@ -136,6 +138,14 @@ For example, two players learn to parry and strike in one motion. One habitually
 faces heavy hitters and learns to return their force. The other holds a doorway
 and learns to redirect blows across a crowd. Each should recognize their own
 history in the result. The named moves are examples, never guaranteed grants.
+
+**Recognition is automatic. Development is selective.** The chart shows
+your plan and a few possibilities that come naturally to you. At level-up,
+the Oracle can name a pattern, refine it or reveal an unexpected application.
+Keep unchosen discoveries available for experimentation. Reflection compares
+intent with what you perceived. Later, meditation and training can give you
+room to set ambitions and explore connections. See [how the player finds
+out](descent-instinct.md#how-the-player-finds-out).
 
 ### Seven attributes
 
@@ -217,12 +227,20 @@ player should have a complete adventure worth repeating. Defeating the boss
 poses the question that matters most. Do you take what you've earned back up
 through the refilled floors, or find out what you're becoming?
 
-Magic can begin as something you do unknowingly. A desperate sprint carries
-you farther than expected. Later you recognize the sensation, reproduce it
-and learn to reinforce your legs deliberately. Awakening should be possible
-early, unusual before ten and increasingly encouraged by deeper environments.
-Some complete boss runs will never encounter it. A physical specialist can
-keep descending without choosing conscious magic.
+**Magic is opt-in.** A desperate sprint carries you farther than expected.
+Instinct remembers a sensation. You can pursue it, decline and return to it
+floors later, or keep developing extraordinary physical capabilities alone.
+Declining sacrifices nothing. After opting in, you might reinforce your legs
+unconsciously before learning to direct it. A physical master can bring a
+lifetime of technique to that discovery. Awakening should be possible early,
+unusual before ten and increasingly encouraged by deeper environments.
+Some complete boss runs will never encounter it.
+
+Understanding transfers. You can try applying a principle discovered in
+your legs to your fist. Mastery gives finer control. Experiments cost time
+and attention, even in a cleared room. A healer who learned to strengthen
+bones might work out how to reinforce a companion's shoulder at impact.
+The pair might call it *Explode Door*.
 
 All builds can discover magic. A warrior might reinforce a stance, a scout
 suppress their presence, a protector strengthen an ally, or a duelist weaken
@@ -304,6 +322,13 @@ corrections. Give builds occasions to show what they can do. A fleeing
 messenger can reveal speed better than a longer enemy health bar. Check
 stacked changes, runaway loops and investments that never pay off.
 
+Keep shared foundations with configurable physical and magical laws. A
+revolution can introduce new functionality or redistribute power by changing
+how momentum transfers or how long mana persists. A technique central to
+an entire fighting style might stop working. Generating new laws within
+validated limits is a longer-term ambition. See [what a revolution can
+change](descent-instinct.md#what-a-revolution-can-change).
+
 **Operator control is the starting assumption.** The open-source deployment
 could make autonomy configurable. Options discussed include fixed laws with
 fresh seeds, operator review of proposed changes, automatic changes inside
@@ -322,23 +347,27 @@ shorthand. It has no standing entry.
 Copy this prompt into a session on the design branch.
 
 ```text
-Use ideate's Survey path to continue The Descent, discussion 4 of 6,
-instinct, magic and skill development. Discovery and discussions 1–3
-are complete. On design/descent-vision read docs/design/the-descent.md,
-docs/design/descent-combat.md, docs/design/descent-progression.md and
-docs/design/descent-battlefield.md.
+Use ideate's Survey path to continue The Descent, discussion 5 of 6,
+multiplayer and intervention. Discovery and discussions 1–4 are complete.
+On design/descent-vision read these files in docs/design/:
+the-descent.md, descent-combat.md, descent-progression.md,
+descent-battlefield.md and descent-instinct.md.
 
 Survey current main independently. Read CLAUDE.md and ARCHITECTURE.md.
-Trace how actions become motifs, proficiency, invented skills, evolution
-and fusion. Check infusion, mana, effects and the Oracle's role today.
+Trace how host and guests submit actions, how the authority orders them,
+what each player can see and what happens when someone waits, disconnects
+or rejoins. Check prepared defenses, reactions and shared pauses today.
 
 Return to the closed door, guard and patrol. Compare a starter with my
-floor-five build with 20 Dexterity and 1 Strength placed. After repeated
-running breaches, one carries me farther than I thought possible. Start
-with what I notice, what instinct might suggest next time and what I can
-deliberately repeat. Explore physical mastery, unconscious reinforcement
-and conscious magic. Keep a purely physical path viable. Preserve player
-choice, limited perception, the shared timeline and solo pace.
+floor-five build with 20 Dexterity and 1 Strength placed. I'm about to
+breach. A healer wants to reinforce my shoulder at impact. I've declined
+magic for myself. Start with what each of us can see, share and authorize
+before we commit. Then let the door hold or the guard react early.
+
+Explore prepared help, earned intervention, conflicting actions, joint
+mastery and what each of us remembers afterward. Bound reaction chains
+and waits. Preserve private plans, limited perception, player choice,
+one shared timeline and solo pace.
 
 Lead with findings. Ask one concrete question at a time, with three named
 options, tradeoffs and a recommendation. Design discussion only. Leave
