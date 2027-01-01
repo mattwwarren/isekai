@@ -1,6 +1,6 @@
 # The Descent — what a turn can become
 
-Design vision · 1 January 2027 · Discovery and discussions 1–5 of 6 complete
+Design vision · 1 January 2027 · Discovery and all six discussions complete
 
 > By floor five, a player who put twenty points into dexterity should be able to
 > draw a turn that a player who put twenty into strength couldn't execute.
@@ -25,9 +25,10 @@ Both players made a plan. Both could have died getting it wrong.
    extraordinary stride from first sensation to a technique you can repeat.
 5. [Multiplayer and intervention](descent-multiplayer.md) follows two
    companions through a failed breach and back to the village.
-6. [Bot evaluation and human playtesting](#next-discussion) is next.
+6. [Bot evaluation and human playtesting](descent-evaluation.md) asks what
+   the fighter can do, what the player enjoys and what they dream of trying next.
 
-The first five discussions settled conceptual direction. Their notes refine the
+The six discussions settled conceptual direction. Their notes refine the
 discovery examples below. Benchmarks are hypotheses to test.
 [ARCHITECTURE.md](../../ARCHITECTURE.md) remains the contract. Implementation,
 tuning, changes to standing decisions and release scope require separate work.
@@ -300,10 +301,11 @@ guarantee the same roster across versions.
    dominant strategies, dead investments and loops that deny all response.
    Different builds should excel in different rooms. Equal win rates aren't
    the goal.
-3. **Human play.** Can players tell what their points bought from the path
-   they can draw? Can they tell why it broke? Do they recognize their habits
-   in suggestions? Can they follow a companion's intervention? Measure
-   planning burden and ask whether they want another floor.
+3. **Human play.** Play through the first boss if you can. Ask what the
+   player understood and wanted to try. Give them a playground, starting
+   with the character they earned, then let them invent freely. Take the
+   invention into unfamiliar rooms. [Dreaming](descent-evaluation.md#dreaming)
+   brings part of that experience into solo reflection.
 
 ### Lives outside the descent
 
@@ -344,41 +346,58 @@ for the universe was settled. Consider inspectable histories of causes,
 changes and outcomes, and forks to compare different successors.
 
 On main at `6ae1697b`, D-WHEEL turns on a wipe, D-MEMORY bounds the record,
-and D-GROW and D-LEAN constrain mechanical changes. A world ending through
-prosperity or catastrophe is a future question. “D-WORLD” was conversational
+and D-GROW and D-LEAN constrain mechanical changes. Discussion 6 extends the
+[vision for the Wheel](descent-evaluation.md#let-players-break-the-world)
+to worlds that reach other conclusions, including deliberate destruction.
+How to recognize those endings remains open. “D-WORLD” was conversational
 shorthand. It has no standing entry.
 
-## Next discussion
+## Implementation readiness review
 
 Copy this prompt into a session on the design branch.
 
 ```text
-Use ideate's Survey path to continue The Descent, discussion 6 of 6,
-bot evaluation and human playtesting. Discovery and discussions 1–5 are complete.
-On design/descent-vision read these files in docs/design/:
+Use ideate's Survey path to take The Descent from six completed design
+discussions to an implementation-ready first increment and a dependency
+map for the rest. Start on design/descent-vision. In docs/design/ read
 the-descent.md, descent-combat.md, descent-progression.md,
-descent-battlefield.md, descent-instinct.md and descent-multiplayer.md.
+descent-battlefield.md, descent-instinct.md, descent-multiplayer.md and
+descent-evaluation.md. Preserve settled intent. Treat illustrative timings
+and benchmarks as hypotheses. Check for contradictions across all seven.
 
-Survey current main independently. Read CLAUDE.md, ARCHITECTURE.md and
-docs/playtests/2026-12-24-1291-point-pool.md. Trace what the full-run bot
-can perceive, choose and measure, how replay and the balance simulator
-differ, and what the existing trials and human playtest actually establish.
+Fetch origin/main independently. Record both SHAs and check what changed
+since 6ae1697b. Read current CLAUDE.md, ARCHITECTURE.md, project config,
+relevant RFCs, glossary, playtests (especially 2026-12-24-1291-point-pool),
+evaluations and active work. Trace actual Godot, Oracle, contract, UI,
+network, persistence, bot, replay and CI paths, including tests and fixtures.
+Distinguish shipped behavior, standing decisions, proposals and evidence.
+Report unavailable sources. Cite file:line and D-* for material findings.
 
-Start with my floor-five build with 20 Dexterity and 1 Strength placed.
-How would we tell whether I became the fast attacker I wanted to be?
-Compare a starter, equal-budget alternatives and an unspent control.
-Separate what fits, what gets attempted, what lands and what the player
-can recognize. Account for pilot policy, growth, equipment and roster drift.
+Lead with blockers, conflicts and reusable mechanisms. For each discussion
+identify what stands, what needs an operator-approved architecture change,
+what needs evidence and what can wait. Check authority, hidden information,
+simultaneous actions, failure and recovery across windows, time units,
+growth and resource credit, skill grammar, client compatibility, stored
+data, rollout and replay. Separate first descent from later revolutions.
 
-Return to the closed door, guard, patrol and healer. Explore controlled
-encounters, full descents and human play. Include failed plans, the stationary
-counterfighter, subjective time, intervention, party waits and solo pace.
-What needs a human witness? What evidence would change our minds?
+Walk through the 20 Dexterity / 1 Strength floor-five comparison, failed
+breach with guard, patrol and healer, stationary counterfighter, subjective
+time and party waits. Preserve solo pace, player ingenuity, dreams and the
+freedom to break the world. Require evidence before limiting capability.
+Explain what would falsify each proposed payoff and who can witness it.
 
-Lead with findings. Ask one concrete question at a time, with three named
-options, tradeoffs and a recommendation. Design discussion only. Leave
-milestone 19, its demo, tuning and workers alone. No experiments,
-implementation, RFC or tickets.
+Recommend the smallest playable slice that tests combat enjoyment. Map
+subsequent slices, dependencies and risks. For the first, specify player
+behavior, edge cases, owners and interfaces, data changes, ordering,
+rollback, observable acceptance criteria, automated checks and human
+playtest. Name unresolved decisions that prevent implementation. Resolve
+technical calls from evidence. Ask one concrete product question at a time
+with three named options, tradeoffs and a recommendation. Keep a ledger.
+
+Work in chat through review and decisions. End with a readiness verdict
+and the proposed ideate exit for approval. Leave milestone 19, its demo,
+tuning and workers alone. No experiments, edits, RFCs, tickets, dispatch
+or implementation during review.
 ```
 
 ## Discovery survey

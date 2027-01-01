@@ -204,4 +204,4 @@ remains the contract.
   D-SAME). Preserve deliberate rejoining after dedicated-server Game Over.
   Independent parties sharing a world would extend D-SCOPE.
 
-Next discuss [Bot evaluation and human playtesting](the-descent.md#next-discussion).
+Next read [Bot evaluation and human playtesting](descent-evaluation.md).
