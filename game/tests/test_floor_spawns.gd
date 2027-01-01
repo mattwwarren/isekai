@@ -113,13 +113,13 @@ func test_entry_neutral_spawns_do_not_push_an_idle_player_out_of_their_start() -
 
 	assert_vector(player.global_position).is_equal_approx(entry, Vector2.ONE * 0.001)
 	assert_vector(player.velocity).is_equal_approx(Vector2.ZERO, Vector2.ONE * 0.001)
-	assert_int(player.get_slide_collision_count()).is_equal(0)
 	var entry_npcs: Array[NPCSquare] = []
 	for child in _arena.actors.get_children():
 		if child is NPCSquare:
 			var npc := child as NPCSquare
 			entry_npcs.append(npc)
 			assert_float(npc.global_position.distance_to(entry)).is_greater_equal(Arena.TILE_PX)
+			assert_float(player.edge_distance_to(npc)).is_greater(player.safe_margin)
 	for left_index in entry_npcs.size():
 		for right_index in range(left_index + 1, entry_npcs.size()):
 			(

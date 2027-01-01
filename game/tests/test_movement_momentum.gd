@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 const STEP := 1.0 / 60.0
 const MAX_FRAMES := 600
 const RELATIVE_TOLERANCE := 0.15
+const WALL_SIDES: Array[Vector2] = [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]
 
 
 func after_test() -> void:
@@ -201,6 +202,146 @@ func test_a_board_step_from_an_overlap_treats_a_touching_npc_as_solid() -> void:
 		. is_true()
 	)
 	assert_array(player.get_collision_exceptions()).contains_exactly([touching])
+
+
+## Top-down walls on every side: a push at 45 degrees slides at walk speed.
+func test_a_body_slides_along_a_wall_at_walk_speed() -> void:
+	for into: Vector2 in WALL_SIDES:
+		var track := await _push_wall(into, 45.0)
+		var late: float = track["at"][60] - track["at"][30]
+		# Walk speed over the ticks that ran: a stalled main loop pays back several
+		# ticks in one await.
+		var ticks: int = track["tick"][60] - track["tick"][30]
+		var expected: float = track["walk"] * ticks / Engine.physics_ticks_per_second
+		(
+			assert_float(late)
+			. override_failure_message("45 deg into %s: %.3f px over frames 31-60" % [into, late])
+			. is_between(expected * 0.95, expected * 1.05)
+		)
+
+
+func test_a_shallow_angle_push_still_slides_along_a_wall() -> void:
+	for into: Vector2 in WALL_SIDES:
+		var track := await _push_wall(into, 10.0)
+		var total: float = track["at"][-1]
+		(
+			assert_float(total)
+			. override_failure_message("10 deg into %s: %.3f px along the wall" % [into, total])
+			. is_greater(48.0)
+		)
+
+
+func test_a_head_on_push_into_a_wall_does_not_drift() -> void:
+	for into: Vector2 in WALL_SIDES:
+		var track := await _push_wall(into, 0.0)
+		var drift: float = track["worst_abs"]
+		(
+			assert_float(drift)
+			. override_failure_message("head-on into %s drifted %.4f px" % [into, drift])
+			. is_less(0.5)
+		)
+
+
+func test_a_body_slides_past_a_standing_body() -> void:
+	# The direction the mover pushes in: from above, from below and from one side.
+	for into: Vector2 in [Vector2.DOWN, Vector2.UP, Vector2.RIGHT]:
+		for degrees: float in [45.0, 10.0]:
+			var track := await _push_body(into, degrees)
+			var total: float = track["at"][-1]
+			var min_gap: float = track["min_gap"]
+			(
+				assert_float(min_gap)
+				. override_failure_message(
+					"%s deg into %s: overlapped, gap %.3f" % [degrees, into, min_gap]
+				)
+				. is_greater_equal(-0.1)
+			)
+			if degrees == 45.0:
+				(
+					assert_float(total)
+					. override_failure_message(
+						"45 deg into %s: only %.3f px along the body" % [into, total]
+					)
+					. is_greater(24.0)
+				)
+
+
+## Root physics off: the movement component alone drives it.
+func _add_slider(at: Vector2) -> EnemySquare:
+	var mover: EnemySquare = auto_free(TestSupport.make_enemy("enemy:slider"))
+	add_child(mover)
+	mover.global_position = at
+	mover.set_physics_process(false)
+	return mover
+
+
+## A long wall whose near face is `gap` px from the origin toward `into`.
+func _add_wall(into: Vector2, gap: float) -> StaticBody2D:
+	var wall := auto_free(StaticBody2D.new()) as StaticBody2D
+	var collision := CollisionShape2D.new()
+	var box := RectangleShape2D.new()
+	box.size = Vector2(32.0, 1000.0) if into.x != 0.0 else Vector2(1000.0, 32.0)
+	collision.shape = box
+	wall.add_child(collision)
+	add_child(wall)
+	wall.global_position = into * (gap + 16.0)
+	return wall
+
+
+func _push_wall(into: Vector2, degrees: float) -> Dictionary:
+	var mover := _add_slider(Vector2.ZERO)
+	var wall := _add_wall(into, mover.half_extent())
+	var track := await _drive(mover, into, degrees, 60)
+	mover.free()
+	wall.free()
+	await TestSupport.advance_one_physics_frame(self)
+	return track
+
+
+func _push_body(into: Vector2, degrees: float) -> Dictionary:
+	var npc := _add_step_obstacle(Vector2.ZERO)
+	var mover := _add_slider(-into * npc.half_extent() * 2.0)
+	var track := await _drive(mover, into, degrees, 30, npc)
+	mover.free()
+	npc.free()
+	await TestSupport.advance_one_physics_frame(self)
+	return track
+
+
+## Holds `input_direction` at `degrees` off `into`; `at` is the tangential
+## travel after each frame, `tick` the physics tick it was read on, `min_gap` the
+## closest the mover came to `body`.
+func _drive(
+	mover: Actor, into: Vector2, degrees: float, frames: int, body: Actor = null
+) -> Dictionary:
+	await TestSupport.advance_one_physics_frame(self)
+	var start := mover.global_position
+	var tangent := into.orthogonal()
+	var angle := deg_to_rad(degrees)
+	var component := mover.movement_component
+	component.input_direction = into * cos(angle) + tangent * sin(angle)
+	var at: Array[float] = [0.0]
+	var tick: Array[int] = [Engine.get_physics_frames()]
+	var worst := 0.0
+	var min_gap := INF
+	for _frame: int in frames:
+		await TestSupport.advance_one_physics_frame(self)
+		var along := (mover.global_position - start).dot(tangent)
+		at.append(along)
+		tick.append(Engine.get_physics_frames())
+		worst = maxf(worst, absf(along))
+		if body != null:
+			var delta := (mover.global_position - body.global_position).abs()
+			min_gap = minf(
+				min_gap, maxf(delta.x, delta.y) - mover.half_extent() - body.half_extent()
+			)
+	return {
+		"at": at,
+		"tick": tick,
+		"worst_abs": worst,
+		"min_gap": min_gap,
+		"walk": component.max_speed(),
+	}
 
 
 func _add_board_step_player() -> PlayerActor:

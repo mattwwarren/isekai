@@ -43,7 +43,12 @@ func _physics_process(delta: float) -> void:
 	if _body.has_method("pre_move_step"):
 		_body.pre_move_step()
 	_body.velocity = step_velocity(_body.velocity, input_direction, delta)
-	_body.move_and_slide()
+	# A resting body only leaves a real overlap: `move_and_collide` cancels recovery
+	# within the safe margin, so a walker pressing on it cannot creep it (#1333).
+	if _body.velocity.is_zero_approx():
+		_body.move_and_collide(Vector2.ZERO)
+	else:
+		_body.move_and_slide()
 	if _body.has_method("post_move_step"):
 		_body.post_move_step()
 
