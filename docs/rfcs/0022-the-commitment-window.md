@@ -737,6 +737,28 @@ predates the latest architecture carry-in.
 - The RFC exit keeps architecture approval and eventual sprint provenance
   together. No other plan document is required.
 
+### Windows resumption
+
+Fetch both branches and record their tips. Read this RFC and the roadmap
+from `origin/design/descent-vision`. Check the standing decisions and
+project configuration against fresh `origin/main`. Use a separate worktree
+based on main for authorized changes. Verify the approved D-TURN amendment
+is on main before starting behavior work.
+
+For the first local play on Windows, locate the native Godot 4.7.2 stable
+executable. Once the isolated stage exists, use PowerShell with absolute
+paths in `$godot` and `$stage`. Wait for a successful import before launch.
+
+```powershell
+& $godot --headless --path $stage --import | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "Room import failed" }
+& $godot --path $stage
+```
+
+Confirm the room opens directly and retry works. Give the player controls
+and a way to relaunch while package verification continues. Record feedback
+against the preview revision. Verify the exported executable separately.
+
 ### Orchestrator brief
 
 - **Drives:** review the revised delivery plan. After separate authorization,
