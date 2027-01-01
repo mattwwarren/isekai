@@ -134,6 +134,15 @@ D-MANA, D-RED, D-EXHAUST and the current six attributes before implementation.
 
 ## Adversity leaves a history
 
+Pushing makes execution less certain and can commit future recovery even
+after the last enemy falls. General strain raises the risk. The circumstances
+determine what gives way. A missed sprint might carry you too far. A blade
+caught at full extension might strain your shoulder. Ordinary injuries heal
+naturally. Adapting technique lets you continue while protecting the injury.
+Overloading it again risks aggravation. Keep what you learned after healing.
+The [first room](../rfcs/0022-the-commitment-window.md) tests strain,
+overshoot, stumble and recovery before localized injury.
+
 Speed can generate tremendous impact. Strength, technique and direction
 affect how much reaches the target. Constitution helps survive the remainder.
 A shoulder injury might force a speed specialist to use the other hand,

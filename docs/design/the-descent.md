@@ -1,6 +1,11 @@
 # The Descent — what a turn can become
 
-Design vision · 1 January 2027 · Discovery and all six discussions complete
+Design vision · 1 January 2027 · Six discussions and readiness review complete
+
+The [decision ledger and roadmap](descent-roadmap.md) record the fourteen
+choices made after the discussions. They take precedence over the earlier
+examples for design intent. [RFC 0022](../rfcs/0022-the-commitment-window.md)
+proposes the first playable room and awaits review.
 
 > By floor five, a player who put twenty points into dexterity should be able to
 > draw a turn that a player who put twenty into strength couldn't execute.
@@ -75,8 +80,10 @@ halfway through your route. A companion can beat you to the target. A beginner
 owns the consequences. No automatic retarget, refunded time or free chance to
 redraw the plan when it goes wrong.
 
-**React.** Idling spends the remaining time. Reserving time for a prepared
-response gives it a purpose. A beginner might specify “dodge left if attacked”.
+**React.** Idling spends the remaining time. A prepared stance can repeat
+“dodge left if attacked” while time, readiness and resources permit. Answer
+the first recognized threat by default. The player can choose a different
+priority. Instinct can suggest one.
 Later, a duelist might redirect a committed strike, or a protector might spend
 reserved time intercepting a blow meant for someone else. Ordinary prepared
 responses execute as charted. Rare, earned opportunities for conscious
@@ -88,6 +95,12 @@ heavy, then dodge. The grunt counters and stays put. The blocked step spends
 time. A breakpoint can skip the attack on the heavy. The independently
 scheduled dodge still depends on readiness. See [what survives a broken
 plan](descent-combat.md#what-survives-a-broken-plan).
+
+**Push.** Four strikes feel comfortable. Try a fifth and a sixth. A heavy
+catches the blade at full extension. The fighter may lose their footing or
+find that recovery takes longer than expected. Strain builds across motions.
+Where the force went matters. Later, a strained shoulder might teach this
+fighter to lead with the other hand. They can keep that lesson after healing.
 
 ### Starting benchmarks
 
@@ -231,8 +244,32 @@ memories and practice what they discovered together.
 On the way to five, learn to survive. By five, recognize the build. Meeting
 the village's bravest gives weight to the stories told above. By ten the
 player should have a complete adventure worth repeating. Defeating the boss
-poses the question that matters most. Do you take what you've earned back up
-through the refilled floors, or find out what you're becoming?
+renews a choice you could have made earlier. Do you take what you've earned
+home, or find out what you're becoming?
+
+## Coming home
+
+On floor seven, you realize you can't make it alone. You can turn around while
+you can still walk out. The trip itself can be dangerous. A cleared floor
+stays changed. Survivors, migration or a village expedition can give you a
+different passage home. Time alone doesn't repopulate a room.
+
+Return alive and keep your development. Recover, find someone whose strengths
+complement yours, and try together. Or retire. Perhaps your generation
+won't reach the bottom. You might raise the generation that does.
+
+Eventually a former student can return to the doorway that cost you your
+shoulder and find an outpost there because you secured the road. After your
+death, play an eligible willing successor, someone unrelated or a new
+villager. An existing character brings their own life and limitations.
+An expedition can end with everyone dead while the outpost endures.
+The Wheel turns when the world reaches its conclusion.
+
+Voluntary retreat and persistent development belong to the first descent.
+Life in the village, succession and a world that changes during years away
+belong to later releases.
+
+## Discovering magic
 
 **Magic is opt-in.** A desperate sprint carries you farther than expected.
 Instinct remembers a sensation. You can pursue it, decline and return to it
@@ -354,51 +391,10 @@ shorthand. It has no standing entry.
 
 ## Implementation readiness review
 
-Copy this prompt into a session on the design branch.
-
-```text
-Use ideate's Survey path to take The Descent from six completed design
-discussions to an implementation-ready first increment and a dependency
-map for the rest. Start on design/descent-vision. In docs/design/ read
-the-descent.md, descent-combat.md, descent-progression.md,
-descent-battlefield.md, descent-instinct.md, descent-multiplayer.md and
-descent-evaluation.md. Preserve settled intent. Treat illustrative timings
-and benchmarks as hypotheses. Check for contradictions across all seven.
-
-Fetch origin/main independently. Record both SHAs and check what changed
-since 6ae1697b. Read current CLAUDE.md, ARCHITECTURE.md, project config,
-relevant RFCs, glossary, playtests (especially 2026-12-24-1291-point-pool),
-evaluations and active work. Trace actual Godot, Oracle, contract, UI,
-network, persistence, bot, replay and CI paths, including tests and fixtures.
-Distinguish shipped behavior, standing decisions, proposals and evidence.
-Report unavailable sources. Cite file:line and D-* for material findings.
-
-Lead with blockers, conflicts and reusable mechanisms. For each discussion
-identify what stands, what needs an operator-approved architecture change,
-what needs evidence and what can wait. Check authority, hidden information,
-simultaneous actions, failure and recovery across windows, time units,
-growth and resource credit, skill grammar, client compatibility, stored
-data, rollout and replay. Separate first descent from later revolutions.
-
-Walk through the 20 Dexterity / 1 Strength floor-five comparison, failed
-breach with guard, patrol and healer, stationary counterfighter, subjective
-time and party waits. Preserve solo pace, player ingenuity, dreams and the
-freedom to break the world. Require evidence before limiting capability.
-Explain what would falsify each proposed payoff and who can witness it.
-
-Recommend the smallest playable slice that tests combat enjoyment. Map
-subsequent slices, dependencies and risks. For the first, specify player
-behavior, edge cases, owners and interfaces, data changes, ordering,
-rollback, observable acceptance criteria, automated checks and human
-playtest. Name unresolved decisions that prevent implementation. Resolve
-technical calls from evidence. Ask one concrete product question at a time
-with three named options, tradeoffs and a recommendation. Keep a ledger.
-
-Work in chat through review and decisions. End with a readiness verdict
-and the proposed ideate exit for approval. Leave milestone 19, its demo,
-tuning and workers alone. No experiments, edits, RFCs, tickets, dispatch
-or implementation during review.
-```
+The [survey and roadmap](descent-roadmap.md) distinguish shipped behavior,
+standing decisions, agreed direction and proposals. The first review covers
+[The Commitment Window](../rfcs/0022-the-commitment-window.md). Approval to
+prepare that draft stops before filing work or changing the game.
 
 ## Discovery survey
 

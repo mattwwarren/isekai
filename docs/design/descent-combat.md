@@ -54,8 +54,9 @@ charging pack and against an archer who won't oblige.
   dot is a step, with independently tunable movement and strike timings.
   Select a person for ordinary targeting or a place to intercept movement.
   Tracking is limited by perception, reach and the ability to adjust. A
-  target choice grants no extra step or substitute victim. Friendly fire
-  and the limits of tracking still need examples.
+  target choice grants no extra step or substitute victim. A companion in
+  the swing can obstruct it or be hurt if you cannot pull the blow. A
+  place stays fixed even if the expected victim moves.
 - **Commit.** Everyone plans privately over the same fixed span. Share intentions
   by choice. Waiting advances the world. Unused time never buys an earlier
   decision. Speed changes capacity within the window. Animation speed changes
@@ -73,8 +74,9 @@ charging pack and against an archer who won't oblige.
 - **Contest space deliberately.** Ordinary arrivals competing for the same
   empty space both stop and spend their steps. Simply walking into someone
   cannot displace them. A charge or brace can contest passage through force,
-  direction, momentum and footing. Exact rules for incompatible forced moves,
-  crossing paths and occupied destinations remain open.
+  direction, momentum and footing. Anyone can try a physically plausible
+  pass through occupied space. A gap, a distracted guard and a practiced
+  sidestep can make the difference. Forced-movement contests still need rules.
 
 ## What survives a broken plan
 
@@ -114,6 +116,12 @@ until 115. Recognition at 95 may already be too late to evade. An unused
 reservation consumes its time without charging for an unperformed dodge.
 Maintaining a stance may itself take effort. Practice can broaden the moments
 when a defense is possible or combine defense and offense in one motion.
+
+During a prepared stance, repeat the chosen response while there is time
+to initiate it, the fighter is ready and the cost can be met. If two
+attacks compete for one response, default to the first recognized threat.
+The player may set a priority. Instinct can suggest one. A priority can
+only use evidence the fighter has.
 
 **Recovery** happens automatically. Its form depends on what actually
 happened. A clean follow-through, a miss, a deflection and a knockdown demand
