@@ -1,6 +1,6 @@
 # RFC 0022 — The Commitment Window
 
-**Status:** draft — 1 January 2027. Prepared for operator review. No architecture change, filing, experiment or implementation authorized.
+**Status:** draft — 1 January 2027. The operator endorsed the combat direction and hybrid delivery approach. The revised Build 1 plan and architecture exception await review. No filing, dispatch, experiment or implementation authorized.
 
 ## Summary
 
@@ -14,6 +14,15 @@ exchange, stand still and counter, or push for one more strike. Give the
 player a quick way to do the obvious thing and an immediate way to try
 a different idea. The question is whether they want another attempt
 after they've already won.
+
+**First handoff.** Open a standalone Windows playtest straight into four
+visible grunts. Click targets in order, edit the sequence, commit and
+watch it resolve. Retry as the fighter who placed 20 Dexterity and
+1 Strength by floor five. Can you draw an attack you couldn't draw before?
+The [five playable builds](#phasing) add movement, defense, exertion and
+evaluation to this same room. The [Build 1 delivery plan](#build-1-delivery)
+defines the earliest handoff. The three epics below describe the complete
+increment across all five builds.
 
 ## Motivation
 
@@ -251,10 +260,13 @@ the former. Keep those data paths separate even in one process.
 
 #### Components and local interfaces
 
-Use a development scene under `game/tools/` that boots the real actors
-and shared calculations. Permit no Oracle link, network admission,
-campaign writes or normal launch entry. Verify export isolation explicitly.
-Current presets include all resources. A hidden menu alone is insufficient.
+Keep the room source under a proposed `playtests/commitment/` at the
+repository root, outside the exported `game/` tree. Stage it into a
+temporary Godot project alongside the real actors and shared calculations
+for local runs, tests and playtest exports. The ordinary presets pack all
+resources. Keeping the dependency one-way prevents a normal export from
+including the room, even if the playtest entry point is never selected.
+Permit no Oracle link, network admission or campaign writes.
 
 - **Input and view.** The action menu, touch controls, keyboard and test
   pilot submit the same local `Chart` with actor, window, revision, ordered
@@ -264,8 +276,9 @@ Current presets include all resources. A hidden menu alone is insufficient.
   for this attempt, pending phases, readiness, stance, strain and draw keys.
   Reuse `TimelineClock` timing primitives. Keep the ordinary
   `TurnBasedCombat` queue inactive in this room. Never advance both clocks.
-- **Rules.** Extract shared reads from `VerbController`, `StrikeSwing`,
-  `Clash` and payment code before adding staged application. The ordinary
+- **Rules.** Start with existing read-only calculations. Extract additional
+  reads from `VerbController`, `StrikeSwing`, `Clash` and payment code when
+  a build first needs them, under characterization tests. The ordinary
   game retains its original call order and observable behavior. Keep timing
   policy outside the menu and the already large controllers.
 - **Results.** A local record names window, tick, simultaneous group,
@@ -368,26 +381,259 @@ or abandon this approach. One room cannot establish full-descent balance.
 
 ## Phasing
 
-- **Wave 0.** Review the draft and the exception below. Before changing
-  behavior, obtain operator merge of the architecture wording and refresh
-  main. Establish ordinary behavior and export isolation.
-- **Wave 1.** Extract calculation boundaries under existing tests. Establish
-  the local chart, phase, evidence and replay records and matched snapshots.
-- **Wave 2.** Connect chart input, quick actions, movement, strikes,
-  simultaneous resolution, failure, carry, stance, exertion, witness
-  playback and retry. Start with the four grunts and a pushed variant.
-  This is the earliest playable checkpoint.
-- **Wave 3.** Add the other arrangements, contested passage, scripted
-  interference, mastery comparison and restricted pilot. Verify ordinary
-  launch and all CI paths.
-- **Wave 4.** Conduct the authorized human review. Report results before
-  proposing any campaign change or a second RFC.
+Deliver five cumulative builds from one Godot room. Each adds a question
+the operator can answer by playing. Keep the last working package so a
+new behavior can be compared with the previous one. The complete design
+and automated acceptance above remain the finish line. Apply each relevant
+invariant from the first build that uses it.
 
-Rollback removes the development entry, local records and room-specific
-scheduling. Retain shared extractions only with demonstrated ordinary parity.
-Revert an extraction if parity fails. Retire the exception through operator
-review if the room is abandoned. No database, skill, floor, network or
-production replay format changes to unwind.
+### Build 1 — Can I draw my attack?
+
+Start with all four grunts visible, stationary and in reach. Draw an
+ordered **attack sequence** from a fixed position. Movement comes next.
+Use the clean-contact control described below so a missed draw cannot
+obscure the timing comparison. Play the starter and specialist, change
+order, commit once and retry immediately. Hand this build over as soon as
+the [first package checks](#first-package-checks) pass.
+
+**Watch for** whether placement is felt in the sequence itself. A player
+who sees a larger number but still feels like they're pressing Strike
+four times has identified an input or playback problem worth fixing now.
+
+### Build 2 — Can my plan go wrong?
+
+Move D to the approach. Restore the arrival, late intercept and reciprocal
+impact cases. Add dotted steps, moving targets, place aim, the normal
+enemy reaction draw, collision, the reached-position condition and recovery
+across windows. Try the blocked route with and without the condition.
+Reproduce the Build 1 control under its original settings.
+
+**Watch for** whether the player can explain why a swing cut air and
+change the next plan deliberately. Compare the starter and specialist
+on earlier arrival before another whole action fits.
+
+### Build 3 — Can I become a counterfighter?
+
+Add scheduled and repeating defenses, priority, openings, the charging pack,
+the opponent who waits and the mastery comparison. Include contested passage
+and the scripted companion obstructing a blow. Replay simultaneous threats
+and two counterfighters. No recursive response at a frozen instant.
+
+**Watch for** whether standing still feels like a decision and whether
+the player changes tactics when the opponent refuses the invitation.
+
+### Build 4 — Can I push beyond my limits?
+
+Add individual and whole-chart effort, strain, overshoot, deflection,
+stumble and recovery debt. Show what happens after the final kill. Try
+the same route at both effort levels and compare the next available action.
+This completes the combat scope of ledger decision 14.
+
+**Watch for** whether the fifth strike is tempting, whether the player
+can explain its cost and whether the consequences invite another attempt.
+
+### Build 5 — Is it still fun?
+
+Complete the matched builds, perception-limited pilots, hidden-information
+comparisons, replay matrix, touch parity and human review. Include quick
+travel, chart reuse, the isolated grunt and unfamiliar arrangements. Bring
+forward the earlier traces, name incompatible settings and repeat the
+controls. Run the complete ordinary-game regression and export checks.
+
+**Watch for** voluntary retries, meaningful specialization and solo pace.
+Preserve unexpected winning strategies. Ask the operator whether the
+experience warrants production integration.
+
+## Build 1 delivery
+
+### Critical path
+
+The goal is the first private, playable **Windows x64** package. The
+December 31 playtest used that client. A local Godot run is the earliest
+preview on the development machine. The Windows player should need only
+to extract the ZIP and double-click the executable. No editor, account,
+server, console arguments, campaign or saved character.
+
+1. **Clear the gate.** Obtain explicit execution authorization and operator
+   merge of the bounded D-TURN exception below before changing behavior.
+   Refresh main. Preserve the design branch's documentation and main's
+   intervening fixes. Start from a clean integration worktree. Establish
+   the current ordinary behavior and the release isolation boundary.
+2. **Agree on one example.** The integration owner supplies the two
+   snapshots, one valid and one invalid chart, expected public marks and
+   an ordered result for each valid case. Pin field names and edge semantics
+   in executable examples. A hand-authored UI sample is development input
+   only. The package must resolve actual player choices.
+3. **Work concurrently.** Start the three owners below against that
+   example. While they work, the integration owner prepares the isolated
+   launcher, validates template availability and proves an empty room
+   can be packaged. Start integration on the first single strike.
+4. **Close the loop.** Replace sample presentation with the resolver's
+   witnessed trace. Verify one strike, then a reordered sequence, then
+   both profiles and retry. Stamp one clean commit. Test and package
+   that exact tree. Any change after verification invalidates its package.
+5. **Hand over immediately.** Provide the local artifact and smoke status
+   in the session. If the player is on a different machine, use an
+   authorized transfer location. Confirm the transfer route during setup,
+   before the work splits. Prefer a direct session attachment if supported.
+   Otherwise use an operator-approved shared folder and verify the copied
+   digest. A build-host path alone doesn't establish delivery. Keep the
+   playtest private. No release tag or public upload. Collect the first
+   impression before explaining the timings.
+
+The first playable depends on the shared example, the longest of the
+parallel tasks, integration and package verification. Avoid a separate
+merge queue for each component. There is no measured completion time yet.
+Record elapsed time to first launch and to first player feedback.
+
+### One worktree and four owners
+
+One coordinator and three implementation agents share one integrated
+change. These are proposed ownership boundaries under the playtest root.
+
+- **Coordinator — entry scene, shared types, fixture, integration and
+  packaging.** Own all shared files, staging, project settings, test
+  invocation and the final diff. Resolve interface changes centrally.
+- **Simulation — rules and their tests.** Consume the snapshot and chart.
+  Produce timing marks, commitments, contacts and next state. Reuse
+  `VerbParams`, `TimelineClock.BASE_INTERVAL_TICKS` and
+  `StrikeSwing.opposition_multiplier`. Keep gameplay time in the resolver.
+- **Input — editor and its tests.** Own target selection, sequence
+  editing, undo, clear, profile selection, commit and retry. Display the
+  resolver's public preview. Never infer damage, affordability or timing.
+- **Presentation — room and its tests.** Own stationary actor views, aim
+  lines, numbered impacts, pending/landed feedback and replay animation.
+  Play the supplied public trace at any pace. Never apply damage.
+
+For Build 1 use this integrated session for tightly coupled work. Keep
+the plan, review, CI and PR together. Use cw for independently reviewable
+work in separate worktrees once authorized, particularly later arrangements,
+evaluation and packaging changes with disjoint ownership. One swing can
+hold a coupled change. Never enqueue its children alongside it. If an
+epic branch is used, verify its protection and diff ceiling and set its
+existing remote base on every child. Do not depend on an epic branch
+to launch the first local room.
+
+The observed isekai lane and client ceilings were both four on 1 January.
+That is a limit on cw rows, not a guarantee of four free workers or a
+reason to duplicate in-session work. Recheck at dispatch. Keep shared
+controllers and schemas under a single owner. A build handoff can precede
+the implementation PR's merge. All required reviews and checks still apply
+to merging. Continue independent authorized work during feedback and hold
+changes that depend on the answer.
+
+### Smallest real exchange
+
+- **Setup.** Use four distinct reachable positions around the player.
+  Read real actor extents, strike reach, base cost, power and opposition.
+  Start each reference grunt at 10 HP against a neutral 12-power strike.
+  Pin starting Body sufficient for four ordinary costs. Copy the same
+  neutral snapshot for the specialist, changing only placed Dexterity
+  and Strength. No theatrical debug maxima.
+- **Control.** All four hold position for this timing exercise. Suppress
+  enemy reaction draws and incoming attacks explicitly in this fixture.
+  Label it “Practice”. No fake hits, scripted deaths or hard-coded attack
+  counts. A reference hit uses shared damage math. Other fixture modes
+  later restore enemy responses. This sample tests authorship and cadence,
+  and says little about risk, survival or full combat enjoyment.
+- **Input.** Start on the starter. Click visible targets to append attacks.
+  Draw numbered lines in order. Undo the last selection or clear and
+  redraw. In the proposed desktop controls, left-click appends, Backspace
+  undoes, Enter commits and R retries after playback. Right-click an
+  enemy for a quick strike only when the chart is empty. Show equivalent
+  named buttons and keep the profile switch visible. Commit locks the
+  chart through playback. A short chart spends the whole window. Offer another window
+  for survivors. Retry resets the entire snapshot. Switching profile
+  starts a fresh attempt and keeps the layout and seed.
+- **Resolution.** Use the common local chart and integer phase model.
+  The two profiles use the timing anchors above. Both divide the window
+  exactly. An extra strike would start at or after the boundary. Mark
+  that entry outside the window and require editing before commit.
+  Build 2 exercises actual carry. Each started strike pays once. Repeating
+  a defeated target produces a paid empty swing. Never substitute a living
+  neighbor.
+- **Expected example.** At the proposed 1,400 ticks, selecting B then A
+  as the starter produces impacts at 280 and 980. C and D remain. Selecting
+  B, A, D, C as the specialist produces 140, 490, 840 and 1,190. Both
+  finish recovery at 1,400. Selecting B twice leaves A untouched on the
+  second swing. These are fixture assertions, never balance promises.
+
+### Package from a clean commit
+
+Use a single proposed local helper, `scripts/build-commitment.sh`, for
+staging, preview, verification and packaging. The following commands are
+its intended interface after implementation. They do not exist yet.
+
+```sh
+./scripts/build-commitment.sh preview
+./scripts/build-commitment.sh verify
+./scripts/build-commitment.sh windows
+```
+
+- Stage tracked `game/` files and the playtest directory from the same
+  revision into a fresh temporary project. Keep the tracked class cache
+  and runtime contract payload. Import after adding the room. Exclude
+  unrelated worktree files, credentials and user data. Preview may use
+  the working copy during integration. Packaging requires a clean pinned
+  source tree and passing checks for that revision.
+- In the staged copy only, set a separate application name and user-data
+  directory and set `run/main_scene` to the room. Retain required catalogs,
+  inputs, theme and resources. Bypass `main.tscn` and `GameBootstrap`.
+  Keep OracleLink unconfigured. Reject network or Oracle launch arguments.
+  No campaign scenes, menu detours or loading a prior save.
+- Use Godot 4.7.2 stable. Preflight the matching official Windows x64
+  debug template before integration. The ordinary release workflow caches
+  release templates only. Provision the matching debug template separately
+  when authorized. On this survey host Godot was installed and the default
+  template directory was empty. A missing template blocks Windows packaging
+  only. Continue preview and verification meanwhile.
+- Import with `godot --headless --path "$stage" --import`. Launch the local
+  preview with `godot --path "$stage"`. Use the staged Windows Desktop
+  preset with its embedded pack and a fresh absolute output path via
+  `godot --headless --path "$stage" --export-debug "Windows Desktop" "$exe"`.
+  Do not invoke the normal desktop pair or change the release workflow.
+- Produce `builds/commitment/b1-<short-sha>/commitment-b1-windows-x64.zip`
+  with `Commitment.exe`, required companion files, licenses matching
+  `scripts/build-desktop.sh` and a short controls/readme file. Include
+  the commit, Godot version, fixture revision and seed. Record ZIP SHA-256
+  beside it. Keep this unsigned development build separate from ordinary
+  exports. Retain the prior verified ZIP until the next handoff succeeds.
+
+### First package checks
+
+- From a clean stage, import and run the room's focused gdUnit suites in
+  the foreground with a timeout and `--ignoreHeadlessMode`. Explicitly
+  select the staged suites and assert a nonzero expected case count.
+  The normal test script enumerates tracked `game/tests/` files and
+  cannot discover external room suites. Add the staged verification to
+  game CI as part of integration. Keep ordinary regression coverage.
+- Assert the example timings, actual damage and costs, target order,
+  repeated victim, no input during resolution, wrong revision, idle
+  invariance, restart and deterministic final state at two playback rates.
+  Compare the resolver output with the public trace used by playback.
+- Launch the staged project with a display. Exercise selection, editing,
+  commit, retry and profile switch through the actual controls. Check
+  readable order, visible contact and no overlapping UI. Assert no
+  listener, Oracle connection, campaign write or submitted Event.
+- Confirm no playtest paths, settings or dependencies in the ordinary
+  project or its export. Inspect the fresh ZIP and validate its digest.
+  Check the packaged executable on Windows when available. Record host
+  smoke, archive checks and Windows launch separately. If Windows is
+  unavailable here, deliver the candidate clearly marked Windows launch
+  unverified and ask for a first-launch check. Never infer it from export
+  success. Resolve startup failures before interpreting feedback.
+- Ask the player to show the sequence they wanted to try next. If
+  drawing the sequence is tedious, fix that before adding complexity.
+  If it feels good, keep that control available while introducing the
+  moving fourth grunt.
+
+### Rollback
+
+Remove the playtest staging entry and room source. Restore the previous
+verified package for comparison. Keep shared extractions only with
+demonstrated ordinary parity. Revert an extraction if parity fails.
+Retire the exception through operator review if the room is abandoned.
+No database, skill, floor, network or production replay changes to unwind.
 
 ## Resolved decisions
 
@@ -395,7 +641,7 @@ These are the proposed confines of the playtest. The following paragraph
 is draft wording for an operator-approved exception under D-TURN. It has
 no effect on the standing contract until merged there.
 
-- **D-TURN — Development room exception.** In the isolated, offline Commitment Window room only, the authority may accept one chart per participant for a shared fixed span, resolve phases together on integer ticks and carry outstanding work across boundaries. Charting has no idle timeout. Actor capabilities and effort may alter motion durations. The room uses explicit person or place targeting, prepared responses and elapsed readiness. Ordinary launches keep their existing turn rules. The room cannot award progression, join a run, send Events or enter a release build.
+- **D-TURN — Development room exception.** In the isolated, offline Commitment Window room only, the authority may accept one chart per participant for a shared fixed span, resolve phases together on integer ticks and carry outstanding work across boundaries. Charting has no idle timeout. Actor capabilities and effort may alter motion durations. The room uses explicit person or place targeting, prepared responses and elapsed readiness. A labeled practice control may hold enemies still and omit incoming attacks and D-CLASH draws. Only a separate playtest project may package the room. Ordinary launches keep their existing turn rules. The room cannot award progression, join a run, send Events or enter a release build.
 
 This exception would displace the player-first schedule and spawn-only
 cadence in D-CLOCK, D-ORDER and D-SPEED for the room. It also scopes
@@ -409,8 +655,9 @@ is proposed. Production replacement requires its own review.
 
 ## Tickets
 
-Reserved pending operator review. This draft is intentionally incomplete
-for sprint parsing. No breakdown or filing is authorized.
+Reserved for separately authorized buildout. Playable builds are feedback
+checkpoints. They imply no fixed number of tickets, PRs or milestones.
+This draft is intentionally incomplete for sprint parsing.
 
 ## References
 
@@ -432,12 +679,20 @@ predates the latest architecture carry-in.
 - `game/resources/defaults/verb_params.tres:6–31` — baseline costs, reach and power.
 - `game/tools/play/play_main.gd:1–18` — development entry into the real game.
 - `game/tools/debug_loadout.gd:4–17` — exaggerated values unsuitable for controls.
-- `game/export_presets.cfg:13–15` — all-resource export.
+- `game/project.godot:12–15,39–51` — normal main scene, catalogs and autoloads.
+- `game/net/game_bootstrap.gd:4–8,473–479` — normal launch owns networking.
+- `game/net/oracle_link.gd:215–237,457–465` — offline configuration and inert polling.
+- `game/export_presets.cfg:37–61` — Windows x86_64, embedded pack and all-resource export.
+- `scripts/build-desktop.sh:16–24` — normal desktop pair and license bundle.
+- `scripts/export-godot.sh:19–31` — ordinary project and release export.
+- `.github/workflows/release.yml:43–66` — cached desktop templates and normal release job.
+- `docs/playtests/2026-12-24-1291-point-pool.md:934–945` — previous Windows client.
 - `game/tools/bot/full_run_targets.gd:12–53` — unrestricted actor search.
 - `game/tools/bot/full_run_pace.gd:10–48` — completed fights and missing misses.
 - `game/tests/test_timeline_clock.gd:215–267` — schedule and grouping tests.
 - `game/tests/test_turn_idle_bound.gd:145–169` — solo protection and cancelled tell.
 - `game/tests/clash_support.gd:9–42` — seeded clash fixtures.
+- `scripts/game-tests.sh:33–52` — tracked suite discovery and explicit selections.
 - `oracle/isekai_oracle/contract/link_placed.py:28–48` — six placement keys and ceiling.
 - `oracle/isekai_oracle/domain/placed.py:64–100` — balance and additive layer.
 - `scripts/gameplay-test.sh:185–205,229–276` — selected replay signatures.
@@ -447,7 +702,7 @@ predates the latest architecture carry-in.
 
 **Authored:** 2027-01-01 at 255d77f1
 
-**Exit:** 1 sprint block, paused for RFC review.
+**Exit:** 1 sprint block. Hybrid delivery proposed within that exit.
 
 ### Decisions
 
@@ -484,13 +739,15 @@ predates the latest architecture carry-in.
 
 ### Orchestrator brief
 
-- **Drives:** operator review of this draft. Only after authorization,
-  complete the ticket breakdown and hand off to sprint buildout.
+- **Drives:** review the revised delivery plan. After separate authorization,
+  scope the first breakdown to Build 1, including the architecture prerequisite.
+  Coordinate the room in one worktree. Use cw for independent changes.
 - **Gates:** no filing, dispatch, experiment or implementation now.
   Architecture changes require operator approval and operator merge.
   No agent may arm or merge that PR. Human playtesting judges enjoyment.
-- **Terminal state:** for this review, a decision on the proposed room.
-  Eventual delivery requires reproducible traces, unchanged ordinary play
+- **Terminal state:** first handoff is a verified playtest package with
+  target-platform smoke status and a request for feedback. Completion of
+  RFC 0022 requires all five builds' evidence, unchanged ordinary play
   and an operator verdict on the experience.
 
 ## Issues
