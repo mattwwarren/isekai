@@ -7,9 +7,10 @@ extends Node
 ## in the environment, so the game's command line gains nothing.
 
 
-## Nobody is at the keys to answer the opening cards or the First Loan.
+## Nobody is at the keys to answer the opening cards or the First Loan, except in
+## the loan scenarios (#1319), where the driver answers it.
 func _ready() -> void:
-	GameBootstrap.suppress_intro = true
+	GameBootstrap.suppress_intro = OS.get_environment("WIPE_PROOF_LOAN") != "1"
 	var driver := Node.new()
 	driver.name = "WipeProofDriver"
 	driver.set_script(load("res://tools/proof/wipe_proof_driver.gd"))

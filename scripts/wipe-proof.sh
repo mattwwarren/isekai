@@ -10,6 +10,15 @@
 #   scripts/wipe-proof.sh                 # every scenario
 #   scripts/wipe-proof.sh sole_wipe ...   # only the named ones
 #
+# Two more scenarios run only when named: a joining player's First Loan, with the
+# prompt on and a host that answers (`loan_choice`) or is stopped as the answer is
+# due (`loan_stalled_host`), #1319.
+#
+#   PROOF_BIN=<exported linux binary> scripts/wipe-proof.sh loan_choice
+#
+# runs the host and the clients from an exported release build instead of the
+# project. A host binds every interface: run it under `scripts/netns-run.sh`.
+#
 # Everything it touches is its own: a database it creates and drops, an oracle on
 # a free port, and one user data directory per game process. Logs stay in a
 # temporary directory, whose path is printed; they are not for publishing.
@@ -28,7 +37,11 @@ ALL_SCENARIOS=(
   sole_wipe party_last_death survivor recoverable_downing reconnect
   drop_in_beat arrival_in_beat stay_on_game_over racing_restarts delayed_ack
 )
+# Not in the default run: they need nobody to have skipped the starting skill.
+LOAN_SCENARIOS=(loan_choice loan_stalled_host)
 GODOT="${GODOT:-godot}"
+PROOF_BIN="${PROOF_BIN:-}"
+PROOF_SCENE="res://tools/proof/wipe_proof_main.tscn"
 WORLD="world-1"
 ORACLE_TOKEN="wipe-proof-token"
 # Unconditional: an inherited name could be somebody's database.
@@ -38,12 +51,15 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/isekai-wipe-proof.XXXXXX")"
 PIDS="${WORK}/pids"
 : >"${PIDS}"
 COMMAND_NUMBER=0
+HOST_PID=""
 
 # --- processes ---------------------------------------------------------------
 
 stop_games() {
   local pid
   while read -r pid; do
+    # A stopped process holds its TERM until it is continued.
+    kill -CONT -- "-${pid}" 2>/dev/null || true
     kill -TERM -- "-${pid}" 2>/dev/null || true
     wait "${pid}" 2>/dev/null || true
   done <"${PIDS}"
@@ -73,8 +89,8 @@ start_game() {
   shift
   mkdir -p "${DIR}/${role}-data"
   env XDG_DATA_HOME="${DIR}/${role}-data" WIPE_PROOF_DIR="${DIR}" WIPE_PROOF_ROLE="${role}" \
-    setsid "${GODOT}" --headless --path "${REPO_ROOT}/game" --max-fps 60 \
-    res://tools/proof/wipe_proof_main.tscn -- --skip-intro "$@" \
+    WIPE_PROOF_LOAN="${LOAN}" \
+    setsid "${GAME[@]}" -- "${INTRO_SWITCH[@]}" "$@" \
     >"${DIR}/${role}.log" 2>&1 &
   echo "$!" >>"${PIDS}"
 }
@@ -82,6 +98,7 @@ start_game() {
 start_host() {
   start_game host --server --port=0 "--oracle=${ORACLE_URL}" \
     "--oracle-token=${ORACLE_TOKEN}" "--world=${WORLD}"
+  HOST_PID=$!
   wait_for host floor_loaded = 1 60
   wait_for host link = 1 20
   OLD_RUN="$(state host run_id)"
@@ -386,10 +403,74 @@ scenario_delayed_ack() {
   expect_replaced
 }
 
+# --- the First Loan ----------------------------------------------------------
+
+# Every leaning with one rite, `<leaning>,<rite>` a line, in the shipped order.
+loans() {
+  python3 -c '
+import json, sys
+shipped = json.load(open(sys.argv[1], encoding="utf-8"))
+for leaning, rite in zip(shipped["leanings"], shipped["rites"], strict=True):
+    print(leaning["id"] + "," + rite["id"])
+' "${REPO_ROOT}/contract/origins/shipped.json"
+}
+
+# expect_loan_taken <client> <seconds>
+expect_loan_taken() {
+  wait_for "$1" prompt = closed "$2"
+  wait_for host "skills_$(peer "$1")" = 1 5
+  is host "pending_$(peer "$1")" = 0 || fail "$1 is still owed a starting skill"
+  is "$1" connected = 1 || fail "$1 lost the host"
+}
+
+scenario_loan_choice() {
+  local loan client count=0 taken
+  taken="$(loans)"
+  while read -r loan; do
+    count=$((count + 1))
+    client="c${count}"
+    start_client "${client}"
+    tell "${client}" "choose ${loan}"
+    expect_loan_taken "${client}" 10
+  done <<<"${taken}"
+  [ "${count}" -eq 6 ] || fail "${count} loans are shipped, wanted 6"
+  is host upgrades = 6 || fail "host has $(state host upgrades) upgrades, wanted 6"
+}
+
+# The host is stopped before the choice, so the choice is taken only once it is
+# continued, on the connection it was sent on.
+scenario_loan_stalled_host() {
+  local first_peer
+  start_client a
+  wait_for a prompt = open 20
+  first_peer="$(peer a)"
+  kill -STOP -- "-${HOST_PID}"
+  tell a "choose $(loans | head -n 1)"
+  # ENet holds the link for the whole stall; read first, so it is read on a build
+  # that never leaves `waiting` too.
+  stays a connected = 1 45
+  echo "wipe-proof:   ${SCENARIO}: 45 s stopped: connected=$(state a connected) prompt=$(state a prompt) loan=$(state a loan)"
+  wait_for a loan = overdue 5
+  tell a retry
+  wait_for a loan = checking 5
+  wait_for a loan = overdue 20
+  is a connected = 1 || fail "a lost the stopped host"
+  kill -CONT -- "-${HOST_PID}"
+  expect_loan_taken a 20
+  is a peer = "${first_peer}" || fail "a came back as another peer"
+  is host upgrades = 1 || fail "host has $(state host upgrades) upgrades, wanted 1"
+}
+
 # --- the run -----------------------------------------------------------------
 
 run_scenario() {
   trap stop_games EXIT
+  LOAN=0
+  INTRO_SWITCH=(--skip-intro)
+  if [[ " ${LOAN_SCENARIOS[*]} " == *" ${SCENARIO} "* ]]; then
+    LOAN=1
+    INTRO_SWITCH=()
+  fi
   start_host
   "scenario_${SCENARIO}"
 }
@@ -413,11 +494,15 @@ if [ "${SKIP_DB_UP:-0}" = "1" ]; then
 fi
 if [ "$#" -eq 0 ]; then set -- "${ALL_SCENARIOS[@]}"; fi
 for SCENARIO in "$@"; do
-  if ! [[ " ${ALL_SCENARIOS[*]} " == *" ${SCENARIO} "* ]]; then
-    isekai_error "unknown scenario '${SCENARIO}' (one of: ${ALL_SCENARIOS[*]})"
+  if ! [[ " ${ALL_SCENARIOS[*]} ${LOAN_SCENARIOS[*]} " == *" ${SCENARIO} "* ]]; then
+    isekai_error "unknown scenario '${SCENARIO}' (one of: ${ALL_SCENARIOS[*]} ${LOAN_SCENARIOS[*]})"
     exit 2
   fi
 done
+if [ -n "${PROOF_BIN}" ] && [ ! -x "${PROOF_BIN}" ]; then
+  isekai_error "PROOF_BIN='${PROOF_BIN}' is not an executable file"
+  exit 2
+fi
 
 "${REPO_ROOT}/scripts/db-up.sh"
 if [ -n "$(docker exec "${DB_CONTAINER_NAME}" psql -X -U "${DB_USER}" -d postgres -Atc \
@@ -437,8 +522,23 @@ ORACLE_URL="http://127.0.0.1:${ORACLE_PORT}"
 isekai_oracle_start recorded >"${WORK}/oracle.log" 2>&1
 cd "${REPO_ROOT}"
 
-env XDG_DATA_HOME="$(isekai_godot_data_home "${REPO_ROOT}")" "${GODOT}" --headless \
-  --path "${REPO_ROOT}/game" --import >/dev/null 2>&1 || true
+if [ -n "${PROOF_BIN}" ]; then
+  # An export has one main scene and buffers its log; a file beside the binary
+  # changes both without touching the project.
+  mkdir -p "${WORK}/bin"
+  cp -- "${PROOF_BIN}" "${WORK}/bin/game"
+  cat >"${WORK}/bin/override.cfg" <<EOF
+[application]
+
+run/main_scene="${PROOF_SCENE}"
+run/flush_stdout_on_print=true
+EOF
+  GAME=("${WORK}/bin/game" --headless --max-fps 60)
+else
+  env XDG_DATA_HOME="$(isekai_godot_data_home "${REPO_ROOT}")" "${GODOT}" --headless \
+    --path "${REPO_ROOT}/game" --import >/dev/null 2>&1 || true
+  GAME=("${GODOT}" --headless --path "${REPO_ROOT}/game" --max-fps 60 "${PROOF_SCENE}")
+fi
 
 FAILED=0
 for SCENARIO in "$@"; do

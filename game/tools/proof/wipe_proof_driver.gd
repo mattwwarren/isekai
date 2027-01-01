@@ -8,7 +8,8 @@ extends Node
 ## higher than the last one run, and `last_cmd` in the state says it did.
 ##
 ## It uses only what the game had before #1322, so the same harness runs against
-## the unfixed game. `RunRestart` is looked up by path and may be absent.
+## the unfixed game. `RunRestart` is looked up by path and may be absent, and what
+## #1319 added to `OriginScreen` is read through `get()` and `call()`.
 
 const POLL_S := 0.05
 ## One walk is every direction in turn, so a wall on one side cannot pin it.
@@ -89,6 +90,10 @@ func _perform(game: GameBootstrap, verb: String, argument: String) -> bool:
 			done = _start_walk(game)
 		"restart":
 			done = _restart()
+		"choose":
+			done = _choose_loan(game, argument)
+		"retry":
+			done = _retry_loan_check(game)
 		"drop":
 			game.multiplayer.multiplayer_peer.close()
 		_:
@@ -139,6 +144,22 @@ func _let_go(game: GameBootstrap) -> bool:
 		return false
 	game.arena.turn_controller.request_downed_action.rpc_id(1, body.actor_id, DownedResolver.LET_GO)
 	return true
+
+
+## `<leaning>,<rite>`, both halves in one frame.
+func _choose_loan(game: GameBootstrap, argument: String) -> bool:
+	var screen := _origin_screen(game)
+	if screen == null or not screen.is_open():
+		return false
+	var halves := argument.split(",")
+	if halves.size() != 2 or not screen.choose(halves[0]) or not screen.choose(halves[1]):
+		push_error("wipe-proof: the starting skill %s was not taken" % argument)
+	return true
+
+
+func _retry_loan_check(game: GameBootstrap) -> bool:
+	var screen := _origin_screen(game)
+	return screen != null and screen.has_method("retry_check") and screen.call("retry_check")
 
 
 func _service_walk(delta: float) -> void:
@@ -216,7 +237,13 @@ func _add_host_state(state: Dictionary, game: GameBootstrap) -> void:
 		bodies += 1
 		state["body_%d" % body.owner_peer_id] = _condition(body)
 		state["travel_%d" % body.owner_peer_id] = int(_travel.get(body.owner_peer_id, 0.0))
+		state["skills_%d" % body.owner_peer_id] = SkillLedger.skills_for(body.actor_id).size()
+		state["pending_%d" % body.owner_peer_id] = int(arena.run_state._origin_pending_for(body))
 	state["bodies"] = bodies
+	var upgrades := 0
+	for upgrade_level: int in arena.run_state.upgrade_levels.values():
+		upgrades += upgrade_level
+	state["upgrades"] = upgrades
 
 
 func _add_client_state(state: Dictionary, game: GameBootstrap) -> void:
@@ -229,6 +256,23 @@ func _add_client_state(state: Dictionary, game: GameBootstrap) -> void:
 	state["floor"] = game.arena.floor_index
 	state["floor_loaded"] = int(game.arena.is_floor_loaded())
 	state["game_over"] = int(_open_game_over_screen() != null)
+	var screen := _origin_screen(game)
+	if screen == null:
+		state["prompt"] = "none"
+	else:
+		state["prompt"] = "open" if screen.is_open() else "closed"
+	state["loan"] = _loan_phase(screen)
+
+
+## Where an open starting-skill prompt stands, or `none`.
+static func _loan_phase(screen: OriginScreen) -> String:
+	if screen == null or not screen.is_open():
+		return "none"
+	if screen.get("_overdue") == true:
+		return "overdue"
+	if not screen._awaiting_result:
+		return "choosing"
+	return "checking" if screen.get("_check_sent") == true else "waiting"
 
 
 static func _condition(body: PlayerActor) -> String:
@@ -243,6 +287,11 @@ func _own_body(game: GameBootstrap) -> PlayerActor:
 	if not game._client_connected:
 		return null
 	return game.arena.actor_for_peer(game._client_peer_id)
+
+
+func _origin_screen(game: GameBootstrap) -> OriginScreen:
+	var body := _own_body(game)
+	return body._origin_screen() if body != null else null
 
 
 func _is_playing(game: GameBootstrap) -> bool:
