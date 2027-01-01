@@ -1,6 +1,6 @@
 # The Descent — what a turn can become
 
-Design vision · 31 December 2026 · Discovery and discussions 1–2 of 6 complete
+Design vision · 1 January 2027 · Discovery and discussions 1–3 of 6 complete
 
 > By floor five, a player who put twenty points into dexterity should be able to
 > draw a turn that a player who put twenty into strength couldn't execute.
@@ -19,12 +19,13 @@ Both players made a plan. Both could have died getting it wrong.
    window, what survives a broken plan and when someone can intervene.
 2. [Attributes and progression](descent-progression.md) records seven attributes,
    four resources and how an ambitious mistake becomes a practiced technique.
-3. [Battlefield and enemy awareness](#next-discussion) is next. Start at a door.
-4. Instinct, magic and skill development.
+3. [Battlefield and enemy awareness](descent-battlefield.md) follows a guard,
+   a patrol and a player through the same breach on one continuous clock.
+4. [Instinct, magic and skill development](#next-discussion) is next.
 5. Multiplayer and intervention.
 6. Bot evaluation and human playtesting.
 
-The first two discussions settled conceptual direction. Their notes refine the
+The first three discussions settled conceptual direction. Their notes refine the
 discovery examples below. Benchmarks are hypotheses to test.
 [ARCHITECTURE.md](../../ARCHITECTURE.md) remains the contract. Implementation,
 tuning, changes to standing decisions and release scope require separate work.
@@ -161,8 +162,8 @@ investigates unfamiliar details. Keep basic attack tells readable to beginners.
 An experienced scout might see a likely interception move as they redraw their
 route. Show which parts are predictions. Don't reveal a future random outcome
 or an unseen enemy by letting the player probe every possible route for free.
-How to retain today's individual reveals while introducing group observation
-is open.
+Choose the [focus of Observe](descent-battlefield.md#what-you-can-know)
+to trade breadth for detail. Individual study keeps its place.
 
 ## The room is part of the fight
 
@@ -321,30 +322,33 @@ shorthand. It has no standing entry.
 Copy this prompt into a session on the design branch.
 
 ```text
-Use ideate's Survey path to continue The Descent, discussion 3 of 6,
-battlefield and enemy awareness. Read docs/design/the-descent.md,
-docs/design/descent-combat.md and docs/design/descent-progression.md
-on design/descent-vision. Survey current main separately. Check CLAUDE.md,
-ARCHITECTURE.md and how detection, grouping, movement, observation,
-combat entry and floor clearing work today.
+Use ideate's Survey path to continue The Descent, discussion 4 of 6,
+instinct, magic and skill development. Discovery and discussions 1–3
+are complete. On design/descent-vision read docs/design/the-descent.md,
+docs/design/descent-combat.md, docs/design/descent-progression.md and
+docs/design/descent-battlefield.md.
 
-Start with one closed door, a guard behind it and a patrol that can raise
-an alarm. Draw the same room for a starter and my floor-five build with
-20 Dexterity and 1 Strength placed. Compare listening and opening quietly
-with a running breach. Show what each actor sees, hears, infers and can
-communicate on the shared clock. Can I earn two surprise hits? What if
-the door holds? Separate what I can predict from what actually happens.
+Survey current main independently. Read CLAUDE.md and ARCHITECTURE.md.
+Trace how actions become motifs, proficiency, invented skills, evolution
+and fusion. Check infusion, mana, effects and the Oracle's role today.
+
+Return to the closed door, guard and patrol. Compare a starter with my
+floor-five build with 20 Dexterity and 1 Strength placed. After repeated
+running breaches, one carries me farther than I thought possible. Start
+with what I notice, what instinct might suggest next time and what I can
+deliberately repeat. Explore physical mastery, unconscious reinforcement
+and conscious magic. Keep a purely physical path viable. Preserve player
+choice, limited perception, the shared timeline and solo pace.
 
 Lead with findings. Ask one concrete question at a time, with three named
-options, tradeoffs and a recommendation. Keep doors as the first world
-interaction, walls intact and the floor 0–10 clear requirement. Protect
-solo pace. Design discussion only. Leave milestone 19, its demo, tuning
-and workers alone. No implementation, RFC or tickets.
+options, tradeoffs and a recommendation. Design discussion only. Leave
+milestone 19, its demo, tuning and workers alone. No implementation,
+RFC or tickets.
 ```
 
 ## Discovery survey
 
-These boundaries were recorded at `1da6beb9` before discussions 1 and 2.
+These boundaries were recorded at `1da6beb9` before the design discussions.
 Recheck them as design proceeds. Carry the floor-five comparison through
 every discussion.
 

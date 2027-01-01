@@ -168,3 +168,5 @@ Leave room for spectacular success too.
 These are aspirations. Define recognition, interruption, spell construction
 and their limits in later discussions. Measure whether players can tell what
 changed even when the number of hits to kill stays the same.
+
+Next read [Battlefield and enemy awareness](descent-battlefield.md).
