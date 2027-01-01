@@ -582,6 +582,35 @@ Reworded by [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions) (#422):
 the turn clock is D-CLOCK rather than a layer over a real-time simulation, the
 real-time carve-out is deleted, and D-COOLDOWN closes the cooldown item.
 
+**Development room exception.** Only in the isolated, offline Commitment
+Window room, the authority may accept one immutable chart per participant
+for a shared fixed span. Charting freezes time without an idle timeout.
+One integer clock resolves simultaneous phases together and carries unfinished
+work across boundaries. It replaces the player-first queue and spawn-only
+cadence (D-CLOCK, D-ORDER, D-SPEED) in this room. Capabilities and effort
+may change motion durations. The player can aim at a person or a place.
+Grouping and playback pace use only perceived participants (D-GROUP, D-PACE).
+A labeled Practice mode may hold enemies still and omit incoming attacks
+and D-CLASH draws.
+
+Prepared responses and elapsed readiness replace beat-long defense and
+turn cooldowns (D-WINDOW, D-COOLDOWN). A non-player body can draw at most
+one paid reaction between its own completed ordinary actions (D-REACT).
+Stumbles delay readiness, openings expire in ticks and Body refills
+only for eligible elapsed ticks
+(D-LADDER, D-OPENING, D-BODYFILL). An unaffordable physical attempt costs
+time but cannot overdraw Body or fall back to mana. Strain stays local
+(D-RED, D-EXHAUST). If the player goes down, play stops after resolving
+that instant. Defeats grant no refunds or progression (D-DOWNED, D-POINTPAY).
+
+Only a separate development playtest project may package the room. It cannot
+join a run, connect to the oracle, send Events, write campaign state or enter
+a release build. D-AUTH, D-INPUT, D-WALL, D-SPLIT and D-VERBS still apply.
+Local action ordinals and ticks leave production fields, including
+`actor_turn`, and D-TICKS unchanged. Ordinary launches retain all existing
+turn rules. Production adoption requires separate review.
+See [RFC 0022, development room exception](https://github.com/mattwwarren/isekai/blob/a43cd350cd4268b4f92117e002df05033ce5a32a/docs/rfcs/0022-the-commitment-window.md#resolved-decisions).
+
 ### D-CLOCK — One seeded clock, owned by the authority, for the whole run
 Its unit is a fixed integer tick. Every body has a `speed` and a `next_at`; a
 body that acts is rescheduled at `next_at + BASE_INTERVAL_TICKS / speed`; the
