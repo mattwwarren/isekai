@@ -36,6 +36,16 @@ const WAIT_TICKS := 280
 const DIRECTIONS := {
 	Vector2i.UP: "Forward", Vector2i.DOWN: "Back", Vector2i.LEFT: "Left", Vector2i.RIGHT: "Right"
 }
+# C1 hypotheses for the offline comparison only.
+const EFFORT_REVISION := "effort-1"
+const DURATION_SCALE := {"step": 0.75, "strike": 0.8}
+const EXTRA_BODY := {"step": 3.0, "strike": 5.0}
+const DEBT := {"step": 42, "strike": 56}
+const STRAIN := 350
+const BASE_RISK := 5
+const RISK_INTERVAL := 35
+const RISK_CAP := 50
+const DEFLECTED := "deflected"
 const SEED := 20270101
 const HIT := "hit"
 const EMPTY := "empty"
@@ -84,7 +94,19 @@ static func _fixture(specialist: bool, revision: int, combat: bool) -> Dictionar
 
 
 static func wave(specialist := false, revision := 1) -> Dictionary:
-	return _rank(snapshot(specialist, revision))
+	var state := _rank(snapshot(specialist, revision))
+	state.cycles = 0
+	state.ordinal = 0
+	_effort(state)
+	return state
+
+
+static func _effort(state: Dictionary) -> void:
+	state.strain = 0
+	state.debt = 0
+	state.locked = []
+	state.first_free = 0
+	state.free_body = state.body
 
 
 static func _rank(state: Dictionary) -> Dictionary:
@@ -108,6 +130,7 @@ static func active(fixture := APPROACH, specialist := false, revision := 1) -> D
 		state.carry = {}
 		state.positions.A = Vector2(-32, 0)
 		state.positions.D = Vector2(96, 40)
+	_effort(state)
 	state.mastery = false
 	state.ordinal = 0
 	if fixture in DEFENSE:

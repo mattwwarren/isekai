@@ -255,12 +255,17 @@ func ready(id: String, pending: Dictionary) -> int:
 
 ## Expose only the player's projected geometry and witnessed phase. A
 ## carried wind-up still owns private recognition and claim history.
-func carry(action: Dictionary) -> Dictionary:
+static func carry(action: Dictionary, tick: int) -> Dictionary:
 	if action.is_empty():
 		return {}
 	var view := {}
 	for key in [
 		"kind",
+		"push",
+		"saved",
+		"stumble_ticks",
+		"window",
+		"locked",
 		"pass",
 		"pull",
 		"pulled",
@@ -288,8 +293,10 @@ func carry(action: Dictionary) -> Dictionary:
 		return view
 	if action.has("returning"):
 		view.phase = "return"
-	if action.get("impact", action.get("effective", action.end)) <= _state.tick:
+	if action.get("impact", action.get("effective", action.end)) <= tick:
 		view.phase = "recovery"
+	if action.has("stumble_ticks") and tick >= action.end - action.stumble_ticks:
+		view.phase = "stumble"
 	return view
 
 

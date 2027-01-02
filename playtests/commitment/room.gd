@@ -8,7 +8,12 @@ const MUTED := Color("a1b0b5")
 const TEAL := Color("79dacc")
 const LINE := Color("34424a")
 const RED := Color("fc9180")
-const OUTCOMES := {Practice.HIT: "hit", Practice.EMPTY: "miss", Practice.SHORTFALL: "tired"}
+const OUTCOMES := {
+	Practice.DEFLECTED: "deflected",
+	Practice.HIT: "hit",
+	Practice.EMPTY: "miss",
+	Practice.SHORTFALL: "tired"
+}
 
 var state: Dictionary
 var arena := PracticeArena.new()
@@ -16,6 +21,7 @@ var editor := PracticeEditor.new()
 var playing := false
 var playback_rate := 1.0
 var _sim: PracticeResolver
+var _attempt := 0
 var _specialist := false
 var _mastery := false
 var _openings := {}
@@ -123,6 +129,7 @@ func _retry() -> void:
 func _start(specialist: bool) -> void:
 	if playing:
 		return
+	_attempt += 1
 	_specialist = specialist
 	var revision := int(state.get("revision", 0)) + 1
 	var initial: Dictionary
@@ -171,11 +178,43 @@ func _preview(targets: Array) -> void:
 	_status = "Choose grunts in order" if targets.is_empty() else "Planned strikes"
 	if _wave:
 		_status = "Plan actions" if targets.is_empty() else "Planned actions"
-		if not state.incoming:
-			_log.visible = false
+		_log.visible = not _marks.is_empty() or not _view.carry.is_empty()
+		_log.text = _estimate()
 	editor.show_preview(_view)
 	arena.show_marks(_bars())
 	queue_redraw()
+
+
+func _estimate() -> String:
+	return (
+		(
+			"Est. %d Body (+%d) · save %d ticks · strain %d → %d\n"
+			% [_view.price, _view.extra, _view.saved, state.strain, _view.strain]
+		)
+		+ (
+			"%s · recovery %d + debt %d · next window %d/%d"
+			% [_view.risk, _view.ordinary, _view.debt, _view.occupancy, Practice.WINDOW]
+		)
+	)
+
+
+func _effort_label(event: Dictionary, label: String) -> String:
+	match event.phase:
+		"debt":
+			return "Extra recovery +%d ticks to %d" % [event.delay, event.end]
+		"start":
+			label += " · %d ticks" % (event.end - event.start)
+			if event.has("ordinary"):
+				label += " incl. %d recovery" % event.ordinary
+			if event.has("push"):
+				label += (
+					" · pushed (+%d Body) · saved %d · strain %d"
+					% [event.extra, event.saved, event.strain]
+				)
+		"impact":
+			if event.outcome == Practice.DEFLECTED:
+				label += " · stumble +%d ticks" % event.delay
+	return label
 
 
 func _bars() -> Array:
@@ -198,6 +237,7 @@ func _commit(targets: Array) -> void:
 	_review_index = 0
 	_groups.clear()
 	_log.text = ""
+	_log.visible = false
 	if not _wave:
 		_marks = result.trace
 	_status = "Committed"
@@ -219,8 +259,6 @@ func _record(event: Dictionary) -> void:
 	if state.incoming:
 		_active_row(event)
 		return
-	if event.phase == "start":
-		return
 	var label: String = event.outcome
 	var who: String = event.actor
 	if event.phase == "impact":
@@ -228,6 +266,11 @@ func _record(event: Dictionary) -> void:
 		who = event.target
 		if event.outcome == Practice.HIT and event.hp <= 0:
 			_living -= 1
+	if event.phase == "start":
+		label += " starts · −%d Body" % event.cost
+	if event.phase == "arrival" and who == state.actor:
+		label += " at %s" % event.position
+	label = _effort_label(event, label)
 	if event.reason:
 		label += " (%s)" % event.reason
 	var group := "%d  %s" % [event.tick, label]
@@ -326,6 +369,8 @@ func _active_row(event: Dictionary) -> void:
 				label += " +%d ticks" % event.delay
 			if event.outcome == Clash.BACKLASH:
 				label += " · shorter reach for 3 actions"
+	if own:
+		label = _effort_label(event, label)
 	if event.get("damage", 0) > 0:
 		label += " −%.1f HP" % event.damage
 	if event.reason:
@@ -343,6 +388,7 @@ func _finish() -> void:
 	var defeated: bool = state.get("terminal", "") == "defeat"
 	_cleared = not state.terminal.is_empty() if state.incoming else state.hp.values().max() <= 0.0
 	if _wave:
+		_aftermath(defeated)
 		_view = _sim.preview(state, Practice.chart(state, []))
 		_marks = []
 		arena.show_marks(_bars(), true)
@@ -355,6 +401,27 @@ func _finish() -> void:
 	if defeated:
 		_status = "Defeated"
 	queue_redraw()
+
+
+func _aftermath(defeated: bool) -> void:
+	var spent := 0.0
+	var saved := 0
+	var extra := 0.0
+	for row: Dictionary in _seen:
+		if row.actor == state.actor and row.phase == "start":
+			spent += row.cost
+			saved += row.get("saved", 0)
+			extra += row.get("extra", 0.0)
+	var report := "Locked · est. free %d" % state.ready
+	if defeated:
+		report = "Down at %d" % state.tick
+	elif state.first_free >= 0:
+		report = "First free %d · %.1f Body" % [state.first_free, state.free_body]
+	if state.has("kill_tick"):
+		report = "Last kill %d · owed %d\n" % [state.kill_tick, state.kill_debt] + report
+	_log.text += "\nSpent %d Body (+%d) · saved %d motion ticks" % [spent, extra, saved]
+	_log.text += "\n%s · strain %d · debt %d" % [report, state.strain, state.debt]
+	_log.visible = true
 
 
 func _review_next() -> void:
@@ -454,7 +521,8 @@ func _draw_timeline() -> void:
 	var y := arena.position.y + arena.size.y + (19 if _compact else 32)
 	var font_size := 13 if _compact else 16
 	var ink := TEAL if _cleared else LIGHT
-	draw_string(SANS, Vector2(x, y), _status, 0, -1, font_size, ink)
+	var caption := "Try %d · %s" % [_attempt, _status] if _wave else _status
+	draw_string(SANS, Vector2(x, y), caption, 0, -1, font_size, ink)
 	if _wave:
 		_wave_timeline(x, w, y, font_size)
 		return
@@ -498,7 +566,7 @@ func _wave_timeline(x: float, w: float, y: float, px: int) -> void:
 	var summary := "Est. exposure %d ticks   ·   Ready %d" % [_view.exposure, _view.ready]
 	if not _view.carry.is_empty():
 		summary = "Locked %d ticks · " % (state.ready - state.tick) + summary
-		if state.incoming:
+		if state.incoming or _view.carry.phase == "stumble":
 			summary = (
 				"Locked %d ticks · %s · Ready %d"
 				% [
@@ -511,7 +579,9 @@ func _wave_timeline(x: float, w: float, y: float, px: int) -> void:
 		summary += "  (carry)"
 	if state.incoming and _cleared:
 		summary = "Review or retry" if not _swings.is_empty() else "Retry"
-	var available := w - SANS.get_string_size(_status, 0, -1, px).x - 10
+	if _seen.size() and not playing and state.first_free >= 0:
+		summary = "First free %d · %.1f Body" % [state.first_free, state.free_body]
+	var available := w - SANS.get_string_size("Try %d · %s" % [_attempt, _status], 0, -1, px).x - 10
 	var font_size := px
 	while font_size > 10 and SANS.get_string_size(summary, 0, -1, font_size).x > available:
 		font_size -= 1
@@ -529,6 +599,12 @@ func _wave_timeline(x: float, w: float, y: float, px: int) -> void:
 		var last := x + mini(Practice.WINDOW, mark.end - state.tick) * scale_x
 		var color := MUTED if locked else (GOLD if mark.kind == "strike" else TEAL)
 		draw_rect(Rect2(first, y - 5, maxf(0, last - first - 2), 10), color.darkened(0.45))
+		if mark.kind == "debt":
+			draw_rect(Rect2(first, y - 5, maxf(0, last - first), 10), RED)
+			continue
+		if mark.has("recovery") and not locked:
+			var debt_end := minf(x + w, last + mark.recovery * scale_x)
+			draw_rect(Rect2(last, y - 5, debt_end - last, 10), RED)
 		var text: String = Practice.DIRECTIONS[mark.direction] if mark.kind == "step" else "Wait"
 		var at := (first + last) * 0.5
 		if mark.kind == "reserve":

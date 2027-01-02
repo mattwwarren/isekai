@@ -122,6 +122,9 @@ static func contact(state: Dictionary, id: String, swing: Dictionary) -> Diction
 		else:
 			result.target = other
 			result.reason = ""
+	if swing.has("deflect") and not result.target.is_empty():
+		result.target = ""
+		result.reason = Practice.DEFLECTED
 	return result
 
 

@@ -2,6 +2,27 @@ class_name StepBatch
 extends RefCounted
 
 
+## Keep rolled geometry out of the queued action. The pass judge needs
+## the full sweep. For ordinary strides clip the extension at first contact,
+## leaving any conflict on the intended step to the ordinary denial rules.
+static func stride(
+	id: String, path: Dictionary, positions: Dictionary, extents: Dictionary
+) -> Dictionary:
+	var direction := Vector2(path.direction)
+	var end: Vector2 = path.to + direction * Practice.PITCH
+	if path.has("pass"):
+		return path.merged({"to": end}, true)
+	var distance := float(Practice.PITCH)
+	for other: String in positions:
+		if other == id:
+			continue
+		var delta: Vector2 = positions[other] - path.to
+		var width: float = extents[other] + extents[id]
+		if absf(delta.cross(direction)) < width and delta.dot(direction) >= width:
+			distance = minf(distance, delta.dot(direction) - width)
+	return path.merged({"to": path.to + distance * direction}, true)
+
+
 ## Origins remain occupied through the arrival phase. Return decisions only,
 ## including conflicts owed by a path whose own arrival is later.
 static func blocks(

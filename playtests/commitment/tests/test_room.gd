@@ -656,3 +656,170 @@ func test_dodge_status_mastery_and_reset() -> void:
 	assert_bool(_room.state.incoming).is_false()
 	assert_bool(OracleLink.is_active()).is_false()
 	assert_array(EventSink.events()).is_empty()
+
+
+func test_push_controls_edit_scroll_reuse_and_quick_input() -> void:
+	_press("FloorFive")
+	for id in ["D", "E", "F", "C", "G"]:
+		_pick(id)
+	assert_bool(_room.editor._commit_button.disabled).is_true()
+	_press("Effort")
+	_press("PushAll")
+	assert_int(_room._view.ready).is_equal(1680)
+	assert_bool(_room.editor._commit_button.disabled).is_false()
+	var scroll: ScrollContainer = _room.editor._rows.get_parent()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	assert_bool(_room._log.text.contains("100 Body (+25)")).is_true()
+	assert_bool(_room._log.text.contains("280/1400")).is_true()
+	assert_int(_room._log.get_content_height()).is_less_equal(int(_room._log.size.y) - 8)
+	scroll.scroll_vertical = 1000
+	await get_tree().process_frame
+	(
+		assert_bool(
+			scroll.get_global_rect().encloses(_room.editor._rows.get_child(4).get_global_rect())
+		)
+		. is_true()
+	)
+	_press("PushAll")
+	assert_bool(_room._marks[4].outside).is_true()
+	_press("Push1")
+	assert_bool(_room._view.valid).is_true()
+	_press("Earlier")
+	assert_bool(_room._marks[1].push).is_true()
+	_press("Undo")
+	_press("Clear")
+	_press("PushMove")
+	_press("Back")
+	_pick("D")
+	assert_bool(_room._marks[0].push).is_true()
+	assert_bool(_room._marks[1].has("push")).is_false()
+	_press("Clear")
+	_press("PushStrike")
+	_pick("D", true)
+	assert_bool(_room.playing).is_true()
+	_room.arena._process(2.0)
+	assert_float(_observed[0].cost).is_equal(20.0)
+	_press("Approach")
+	_press("Effort")
+	_press("PushStrike")
+	_tap(_room.arena.target_center("A"))
+	_press("Back")
+	_compare_active(2.0)
+	_press("Retry")
+	_press("Reuse")
+	_press("Push1")
+	assert_bool(_room._marks[0].has("push")).is_false()
+	_press("Reuse")
+	assert_bool(_room._marks[0].push).is_true()
+	assert_bool(_room._marks[1].has("push")).is_false()
+
+
+func test_push_witness_speed_and_locked_controls() -> void:
+	_press("FloorFive")
+	var prior := []
+	for rate in [0.5, 2.0]:
+		_observed.clear()
+		_room.playback_rate = rate
+		_room.size = Vector2(844, 390) if rate == 0.5 else Vector2(1280, 720)
+		_press("Effort")
+		_press("PushAll")
+		await _check_frozen_layout()
+		for id in ["D", "E", "F", "C"]:
+			_click(_room.arena.target_center(id))
+		_press("Back")
+		var expected := S.play(PracticeResolver.new(_room.state), _room.editor._targets)
+		_press("Commit")
+		_press("PushAll")
+		_press("Push1")
+		assert_bool(_room.editor._targets[0].push).is_true()
+		_room.arena._process(1.32 / rate)
+		assert_vector(_room.arena._player).is_equal(Vector2.ZERO)
+		_room.arena._process(0.2 / rate)
+		assert_vector(_room.arena._player).is_equal(Vector2(0, 64))
+		assert_array(_observed).is_equal(expected.trace)
+		if not prior.is_empty():
+			assert_array(_observed).is_equal(prior)
+		prior = _observed.duplicate(true)
+		assert_int(_room._log.text.count("Extra recovery")).is_equal(1)
+		assert_bool(_room._log.text.contains("Overshoot")).is_true()
+		_press("Retry")
+	for rate in [0.5, 2.0]:
+		_press("ActiveWave")
+		_room.size = Vector2(844, 390) if rate == 0.5 else Vector2(1280, 720)
+		_press("Effort")
+		_press("PushAll")
+		for id in ["D", "E", "F", "C", "G"]:
+			_pick(id)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var scroll: ScrollContainer = _room.editor._rows.get_parent()
+		scroll.scroll_vertical = 1000
+		await get_tree().process_frame
+		var last: Control = _room.editor._rows.get_child(4)
+		assert_bool(scroll.get_global_rect().encloses(last.get_global_rect())).is_true()
+		assert_int(_room._log.get_content_height()).is_less_equal(int(_room._log.size.y) - 8)
+		var result := _compare_active(rate)
+		assert_int(result.state.ready).is_equal(2030)
+		assert_int(_room._log.text.count("stumble +350")).is_equal(1)
+		assert_int(_room._log.text.count("Extra recovery")).is_equal(1)
+		assert_bool(_room._log.text.contains("deflected")).is_true()
+		_press("Retry")
+
+
+func test_effort_aftermath_and_explicit_retry() -> void:
+	_press("FloorFive")
+	_press("Approach")
+	var initial: Dictionary = _room.state.duplicate(true)
+	var seed_before: int = _room._sim._state.seed
+	var prior := []
+	for rate in [0.5, 2.0]:
+		_press("Effort")
+		_press("PushAll")
+		for id in ["A", "B", "C", "D"]:
+			_pick(id)
+		var result := _compare_active(rate)
+		assert_str(result.state.terminal).is_equal("clear")
+		assert_bool(_room._log.text.contains("Spent 80 Body (+20)")).is_true()
+		assert_int(result.state.first_free).is_equal(1344)
+		assert_bool(_room._log.text.contains("Last kill 952 · owed 224")).is_true()
+		assert_bool(_room.editor._commit_button.disabled).is_true()
+		if not prior.is_empty():
+			assert_array(result.trace).is_equal(prior)
+		prior = result.trace
+		assert_bool(_room._log.visible).is_true()
+		assert_bool(_room._log.text.contains("First free")).is_true()
+		assert_bool(_room._log.text.contains("strain")).is_true()
+		var attempt: int = _room._attempt
+		_room._process(30.0)
+		assert_int(_room._attempt).is_equal(attempt)
+		_press("Retry")
+		assert_int(_room._attempt).is_equal(attempt + 1)
+		initial.revision = _room.state.revision
+		assert_dict(_room.state).is_equal(initial)
+		assert_int(_room._sim._state.seed).is_equal(seed_before)
+		assert_bool(_room.state.has("seed")).is_false()
+		assert_dict(_room._sim._ordinals).is_empty()
+		assert_dict(_room._sim._pending).is_empty()
+		assert_bool(_room.editor._targets.is_empty()).is_true()
+		assert_bool(_room.editor._commit_button.disabled).is_true()
+		assert_bool(OracleLink.is_active()).is_false()
+		assert_array(EventSink.events()).is_empty()
+	_press("LongWave")
+	_press("Effort")
+	_press("PushAll")
+	for group in ["DEFC", "GB", "H", "", "AI"]:
+		if group.is_empty():
+			_press("Wait")
+		for id in group:
+			_tap(_room.arena.badge_rect(id).get_center())
+		_press("Commit")
+		assert_bool(_room.playing).is_true()
+		_room.arena._process(4.0)
+	assert_bool(_room._cleared).is_true()
+	assert_bool(_room._log.text.contains("Last kill 5992 · owed 112")).is_true()
+	assert_bool(_room._log.text.contains("First free 6272")).is_true()
+	_press("Retry")
+	assert_dict(_room.state).is_equal(Practice.wave(true, _room.state.revision))
+	_pick("D")
+	assert_bool(_room._marks[0].has("push")).is_false()

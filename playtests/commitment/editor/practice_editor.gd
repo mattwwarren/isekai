@@ -34,6 +34,10 @@ var _wave := false
 var _fixture := Practice.REVISION
 var _active := false
 var _choices := {}
+var _effort: Button
+var _effort_bar: HBoxContainer
+var _editing_effort := false
+var _push := {"step": false, "strike": false}
 var _defending := false
 var _panel: Array[HBoxContainer] = []
 var _toggle: Button
@@ -96,6 +100,11 @@ func _ready() -> void:
 	_starter = _button(_profiles, "Starter", func(): profile_changed.emit(false))
 	_floor = _button(_profiles, "Floor five  +20 Dex +1 Str", func(): profile_changed.emit(true))
 	_floor.name = "FloorFive"
+	_effort_bar = _bar()
+	for kind: String in ["all", "step", "strike"]:
+		var button := _button(_effort_bar, kind, _toggle_effort.bind(kind))
+		button.name = {"all": "PushAll", "step": "PushMove", "strike": "PushStrike"}[kind]
+		button.add_theme_font_size_override("font_size", 13)
 	_defense_controls()
 	_aim = _bar()
 	_person = _button(_aim, "Person", _mode.bind(false))
@@ -112,6 +121,7 @@ func _ready() -> void:
 	var title := _bar()
 	_heading = _label(title, "Strike order", 23, IVORY)
 	_heading.add_theme_font_override("font", SERIF)
+	_effort = _button(title, "Effort", _open_effort)
 	_toggle = _button(title, "Defense", _switch_panel)
 	_undo_button = _button(title, "Undo", _undo)
 	_clear_button = _button(title, "Clear", _clear)
@@ -182,9 +192,48 @@ func _defense_controls() -> void:
 	_buttons.Reserve.tooltip_text = "Include 70 ticks to prepare. Pay only for actual responses."
 
 
+func _open_effort() -> void:
+	if _locked or _cleared:
+		return
+	_editing_effort = not _editing_effort
+	_defending = false
+	_panel_state()
+
+
+func _set_push(action: Dictionary, enabled: bool) -> void:
+	if enabled:
+		action.push = true
+	else:
+		action.erase("push")
+
+
+func _toggle_effort(kind: String) -> void:
+	if _locked or _cleared:
+		return
+	var enabled: bool = not (_push.step and _push.strike) if kind == "all" else not _push[kind]
+	for motion: String in _push:
+		if motion == kind or kind == "all":
+			_push[motion] = enabled
+	for action: Dictionary in _targets:
+		if action.kind in _push and (kind == "all" or action.kind == kind):
+			_set_push(action, enabled)
+	_panel_state()
+	if not _targets.is_empty():
+		changed.emit(_targets.duplicate(true))
+
+
+func _toggle_row(index: int) -> void:
+	if _locked or _finished:
+		return
+	var action: Dictionary = _targets[index]
+	_set_push(action, not action.has("push"))
+	changed.emit(_targets.duplicate(true))
+
+
 func _switch_panel() -> void:
 	if _locked:
 		return
+	_editing_effort = false
 	_defending = not _defending
 	_panel_state()
 
@@ -213,7 +262,16 @@ func _panel_state() -> void:
 			_empty.text = "Starter · Turn on Pull, then strike A.\nTry Late with Reuse."
 	_toggle.visible = _active
 	_toggle.text = "Actions" if _defending else "Defense"
-	_profiles.visible = not _defending
+	_effort.visible = _wave
+	_effort.disabled = _locked or _cleared
+	_effort.text = "Profiles" if _editing_effort else "Effort"
+	_effort_bar.visible = _editing_effort
+	_effort_bar.get_child(0).text = "Ease all" if _push.step and _push.strike else "Push all"
+	_effort_bar.get_child(1).text = "Move · Push" if _push.step else "Move · Easy"
+	_effort_bar.get_child(2).text = "Strike · Push" if _push.strike else "Strike · Easy"
+	for button: Button in _effort_bar.get_children():
+		button.disabled = _locked or _cleared
+	_profiles.visible = not _defending and not _editing_effort
 	_variants.visible = (
 		not _defending and _fixture in [Practice.APPROACH, Practice.LATE, Practice.BROKEN]
 	)
@@ -321,6 +379,8 @@ func reset(specialist: bool, fixture := Practice.REVISION, mastery := false) -> 
 	_fixture = fixture
 	_at_place = false
 	_pull = false
+	_editing_effort = false
+	_push = {"step": false, "strike": false}
 	_defending = _active and _defending
 	_buttons.Mastery.text = "Mastery" if mastery else "Novice"
 	_panel_state()
@@ -364,6 +424,8 @@ func _append(entry: Variant, quick := false) -> void:
 	_finished = false
 	if entry is Dictionary:
 		entry = entry.duplicate()
+		if _push.get(entry.kind, false):
+			_set_push(entry, true)
 		if entry.kind == "strike" and _pull:
 			entry.pull = true
 	_targets.append(entry)
@@ -376,7 +438,7 @@ func show_preview(view: Dictionary) -> void:
 	_valid = view.valid
 	_remaining = view.get("remaining", 0)
 	_outside = false
-	_heading.text = "Plan" if _active else ("Action order" if _wave else "Strike order")
+	_heading.text = "Plan" if _wave else "Strike order"
 	_people = view.get("people", {})
 	for row in _rows.get_children():
 		_rows.remove_child(row)
@@ -441,8 +503,10 @@ func finish(cleared: bool, defeated := false, has_swings := false, remaining := 
 	_finished = true
 	_has_swings = has_swings
 	_cleared = cleared
+	if cleared:
+		_editing_effort = false
 	set_locked(false)
-	_heading.text = "Last plan" if _active else ("Last actions" if _wave else "Last strikes")
+	_heading.text = "Last plan" if _wave else "Last strikes"
 	if defeated:
 		_message("Defeated. Review or retry.", WARN)
 		return
@@ -540,7 +604,7 @@ func _section(index: int) -> void:
 
 func _add_row(index: int, mark: Dictionary) -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 3 if _wave else 6)
 	_rows.add_child(row)
 	row.name = ("Action%d" if _wave else "Strike%d") % (index + 1)
 	var color := WARN if mark.outside else TEAL
@@ -572,6 +636,17 @@ func _add_row(index: int, mark: Dictionary) -> void:
 	if mark.kind == "reserve" or mark.has("pull"):
 		target.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		target.size_flags_stretch_ratio = 2.5
+	if _wave and mark.kind in _push:
+		var effort := _button(row, "Push" if mark.has("push") else "Easy", _toggle_row.bind(index))
+		effort.name = "Push%d" % (index + 1)
+		effort.size_flags_horizontal = SIZE_SHRINK_END
+		effort.add_theme_font_size_override("font_size", 12)
+		effort.tooltip_text = "Switch between comfortable and pushed effort."
+		if mark.has("push"):
+			effort.add_theme_color_override("font_color", BRASS)
+		if _active:
+			target.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			target.size_flags_stretch_ratio = 2.0
 	if _active and index > 0 and mark.kind != "reserve":
 		var label: String = {"reached": "If reached", "always": "Always", "": "Continue"}[mark.get(
 			"section", ""
@@ -590,8 +665,7 @@ func _add_row(index: int, mark: Dictionary) -> void:
 			time = str(mark.get("impact", mark.start))
 		var timing := _label(row, time, 12, SOFT)
 		timing.name = "Timing"
-		if mark.kind == "reserve":
-			timing.size_flags_horizontal = SIZE_SHRINK_END
+		timing.size_flags_horizontal = SIZE_SHRINK_END
 	target.mouse_filter = MOUSE_FILTER_STOP
 	if mark.outside:
 		_label(row, "Outside", 13, color)

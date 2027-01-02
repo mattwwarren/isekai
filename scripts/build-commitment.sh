@@ -90,7 +90,7 @@ if git grep -n -i -E 'res://commitment/|playtests/commitment|DescentPracticeB1|P
   die "ordinary project references development room"
 fi
 suites=()
-for name in examples sim editor playback room wave steps intercept exchange carry defense passage pull; do
+for name in examples sim editor playback room wave steps intercept exchange carry defense passage pull effort; do
   suites+=(-a "commitment/tests/test_$name.gd")
 done
 # Keep test writes away from the running preview. On Windows the local
@@ -99,8 +99,8 @@ run_checked tests.log env XDG_DATA_HOME="$work/test-data" timeout 120 "$godot_bi
   --headless --path "$stage" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode "${suites[@]}"
 grep -F 'Overall Summary:' "$work/tests.log"
-grep -Fq 'Executed test cases : (93/93)' "$work/tests.log" || die "expected 93 commitment cases"
-grep -Fq 'Executed test suites: (13/13)' "$work/tests.log" || die "expected thirteen commitment suites"
+grep -Fq 'Executed test cases : (108/108)' "$work/tests.log" || die "expected 108 commitment cases"
+grep -Fq 'Executed test suites: (14/14)' "$work/tests.log" || die "expected fourteen commitment suites"
 if [[ "$mode" == verify ]]; then exit 0; fi
 
 require_clean
@@ -151,10 +151,44 @@ broken="$(fixture_value BROKEN)"
 intercept_seed="$(fixture_value INTERCEPT_SEED)"
 route_seed="$(fixture_value ROUTE_SEED)"
 cat >"$bundle/README.txt" <<EOF
-The Descent | Build 3 B2 | Commitment Window
+The Descent | Build 4 C1 | Commitment Window
 Private, unsigned Windows x64 playtest. Extract the ZIP and run Commitment.exe.
 No account, server, save or installation needed.
 
+Build 4 | How much is one more strike worth?
+Easy means comfortable. In Long wave or Active, open Effort. Push all
+changes the whole plan and future choices. Ease all restores Easy.
+Move and Strike change one type. Tap Easy or Push on a row to override it.
+Scroll through longer plans. Profiles brings the two starting builds back.
+A red band marks extra recovery. Review the estimate before committing.
+The observed log scrolls. Compare motion, stumble and extra recovery.
+Retry starts a new attempt with the same seed and comfortable defaults.
+
+Start each comparison on Floor five in Long wave. Retry between orders.
+* D E F C costs 60 Body. Impacts land at 140, 490, 840 and 1190.
+  First free at 1400. Choose Effort and Push all on the same order.
+  Impacts move to 112, 392, 672 and 952. Spend 80 Body, save 280 motion
+  ticks and pay 224 extra recovery ticks. First free at 1344.
+* Push D E F C G. G starts at 1120 and hits at 1232. Spend 100 Body.
+  Motion ends at 1400. The next window starts with 280 ticks locked.
+  Add Wait there to see it start at 1680. Try the same five on Easy.
+* Push D E F C Back. Expect the stride to overshoot to y=64 at 1330.
+* Push D E G C F. F deflects at 1232. One 350-tick stumble delays
+  the 280 ticks of extra recovery. Wait in the next window starts at 2030.
+* For a full clear, commit each group separately, first Easy, then retry
+  and Push all. Keep the same setting through the five windows.
+  D E F C / G B / H / Wait / A I
+  Easy last kill 6090, first free 6300. Pushed last kill 5992 with
+  112 ticks owed, first free 6272. Compare remaining Body before Retry.
+* Repeat D E F C in Active wave, first Easy then pushed. Try adding G.
+  Incoming strikes and responses stay live. Watch E deflect at 392 on
+  the pushed route. In Approach try A B C D on both settings. Pushing
+  clears at 952 with 224 owed. First free at 1344.
+
+Was the extra strike tempting? Could you explain its price, including the
+following window? Did the result invite another attempt?
+
+Earlier comparisons | Use Easy throughout
 Long wave (A-I) starts with nine moving grunts. On Floor five try D, E, F,
 then Back. Commit and watch the survivors approach. Try Wait or C instead
 of Back. Stationary four (A-D) keeps the original fixed targets and strikes.
@@ -215,10 +249,17 @@ Broken route $broken seed $route_seed
 Defense $(fixture_value CHARGE), $(fixture_value WAITING), $(fixture_value SPACED), $(fixture_value DUEL) seed $intercept_seed
 Gap $(fixture_value GAP), $(fixture_value SEALED) seed $intercept_seed
 Crossing $(fixture_value EARLY), $(fixture_value CROSS_LATE) seed $(fixture_value CROSS_SEED)
-The room has 93 cases in 13 suites (examples, sim, editor, playback,
-room, wave, steps, intercept, exchange, carry, defense, passage, pull).
+The room has 108 cases in 14 suites (examples, sim, editor, playback,
+room, wave, steps, intercept, exchange, carry, defense, passage, pull, effort).
 These timings apply only to the playtest fixtures.
-1400 ticks per window. Comfortable only. No equipment. Grunt speed 1.
+Effort $(fixture_value EFFORT_REVISION). Steps use 75% of comfortable ticks,
++3 Body and 42 debt. Strikes use 80%, +5 Body and 56 debt. Round once
+to the nearest tick after scaling the full motion, including both Pass
+steps. Wind-up uses the new duration. Each push adds 350 strain.
+Recovery, Wait and idle time remove one strain per tick. Higher strain
+raises the chance of overshooting or deflecting. No roll during planning.
+Body refills at 6 per 1000 elapsed fight ticks, up to 150.
+1400 ticks per window. No equipment. Grunt speed 1. Comfortable timings follow.
 Strike ticks = round(700 * 2^((50 - Dexterity) / 20)). Wind-up rounds
 to 40% of duration. Turn up to 30 degrees. Release one tick before impact.
 Active step ticks interpolate 420 to 280 over Dexterity 50 to 70, clamped
@@ -231,7 +272,7 @@ Starter releases at 279, contacts at 280 and recovers at 700.
 Only recognition before release can stop the blow. A waits until 980.
 EOF
 
-archive=commitment-b3-b2-windows-x64.zip
+archive=commitment-b4-c1-windows-x64.zip
 mkdir "$work/verified"
 (
   cd "$bundle"
@@ -249,7 +290,7 @@ mkdir "$work/verified"
   sha256sum -c "$archive.sha256"
 )
 require_clean
-destination="$out/b3-b2-$short"
+destination="$out/b4-c1-$short"
 [[ ! -e "$destination" ]] || die "retaining existing build at $destination"
 mv "$work/verified" "$destination"
 printf 'Verified archive: %s/%s\n' "$destination" "$archive"

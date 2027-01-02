@@ -112,7 +112,7 @@ func _process(delta: float) -> void:
 		elif event.has("hp"):
 			_hp[event.target] = event.hp
 			_flash = event
-		elif event.outcome == "moved":
+		elif event.phase == "arrival":
 			if event.actor == "you":
 				_player = event.position
 			else:
@@ -148,6 +148,7 @@ func _observe(event: Dictionary) -> void:
 	if (
 		event.phase
 		in [
+			"debt",
 			"release",
 			"pull",
 			"impact",
@@ -403,6 +404,8 @@ func _draw_wave() -> void:
 		var color := GOLD if _flash.outcome == Practice.HIT else RED
 		draw_line(hero, point, color, 3, true)
 		draw_circle(point, 20, color, false, 2, true)
+		if _flash.outcome == Practice.DEFLECTED:
+			_word(point, "Deflected")
 
 
 func _arc(start: Vector2, event: Dictionary, tint: Color, estimate: bool) -> void:
@@ -432,7 +435,11 @@ func _draw_evidence() -> void:
 		if _tick - event.tick > 270:
 			continue
 		var at: Vector2 = _camera * event.position
-		if event.phase == "pull":
+		if event.phase == "debt":
+			_word(at, "Recover")
+		elif event.outcome == "Overshoot":
+			_word(at, "Overshoot")
+		elif event.phase == "pull":
 			_word(at, event.outcome.capitalize())
 		elif event.phase == "trigger":
 			var side := Vector2(event.side)
@@ -449,6 +456,8 @@ func _draw_evidence() -> void:
 			if event.target == "":
 				at += event.aim * (event.reach + _extent) * _camera.get_scale().x
 			draw_circle(at, 15, JADE if hit else RED, false, 2, true)
+			if event.outcome == Practice.DEFLECTED:
+				_word(at, "Deflected")
 			if event.outcome in [Practice.EMPTY, Practice.SHORTFALL]:
 				_word(at, "Miss" if event.outcome == Practice.EMPTY else "Tired")
 		elif event.phase in ["reaction", "rung", "defeat"] or event.outcome == "blocked":
