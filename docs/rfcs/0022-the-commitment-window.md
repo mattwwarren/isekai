@@ -774,4 +774,14 @@ against the preview revision. Verify the exported executable separately.
 
 ## Issues
 
-Issues: _(none filed)_
+Issues: #1343–#1352 under [milestone v0.19.0](https://github.com/mattwwarren/isekai/milestone/20).
+
+- Epics I–III are #1343, #1344 and #1345.
+- Sprint 2 covers A1 #1346 and A2 #1347.
+- Sprint 3 covers B1 #1348 and B2 #1349.
+- Sprint 4 covers C1 #1350.
+- Sprint 5 covers D1 #1351 and D2 #1352.
+
+The draft above predates filing. The operator merged the D-TURN amendment
+in #1342 and played Build 1. Start with the long wave in #1346. Pause for
+player feedback before moving on to each subsequent build.
