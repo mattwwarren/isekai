@@ -34,6 +34,7 @@ var _marks: Array = []
 var _seen: Array = []
 var _next: Dictionary
 var _status := ""
+var _comparison := ""
 var _body := 0.0
 var _compact := false
 var _cleared := false
@@ -141,7 +142,7 @@ func _start(specialist: bool) -> void:
 	_strikes = 0
 	_cycles = 0
 	_layout()
-	_living = state.hp.size()
+	_living = Practice.enemies(state)
 	_log.visible = false
 	_log.text = ""
 	_groups.clear()
@@ -200,6 +201,7 @@ func _commit(targets: Array) -> void:
 	if not _wave:
 		_marks = result.trace
 	_status = "Committed"
+	_comparison = ""
 	arena.play(result.trace, state.tick, _next.tick, playback_rate * state.get("pace", 1.0))
 	queue_redraw()
 
@@ -248,6 +250,20 @@ func _active_row(event: Dictionary) -> void:
 			if own and event.kind == "strike":
 				_strikes += 1
 			label += " starts"
+			if own and event.outcome == "pass":
+				label += " · ready %d" % event.end
+		"pull":
+			label += " · ally %s at %s · ready %d" % [event.ally, event.position, event.end]
+			_comparison = (
+				"Ally %s at %d · %s · ready %d" % [event.ally, event.tick, event.outcome, event.end]
+			)
+			if event.outcome == "pulled":
+				for i in _marks.size():
+					if _marks[i].start == event.start and _marks[i].has("pull"):
+						_marks[i].pulled = true
+						editor.show_pull(i, event.end)
+				if _view.carry.get("start") == event.start:
+					_view.carry.pulled = true
 		"cue", "trigger":
 			label += " · %s from %s" % [event.striker, Practice.DIRECTIONS[event.side]]
 			if event.has("effective"):
@@ -277,10 +293,11 @@ func _active_row(event: Dictionary) -> void:
 			else:
 				return
 		"defeat":
-			if not own:
+			if Practice.enemy(state, event.actor):
 				_living -= 1
 		"sight":
-			_living += 1 if event.outcome == "seen" else -1
+			if Practice.enemy(state, event.actor):
+				_living += 1 if event.outcome == "seen" else -1
 		"release":
 			label = "released at %s (%d°)" % [event.intended, roundi(rad_to_deg(event.aim.angle()))]
 		"impact":
@@ -297,6 +314,13 @@ func _active_row(event: Dictionary) -> void:
 				label += " · %s at %s" % [event.intended, event.observed]
 		"arrival":
 			label += " at %s" % event.position
+			if event.has("intercept"):
+				label += " · guard reached lane at %d" % event.intercept
+			if own and _fixture in Practice.PASSAGES and event.get("pass", false):
+				var result: String = event.reason if event.reason else "Through"
+				_comparison = "%s · x=%d at %d" % [result, event.position.x, event.tick]
+				if event.has("intercept"):
+					_comparison += " · guard %d" % event.intercept
 		"rung":
 			if event.delay:
 				label += " +%d ticks" % event.delay
@@ -324,6 +348,8 @@ func _finish() -> void:
 		arena.show_marks(_bars(), true)
 	var remaining := maxi(0, state.tick + Practice.WINDOW - state.get("ready", state.tick))
 	editor.finish(_cleared, defeated, not _swings.is_empty(), remaining)
+	if not _cleared and not _comparison.is_empty():
+		editor.review_caption(_comparison)
 	playing = false
 	_status = "Room clear" if _cleared else "Next window"
 	if defeated:
@@ -369,10 +395,16 @@ func _draw() -> void:
 		var name_text: String = Practice.DEFENSE.get(
 			_fixture, "Long wave" if _fixture == Practice.ACTIVE_WAVE else "Approach"
 		)
+		if _fixture in Practice.PASSAGES:
+			name_text = "Gap" if _fixture == Practice.GAP else "Sealed"
+		if _fixture in Practice.CROSSINGS:
+			name_text = "Crossing · Early" if _fixture == Practice.EARLY else "Crossing · Late"
 		var counts := (
 			"%s · %d visible · Strikes %d started / %d done"
 			% [name_text, _living, _strikes, _cycles]
 		)
+		if _fixture in Practice.CROSSINGS:
+			counts = "%s · Foes %d · Strikes %d/%d done" % [name_text, _living, _cycles, _strikes]
 		if not _openings.is_empty():
 			counts = (
 				"%s · Open %s · Strikes %d/%d done"
@@ -506,6 +538,10 @@ func _wave_timeline(x: float, w: float, y: float, px: int) -> void:
 			)
 		elif mark.kind in ["parry", "dodge", "stagger"]:
 			text = mark.kind.capitalize()
+		elif mark.has("pass"):
+			text = "Pass"
+		elif mark.get("pulled", false):
+			text = "Pulled"
 		elif mark.kind == "strike":
 			if mark.impact < state.tick or mark.impact > state.tick + Practice.WINDOW:
 				continue

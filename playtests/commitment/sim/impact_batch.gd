@@ -174,7 +174,7 @@ static func _rung(state: Dictionary, striker: String, counter: String) -> String
 	for id: String in state.hp.keys() + [state.actor]:
 		if id == striker or not PracticeAim.alive(state, id):
 			continue
-		var hostile: bool = (id == state.actor) != (striker == state.actor)
+		var hostile := Practice.enemy(state, id) != Practice.enemy(state, striker)
 		if (
 			id != counter
 			and not (

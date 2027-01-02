@@ -265,14 +265,22 @@ func test_wave_retry_profiles_and_stationary_control() -> void:
 	assert_array(EventSink.events()).is_empty()
 
 
-func _compare_active(rate: float) -> Dictionary:
+func _compare_active(rate: float, specialist := true, fps := 0) -> Dictionary:
 	var sim := PracticeResolver.new(
-		Practice.active(_room.state.fixture, true, _room.state.revision)
+		Practice.active(_room.state.fixture, specialist, _room.state.revision)
 	)
 	var expected := S.play(sim, _room.editor._targets)
 	_observed.clear()
 	_room.playback_rate = rate
-	_press("Commit")
+	if fps == 60:
+		for down in [true, false]:
+			var event := InputEventKey.new()
+			event.keycode = KEY_ENTER
+			event.physical_keycode = KEY_ENTER
+			event.pressed = down
+			get_viewport().push_input(event)
+	else:
+		_press("Commit")
 	assert_bool(_room.playing).is_true()
 	_room.arena._process(0.1 / rate)
 	assert_bool(_room._log.text.contains("released")).is_false()
@@ -280,10 +288,116 @@ func _compare_active(rate: float) -> Dictionary:
 	_pick("A")
 	_press("Clear")
 	assert_array(_room.editor._targets).is_equal(frozen)
-	_room.arena._process(2.0 / rate)
+	if fps:
+		for frame in ceili(fps * 2.0 / rate):
+			_room.arena._process(1.0 / fps)
+	else:
+		_room.arena._process(2.0 / rate)
 	assert_array(_observed).is_equal(expected.trace)
 	assert_dict(_room.state).is_equal(expected.state)
 	return expected
+
+
+func _check_frozen_layout() -> void:
+	var before: Dictionary = _room._sim.snapshot()
+	var charts: Dictionary = _room._sim._charts.duplicate(true)
+	_room._process(31.0)
+	_room.arena._process(31.0)
+	assert_dict(_room._sim.snapshot()).is_equal(before)
+	assert_dict(_room._sim._charts).is_equal(charts)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var panel: Rect2 = _room.editor.get_global_rect()
+	var bounds := []
+	for button: Button in _room.editor.find_children("*", "Button", true, false):
+		if button.is_visible_in_tree():
+			var rect := button.get_global_rect()
+			assert_bool(panel.encloses(rect)).override_failure_message(button.name).is_true()
+			assert_bool(rect.size.x >= button.get_minimum_size().x).is_true()
+			for other: Rect2 in bounds:
+				assert_bool(rect.intersects(other)).override_failure_message(button.name).is_false()
+			bounds.append(rect)
+	assert_bool(OracleLink.is_active()).is_false()
+	assert_array(EventSink.events()).is_empty()
+
+
+func test_gap_sealed_and_return_to_approach() -> void:
+	_press("ActiveWave")
+	_press("Gap")
+	var prior := []
+	for fps in [30, 60, 0]:
+		_room.size = Vector2(844, 390) if fps != 60 else Vector2(1280, 720)
+		_press("Retry")
+		if prior.is_empty():
+			_press("Wait")
+			_press("Pass")
+			_press("Earlier")
+			_press("Undo")
+		else:
+			_press("Reuse")
+		await _check_frozen_layout()
+		assert_bool(_room._marks[0]["pass"]).is_true()
+		assert_str(_room.arena.role("A")).is_equal("Guard")
+		var result := _compare_active(0.5 if fps == 30 else 2.0, false, fps)
+		if not prior.is_empty():
+			assert_array(result.trace).is_equal(prior)
+		prior = result.trace
+		assert_vector(_room.arena._player).is_equal(Vector2(16, 0))
+		assert_bool(_room._log.text.contains("Contested")).is_true()
+		assert_bool(_room.editor._status.text.contains("guard 840")).is_true()
+	_press("FloorFive")
+	_press("Reuse")
+	_compare_active(2.0)
+	assert_vector(_room.arena._player).is_equal(Vector2(64, 0))
+	_press("Sealed")
+	_press("Reuse")
+	_compare_active(2.0)
+	assert_vector(_room.arena._player).is_equal(Vector2(16, 0))
+	_press("Approach")
+	_press("Reuse")
+	assert_bool(_room.editor._commit_button.disabled).is_true()
+	assert_bool(_room.editor.find_child("Pass", true, false).is_visible_in_tree()).is_false()
+
+
+func test_crossing_mouse_touch_quick_and_late_review() -> void:
+	_press("Approach")
+	_press("Crossing")
+	var prior := []
+	for fps in [30, 60, 0]:
+		_room.size = Vector2(844, 390) if fps != 60 else Vector2(1280, 720)
+		_press("Retry")
+		_press("Pull")
+		_tap(_room.arena.target_center("A"))
+		var draft: Array = _room.editor._targets.duplicate(true)
+		_press("Undo")
+		_click(_room.arena.target_center("A"))
+		assert_array(_room.editor._targets).is_equal(draft)
+		await _check_frozen_layout()
+		assert_str(_room.arena.role("B")).is_equal("Ally")
+		assert_int(_room._living).is_equal(1)
+		var result := _compare_active(2.0 if fps == 60 else 0.5, false, fps)
+		if not prior.is_empty():
+			assert_array(result.trace).is_equal(prior)
+		prior = result.trace
+		assert_array(_room._swings).is_empty()
+		assert_bool(_room._log.text.contains("pulled")).is_true()
+		assert_bool(_room.editor._status.text.contains("278 · pulled")).is_true()
+		assert_str(_room.editor._rows.get_node("Action1/Timing").text).is_equal("Pulled")
+	_press("Retry")
+	_press("Pull")
+	_observed.clear()
+	_pick("A", true)
+	_room.arena._process(4.0)
+	assert_array(_observed).is_equal(prior)
+	_press("CrossLate")
+	_press("Reuse")
+	_compare_active(2.0, false)
+	assert_bool(_room._log.text.contains("too late")).is_true()
+	assert_int(_room._living).is_equal(1)
+	_press("Review")
+	assert_str(_room.arena._review.target).is_equal("B")
+	_press("StationaryFour")
+	assert_bool(_room.editor.find_child("Pull", true, false).is_visible_in_tree()).is_false()
 
 
 func test_active_approach_controls_and_trade() -> void:

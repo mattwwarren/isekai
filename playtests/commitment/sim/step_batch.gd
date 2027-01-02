@@ -12,14 +12,8 @@ static func blocks(
 		var path: Dictionary = paths[id]
 		if path.end != tick:
 			continue
-		var sweep := FloorBuilder.swept_box(path.from, path.to, 2 * extents[id])
-		for other: String in positions:
-			if other == id:
-				continue
-			var square := Rect2(positions[other], Vector2.ZERO).grow(extents[other])
-			if sweep.intersects(square):
-				denied[id] = "Occupied"
-				break
+		if occupied(id, path, positions, extents):
+			denied[id] = "Occupied"
 	# Path conflicts take precedence over origin occupancy, including swaps.
 	for id: String in paths:
 		if paths[id].end != tick:
@@ -27,10 +21,30 @@ static func blocks(
 		for other: String in paths:
 			if other == id or (paths[other].end == tick and other < id):
 				continue
-			if _crosses(paths[id], paths[other], extents[id] + extents[other]):
+			# Passage already settled this pair against the reachable lane.
+			# In particular a blocked guard cannot contest with its discarded path.
+			if (
+				(paths[id].has("pass") and paths[other].has("guard"))
+				or (paths[id].has("guard") and paths[other].has("pass"))
+			):
+				continue
+			if crosses(paths[id], paths[other], extents[id] + extents[other]):
 				denied[id] = "Crossing"
 				denied[other] = "Crossing"
 	return denied
+
+
+static func occupied(
+	id: String, path: Dictionary, positions: Dictionary, extents: Dictionary
+) -> bool:
+	var sweep := FloorBuilder.swept_box(path.from, path.to, 2 * extents[id])
+	for other: String in positions:
+		if other == id:
+			continue
+		var square := Rect2(positions[other], Vector2.ZERO).grow(extents[other])
+		if sweep.intersects(square):
+			return true
+	return false
 
 
 static func _at(path: Dictionary, tick: int) -> Vector2:
@@ -40,7 +54,7 @@ static func _at(path: Dictionary, tick: int) -> Vector2:
 
 ## Clip relative motion to the open square of collision. A single shared
 ## instant on the edge is tangency, while crossing between ticks counts.
-static func _crosses(a: Dictionary, b: Dictionary, width: float) -> bool:
+static func crosses(a: Dictionary, b: Dictionary, width: float) -> bool:
 	var first := maxi(a.start, b.start)
 	var last := mini(a.end, b.end)
 	if first >= last:

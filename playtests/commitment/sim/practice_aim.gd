@@ -70,6 +70,26 @@ static func _wall(state: Dictionary, origin: Vector2, ray: Vector2) -> float:
 	return nearest
 
 
+## Only the striker's own observations may stop a swing. A hidden body
+## still participates in physical contact if the swing is released.
+static func ally_in_line(state: Dictionary, swing: Dictionary) -> bool:
+	if not alive(state, "B") or not sees(state, state.actor, "B"):
+		return false
+	var ally: Vector2 = state.positions.B
+	if not in_reach(state, swing.from, ally, swing.reach):
+		return false
+	var near := _entry(swing.from, swing.aim, ally, state.grunt_extent)
+	if near >= _wall(state, swing.from, swing.aim) or near > swing.from.distance_to(swing.last):
+		return false
+	for other: String in perceived(state):
+		if other == "B":
+			continue
+		var center: Vector2 = state.positions[other]
+		if _entry(swing.from, swing.aim, center, state.grunt_extent) <= near:
+			return false
+	return true
+
+
 static func contact(state: Dictionary, id: String, swing: Dictionary) -> Dictionary:
 	var result := {"target": "", "reason": "Off line"}
 	if swing.cost == 0:

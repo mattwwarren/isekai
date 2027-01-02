@@ -143,7 +143,7 @@ func _skip_locked(trace: Array) -> void:
 	while (
 		_active
 		and _state.terminal.is_empty()
-		and (snapshot().ready >= _state.tick + Practice.WINDOW or _state.hp.values().max() <= 0)
+		and (snapshot().ready >= _state.tick + Practice.WINDOW or Practice.enemies(_state) == 0)
 	):
 		_run([], trace)
 	while (
@@ -237,6 +237,8 @@ static func _schedule(
 				mark.end = (
 					start + roundi(lerpf(Practice.STEP_TICKS, Practice.FAST_STEP_TICKS, progress))
 				)
+				if action.has("pass"):
+					mark.end += mark.end - start
 		"reserve":
 			mark.start = action.get("start", start)
 			mark.end = mark.start + action.span
@@ -247,7 +249,8 @@ static func _schedule(
 
 
 static func _destination(origin: Vector2, action: Dictionary) -> Vector2:
-	return origin + Vector2(action.get("direction", Vector2i.ZERO)) * Practice.PITCH
+	var pitches := 2 if action.has("pass") else 1
+	return origin + Vector2(action.get("direction", Vector2i.ZERO)) * Practice.PITCH * pitches
 
 
 static func _in_reach(state: Dictionary, origin: Vector2, target: String) -> bool:
@@ -263,7 +266,7 @@ static func _in_reach(state: Dictionary, origin: Vector2, target: String) -> boo
 ## this window. A stepping body holds its origin until the arrival tick.
 static func _exposure(state: Dictionary, mark: Dictionary) -> int:
 	for id: String in state.hp:
-		if state.hp[id] > 0 and _in_reach(state, mark.from, id):
+		if state.hp[id] > 0 and Practice.enemy(state, id) and _in_reach(state, mark.from, id):
 			return maxi(
 				0, mini(mark.end, state.tick + Practice.WINDOW) - maxi(mark.start, state.tick)
 			)
@@ -314,6 +317,28 @@ static func _validate(state: Dictionary, chart: Dictionary) -> String:
 
 
 static func _legal(action: Dictionary, state: Dictionary) -> bool:
+	if action.has("pass"):
+		if not (
+			state.fixture in Practice.PASSAGES
+			and action.kind == "step"
+			and action["pass"] is bool
+			and action["pass"]
+			and action.get("direction") is Vector2i
+			and action.direction == Vector2i.RIGHT
+		):
+			return false
+		action = action.duplicate()
+		action.erase("pass")
+	if action.has("pull"):
+		if not (
+			state.fixture in Practice.CROSSINGS
+			and action.kind == "strike"
+			and action.pull is bool
+			and action.pull
+		):
+			return false
+		action = action.duplicate()
+		action.erase("pull")
 	match action.kind:
 		"strike":
 			if state.incoming and action.has("point"):
@@ -404,7 +429,7 @@ func _run(marks: Array, trace: Array) -> void:
 			_start_due(trace)
 		if (
 			_active
-			and _state.hp.values().max() <= 0
+			and Practice.enemies(_state) == 0
 			and not _pending.has(_state.actor)
 			and not _defense.bookings.has(_state.actor)
 			and not _defense.stagger.has(_state.actor)
@@ -515,6 +540,16 @@ func _occupancy(paths: Dictionary) -> Dictionary:
 	var extents := {}
 	for id: String in positions:
 		extents[id] = _state.player_extent if id == _state.actor else _state.grunt_extent
+	var runner: Dictionary = paths.get(_state.actor, {})
+	if runner.has("pass"):
+		var guard: Dictionary = paths.get("A", {})
+		if runner.end == _state.tick or guard.get("end") == _state.tick:
+			var stop := Passage.decide(_state, paths, positions, extents, _blocked)
+			if not stop.is_empty():
+				runner.stop = stop
+		if runner.has("stop"):
+			# Only test the traversed prefix. Keep the intended endpoint for If reached.
+			paths[_state.actor] = runner.merged({"to": runner.stop.at}, true)
 	return StepBatch.blocks(_state.tick, paths, positions, extents)
 
 
@@ -543,6 +578,9 @@ func _settle(trace: Array) -> void:
 		var action: Dictionary = _pending[id]
 		var reason: String = _blocked.get(id, "")
 		var position: Vector2 = action.to if reason.is_empty() else action.from
+		if action.has("stop") and reason.is_empty():
+			position = action.stop.at
+			_blocked[id] = action.stop.reason
 		if action.kind == "dodge":
 			if action.end == _state.tick:
 				position = PracticeAim.position(_state, id)
@@ -580,6 +618,10 @@ func _settle(trace: Array) -> void:
 				_state.cycles += 1
 		var row := _witness(id, action, phase, position)
 		row.reason = reason
+		if action.has("pass"):
+			row["pass"] = true
+		if reason == "Contested":
+			row.intercept = action.stop.intercept
 		row.outcome = outcome
 		if _active:
 			if id == _state.actor or PracticeAim.sees(_state, _state.actor, id):
@@ -696,6 +738,10 @@ func _begin(id: String, origin: Vector2, trace: Array) -> void:
 	var action := _schedule(intent, origin, _state.tick, _state.dex, true)
 	if not own:
 		var duration: int = intent.get("ticks", WavePolicy.interval(_state))
+		if intent.has("until"):
+			duration = intent.until - action.start
+			if duration <= 0:
+				return
 		action.end = action.start + duration
 		action.window = intent.get("window", _state.window)
 		if action.kind == "strike":
@@ -743,8 +789,20 @@ func _launch(id: String, action: Dictionary, trace: Array) -> void:
 		if not integrated:
 			var row := _witness(id, action, "start", action.from)
 			row.cost = action.cost
-			row.outcome = action.kind
+			row.outcome = "pass" if action.has("pass") else action.kind
 			_publish(trace, row, action)
+	if action.has("pull"):
+		_check_pull(action, trace)
+
+
+func _check_pull(action: Dictionary, trace: Array) -> void:
+	if action.has("pulled") or action.cost <= 0 or not PracticeAim.ally_in_line(_state, action):
+		return
+	action.pulled = _state.tick < action.release
+	var row := _witness(_state.actor, action, "pull", _state.positions.B)
+	row.outcome = "pulled" if action.pulled else "too late"
+	row.ally = "B"
+	_publish(trace, row, action)
 
 
 func _observe(trace: Array) -> void:
@@ -779,8 +837,14 @@ func _exchange(trace: Array) -> void:
 		var action: Dictionary = _pending[id]
 		if action.kind != "strike" or _state.tick > action.impact:
 			continue
+		if action.get("pulled", false):
+			continue
 		PracticeAim.recognize(_state, id, action)
 		PracticeAim.track(_state, id, action, _state.tick)
+		if action.has("pull"):
+			_check_pull(action, trace)
+			if action.get("pulled", false):
+				continue
 		if action.release == _state.tick and (id == _state.actor or _visible.has(id)):
 			var row := _witness(id, action, "release", action.from)
 			row.aim = action.aim

@@ -41,6 +41,30 @@ static func active(state: Dictionary, id: String, ready: int, origin: Vector2) -
 	var duration := interval(state)
 	var clearance: float = state.grunt_extent + state.player_extent
 	var noticed := PracticeAim.sees(state, id, state.actor)
+	if state.fixture in Practice.CROSSINGS:
+		if id == "B":
+			if ready != 0:
+				return []
+			return [
+				{
+					"kind": "step",
+					"direction": Vector2i.DOWN,
+					"ticks": Practice.CROSS_TICKS[state.fixture]
+				},
+				{"kind": "step", "direction": Vector2i.DOWN}
+			]
+		# Give the companion time to cross before the enemy starts its attack.
+		if id == "A" and ready == 0:
+			actions.append({"kind": "wait", "ticks": 980})
+			ready = 980
+	if state.fixture in Practice.PASSAGES and id == "A" and state.window == 0:
+		if not noticed or state.player != Vector2.ZERO or origin != Practice.GUARD:
+			return []
+		if ready < Practice.GUARD_READY:
+			actions.append({"kind": "wait", "until": Practice.GUARD_READY})
+		actions.append({"kind": "step", "direction": Vector2i.UP, "guard": true})
+		origin += Vector2.UP * Practice.PITCH
+		ready = maxi(ready, Practice.GUARD_READY) + duration
 	if state.fixture == Practice.WAITING:
 		return [{"kind": "wait", "ticks": close - ready}] if ready < close else []
 	if (

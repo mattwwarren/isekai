@@ -46,6 +46,13 @@ var _evade := 0
 var _repeat := false
 var _dodge := false
 var _variants: HBoxContainer
+var _trials: HBoxContainer
+var _crossing: Button
+var _sealed: Button
+var _late: Button
+var _pass_button: Button
+var _pull_button: Button
+var _pull := false
 var _aim: HBoxContainer
 var _person: Button
 var _place: Button
@@ -84,6 +91,7 @@ func _ready() -> void:
 	_choice(_variants, "On time", "OnTime", Practice.APPROACH)
 	_choice(_variants, "One tick late", "Late", Practice.LATE)
 	_choice(_variants, "Broken route", "BrokenRoute", Practice.BROKEN)
+	_trial_controls()
 	_profiles = _bar()
 	_starter = _button(_profiles, "Starter", func(): profile_changed.emit(false))
 	_floor = _button(_profiles, "Floor five  +20 Dex +1 Str", func(): profile_changed.emit(true))
@@ -138,6 +146,25 @@ func _ready() -> void:
 	reset(false)
 
 
+func _trial_controls() -> void:
+	_trials = _bar()
+	_trials.add_theme_constant_override("separation", 3)
+	_choice(_trials, "Gap", "Gap", Practice.GAP)
+	_sealed = _choice(_trials, "Sealed", "Sealed", Practice.SEALED)
+	_crossing = _choice(_trials, "Crossing", "Crossing", Practice.EARLY)
+	_late = _choice(_trials, "Late", "CrossLate", Practice.CROSS_LATE)
+	var step := {"kind": "step", "direction": Vector2i.RIGHT, "pass": true}
+	_pass_button = _button(_trials, "Pass", _append.bind(step))
+	_pull_button = _button(_trials, "Pull", _toggle_pull)
+	_pull_button.add_theme_font_size_override("font_size", 13)
+
+
+func _toggle_pull() -> void:
+	if not _pull_button.disabled:
+		_pull = not _pull
+		_panel_state()
+
+
 func _defense_controls() -> void:
 	_panel = [_bar(), _bar(), _bar()]
 	for fixture: String in Practice.DEFENSE:
@@ -163,12 +190,27 @@ func _switch_panel() -> void:
 
 
 func _panel_state() -> void:
+	var gap := _fixture in Practice.PASSAGES
+	var crossing := _fixture in Practice.CROSSINGS
+	_trials.visible = _active and not _defending
+	_sealed.visible = gap
+	_pass_button.visible = gap
+	_pass_button.disabled = _locked or _outside or _cleared
+	_crossing.text = "Crossing · Early" if crossing else "Crossing"
+	_late.visible = crossing
+	_pull_button.visible = crossing
+	_pull_button.disabled = _locked or _cleared
+	_pull_button.text = "Pull if ally: On" if _pull else "Pull if ally: Off"
 	if _active:
 		_empty.text = (
 			"Reserve a span, then commit.\nFirst answers the earliest threat."
 			if _defending
 			else "Person tracks a fighter. Place fixes aim.\nDefense opens charge and parry setups."
 		)
+		if gap and not _defending:
+			_empty.text = "Pass races the guard through the lane.\nCompare Starter and Floor five."
+		if crossing and not _defending:
+			_empty.text = "Starter · Turn on Pull, then strike A.\nTry Late with Reuse."
 	_toggle.visible = _active
 	_toggle.text = "Actions" if _defending else "Defense"
 	_profiles.visible = not _defending
@@ -243,11 +285,12 @@ func _highlight(selected: Button, other: Button) -> void:
 	)
 
 
-func _choice(bar: HBoxContainer, caption: String, key: String, fixture: String) -> void:
+func _choice(bar: HBoxContainer, caption: String, key: String, fixture: String) -> Button:
 	var button := _button(bar, caption, func(): arrangement_changed.emit(fixture))
 	button.name = key
 	button.add_theme_font_size_override("font_size", 12)
 	_choices[button] = fixture
+	return button
 
 
 func _mode(place: bool) -> void:
@@ -277,6 +320,7 @@ func reset(specialist: bool, fixture := Practice.REVISION, mastery := false) -> 
 	_active = fixture not in [Practice.REVISION, Practice.WAVE_REVISION]
 	_fixture = fixture
 	_at_place = false
+	_pull = false
 	_defending = _active and _defending
 	_buttons.Mastery.text = "Mastery" if mastery else "Novice"
 	_panel_state()
@@ -318,7 +362,11 @@ func _append(entry: Variant, quick := false) -> void:
 	if _locked or _cleared or _outside:
 		return
 	_finished = false
-	_targets.append(entry.duplicate() if entry is Dictionary else entry)
+	if entry is Dictionary:
+		entry = entry.duplicate()
+		if entry.kind == "strike" and _pull:
+			entry.pull = true
+	_targets.append(entry)
 	changed.emit(_targets.duplicate(true))
 	if quick:
 		_commit()
@@ -410,6 +458,14 @@ func finish(cleared: bool, defeated := false, has_swings := false, remaining := 
 
 func review_caption(text: String) -> void:
 	_message(text, BRASS)
+
+
+func show_pull(index: int, end: int) -> void:
+	var row := _rows.get_child(index)
+	var timing: Label = row.get_node("Timing")
+	timing.text = "Pulled"
+	var caption: Label = row.get_node("Caption")
+	caption.tooltip_text = "Stopped · Ready %d" % end
 
 
 func _input(event: InputEvent) -> void:
@@ -506,9 +562,14 @@ func _add_row(index: int, mark: Dictionary) -> void:
 		caption += " · " + side + (" · Repeat" if mark.repeat else "")
 		detail += " · Always · Prepare 70 ticks"
 	elif mark.kind == "step":
-		caption = Practice.DIRECTIONS[mark.direction]
+		caption = "Pass →" if mark.has("pass") else Practice.DIRECTIONS[mark.direction]
+	if mark.has("pull"):
+		caption += " · Pull"
+	if mark.has("invalid"):
+		color = WARN
 	var target := _label(row, caption, 13 if _active else 15, color if _active else IVORY)
-	if mark.kind == "reserve":
+	target.name = "Caption"
+	if mark.kind == "reserve" or mark.has("pull"):
 		target.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		target.size_flags_stretch_ratio = 2.5
 	if _active and index > 0 and mark.kind != "reserve":
@@ -528,6 +589,7 @@ func _add_row(index: int, mark: Dictionary) -> void:
 		elif _active:
 			time = str(mark.get("impact", mark.start))
 		var timing := _label(row, time, 12, SOFT)
+		timing.name = "Timing"
 		if mark.kind == "reserve":
 			timing.size_flags_horizontal = SIZE_SHRINK_END
 	target.mouse_filter = MOUSE_FILTER_STOP

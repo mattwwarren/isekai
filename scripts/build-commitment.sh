@@ -90,7 +90,7 @@ if git grep -n -i -E 'res://commitment/|playtests/commitment|DescentPracticeB1|P
   die "ordinary project references development room"
 fi
 suites=()
-for name in examples sim editor playback room wave steps intercept exchange carry defense; do
+for name in examples sim editor playback room wave steps intercept exchange carry defense passage pull; do
   suites+=(-a "commitment/tests/test_$name.gd")
 done
 # Keep test writes away from the running preview. On Windows the local
@@ -99,8 +99,8 @@ run_checked tests.log env XDG_DATA_HOME="$work/test-data" timeout 120 "$godot_bi
   --headless --path "$stage" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode "${suites[@]}"
 grep -F 'Overall Summary:' "$work/tests.log"
-grep -Fq 'Executed test cases : (79/79)' "$work/tests.log" || die "expected 79 commitment cases"
-grep -Fq 'Executed test suites: (11/11)' "$work/tests.log" || die "expected eleven commitment suites"
+grep -Fq 'Executed test cases : (93/93)' "$work/tests.log" || die "expected 93 commitment cases"
+grep -Fq 'Executed test suites: (13/13)' "$work/tests.log" || die "expected thirteen commitment suites"
 if [[ "$mode" == verify ]]; then exit 0; fi
 
 require_clean
@@ -151,7 +151,7 @@ broken="$(fixture_value BROKEN)"
 intercept_seed="$(fixture_value INTERCEPT_SEED)"
 route_seed="$(fixture_value ROUTE_SEED)"
 cat >"$bundle/README.txt" <<EOF
-The Descent | Build 3 B1 | Commitment Window
+The Descent | Build 3 B2 | Commitment Window
 Private, unsigned Windows x64 playtest. Extract the ZIP and run Commitment.exe.
 No account, server, save or installation needed.
 
@@ -188,6 +188,21 @@ reserve 1260 ticks then strike A. Actions restores profile controls.
 Preparation takes 70 ticks. Allow 140 for motion and 140 for recovery.
 A novice pays for a separate strike. Mastery returns in 70 ticks.
 Watch for openings, unused time and recovery owed in the next window.
+After playing Charge and Waiting with the same chart, consider both questions.
+Did standing still feel like a decision?
+What did you change when the opponent waited?
+
+From Active wave or Approach, use Actions if Defense is open.
+Choose Gap, Starter, Pass, Commit. Compare the contested stop at x=16
+with Floor five, Reuse, Commit to clear at x=64. Then try Sealed and
+Reuse. Dots show the plan. The log gives the actual stop and ready tick.
+Pass is a two-step move from the entrance. Ordinary Right is one step.
+
+Choose Crossing and Starter. Turn Pull if ally on before choosing A.
+Commit. Compare Late with Reuse and Review the contact with ally B.
+Retry resets the toggle. Reuse copies the order on each strike.
+Try again with Pull off, or use Place on the far side of B's path.
+An early stop still spends Body and the full recovery time.
 Close the window to exit.
 
 Commit $revision
@@ -198,15 +213,25 @@ Practice seed $seed
 Active wave $active and Approach ($approach, $late) seed $intercept_seed
 Broken route $broken seed $route_seed
 Defense $(fixture_value CHARGE), $(fixture_value WAITING), $(fixture_value SPACED), $(fixture_value DUEL) seed $intercept_seed
+Gap $(fixture_value GAP), $(fixture_value SEALED) seed $intercept_seed
+Crossing $(fixture_value EARLY), $(fixture_value CROSS_LATE) seed $(fixture_value CROSS_SEED)
+The room has 93 cases in 13 suites (examples, sim, editor, playback,
+room, wave, steps, intercept, exchange, carry, defense, passage, pull).
+These timings apply only to the playtest fixtures.
 1400 ticks per window. Comfortable only. No equipment. Grunt speed 1.
 Strike ticks = round(700 * 2^((50 - Dexterity) / 20)). Wind-up rounds
 to 40% of duration. Turn up to 30 degrees. Release one tick before impact.
 Active step ticks interpolate 420 to 280 over Dexterity 50 to 70, clamped
 and rounded. Wait 280. Grunt step or strike 700. Spaced steps 140 and 1120.
 In Approach D arrives at 840 or 841.
+In Gap guard A can start at $(fixture_value GUARD_READY) and reach the lane at 840.
+Pass takes 840 ticks for Starter or 560 for Floor five. A tie stops you.
+In Crossing B enters at 278 or 280, then takes 700 ticks to leave.
+Starter releases at 279, contacts at 280 and recovers at 700.
+Only recognition before release can stop the blow. A waits until 980.
 EOF
 
-archive=commitment-b3-b1-windows-x64.zip
+archive=commitment-b3-b2-windows-x64.zip
 mkdir "$work/verified"
 (
   cd "$bundle"
@@ -224,7 +249,7 @@ mkdir "$work/verified"
   sha256sum -c "$archive.sha256"
 )
 require_clean
-destination="$out/b3-b1-$short"
+destination="$out/b3-b2-$short"
 [[ ! -e "$destination" ]] || die "retaining existing build at $destination"
 mv "$work/verified" "$destination"
 printf 'Verified archive: %s/%s\n' "$destination" "$archive"

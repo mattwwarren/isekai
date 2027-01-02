@@ -126,7 +126,12 @@ func claims(pending: Dictionary) -> Dictionary:
 		var candidates := []
 		for id: String in ids:
 			var swing: Dictionary = pending[id]
-			if id == observer or swing.kind != "strike" or swing.impact <= _state.tick:
+			if (
+				id == observer
+				or swing.kind != "strike"
+				or swing.get("pulled", false)
+				or swing.impact <= _state.tick
+			):
 				continue
 			if not swing.has("cues"):
 				swing.cues = {}
@@ -256,6 +261,9 @@ func carry(action: Dictionary) -> Dictionary:
 	var view := {}
 	for key in [
 		"kind",
+		"pass",
+		"pull",
+		"pulled",
 		"ordinal",
 		"start",
 		"end",
@@ -273,6 +281,11 @@ func carry(action: Dictionary) -> Dictionary:
 		if action.has(key):
 			view[key] = action[key]
 	view.phase = action.kind
+	if action.get("pulled", false):
+		view.phase = "recovery"
+		view.erase("release")
+		view.erase("impact")
+		return view
 	if action.has("returning"):
 		view.phase = "return"
 	if action.get("impact", action.get("effective", action.end)) <= _state.tick:

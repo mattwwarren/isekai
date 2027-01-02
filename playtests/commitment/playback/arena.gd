@@ -21,6 +21,7 @@ const LOG_HEIGHT := 50.0
 
 var place_mode := false
 var _active := false
+var _fixture := Practice.REVISION
 var _flashes := []
 var _review := {}
 var _extent := 0.0
@@ -48,6 +49,7 @@ func _ready() -> void:
 
 func reset(state: Dictionary) -> void:
 	_tick = state.tick
+	_fixture = state.fixture
 	_wave = state.fixture != Practice.REVISION
 	_active = state.incoming
 	place_mode = false
@@ -147,6 +149,7 @@ func _observe(event: Dictionary) -> void:
 		event.phase
 		in [
 			"release",
+			"pull",
 			"impact",
 			"reaction",
 			"rung",
@@ -293,9 +296,34 @@ func _draw() -> void:
 		_aim(center, u)
 
 
+func role(id: String) -> String:
+	if _fixture in Practice.PASSAGES and id == "A":
+		return "Guard"
+	if _fixture in Practice.CROSSINGS and id == "B":
+		return "Ally"
+	return ""
+
+
+func _lane() -> void:
+	var extent := _extent * _camera.get_scale().x
+	var entrance := _camera * Vector2.ZERO
+	var exit := _camera * Vector2(2 * Practice.PITCH, 0)
+	var wall := _camera * Practice.wall(_fixture)
+	for side: int in [-1, 1]:
+		var offset := Vector2.DOWN * extent * side
+		draw_line(entrance + offset, exit + offset, JADE, 1.5)
+	draw_rect(Rect2(wall, Vector2.ZERO).grow(extent), Color("645746"))
+	draw_rect(Rect2(wall, Vector2.ZERO).grow(extent), IVORY, false, 2)
+	draw_string(SANS, wall + Vector2(extent + 9, -6), "Wall", 0, -1, 14, IVORY)
+	draw_string(SANS, entrance + Vector2(-62, 5), "Lane", 0, -1, 14, JADE)
+
+
 func _draw_wave() -> void:
 	var hero := _camera * _player
 	var radius := 23.0
+	if _fixture in Practice.PASSAGES:
+		_lane()
+		radius = minf(radius, _extent * _camera.get_scale().x)
 	var numbers := {}
 	var order := 0
 	for mark: Dictionary in _marks:
@@ -316,7 +344,7 @@ func _draw_wave() -> void:
 			draw_dashed_line(start, end, tint, 2.5, 4)
 			draw_circle(end, 5, tint, false, 2, true)
 		elif mark.kind == "strike":
-			if mark.impact < _tick:
+			if mark.get("pulled", false) or mark.impact < _tick:
 				continue
 			if _active:
 				_arc(start, mark, tint, not locked or mark.release > _tick)
@@ -332,9 +360,21 @@ func _draw_wave() -> void:
 			continue
 		var point := target_center(id)
 		var r := _radius(id)
+		if _fixture in Practice.PASSAGES:
+			r = minf(r, _extent * _camera.get_scale().x)
 		radius = minf(radius, hero.distance_to(point) * 0.47)
 		_fighter(point, r / 43, id)
 		var badge := badge_rect(id)
+		if role(id):
+			var ally := role(id) == "Ally"
+			var tint := JADE if ally else GOLD
+			draw_string(
+				SANS, badge.end + Vector2(12, -15), "%s %s" % [role(id), id], 0, -1, 15, tint
+			)
+			if ally:
+				draw_arc(point, r + 3, 0, TAU, 32, tint, 2, true)
+			else:
+				draw_rect(Rect2(point, Vector2.ZERO).grow(r), tint, false, 2)
 		draw_rect(badge, Color("20343b") if _hover == id else INK)
 		draw_rect(badge, GOLD if numbers.has(id) else Color("50616a"), false, 1)
 		draw_string(
@@ -392,7 +432,9 @@ func _draw_evidence() -> void:
 		if _tick - event.tick > 270:
 			continue
 		var at: Vector2 = _camera * event.position
-		if event.phase == "trigger":
+		if event.phase == "pull":
+			_word(at, event.outcome.capitalize())
+		elif event.phase == "trigger":
 			var side := Vector2(event.side)
 			draw_arc(at, 27, side.angle() - 0.8, side.angle() + 0.8, 16, JADE, 4, true)
 		elif event.phase == "defense":
@@ -470,8 +512,9 @@ func _plate(coords: Array, tint: Color) -> void:
 
 func _fighter(at: Vector2, u: float, id: String, swinging := false) -> void:
 	var hero := id.is_empty()
-	var tint := JADE if hero else RED
-	var cloak := Color("1c6866") if hero else Color("912f36")
+	var friendly := hero or role(id) == "Ally"
+	var tint := JADE if friendly else RED
+	var cloak := Color("1c6866") if friendly else Color("912f36")
 	var steel := Color("99afa9") if hero else Color("988482")
 	var focus := hero or id == _hover
 	_glow(at, (91 if focus else 64) * u, tint)

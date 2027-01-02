@@ -12,6 +12,16 @@ const CHARGE := "charge-3"
 const WAITING := "wait-3"
 const SPACED := "spaced-3"
 const DUEL := "duel-3"
+const GAP := "gap-3"
+const SEALED := "sealed-3"
+const EARLY := "crossing-early-3"
+const CROSS_LATE := "crossing-late-3"
+const PASSAGES := [GAP, SEALED]
+const CROSSINGS := [EARLY, CROSS_LATE]
+const CROSS_SEED := 3
+const GUARD := Vector2(40, 40)
+const GUARD_READY := 490
+const CROSS_TICKS := {EARLY: 278, CROSS_LATE: 280}
 const DEFENSE := {CHARGE: "Charge", SPACED: "Spaced", WAITING: "Waiting", DUEL: "Duel"}
 const INTERCEPT_SEED := 3
 const ROUTE_SEED := 23
@@ -116,11 +126,36 @@ static func active(fixture := APPROACH, specialist := false, revision := 1) -> D
 	state.incoming = true
 	state.reactions = true
 	state.seed = ROUTE_SEED if fixture == BROKEN else INTERCEPT_SEED
+	if fixture in PASSAGES:
+		state.positions = {"A": GUARD}
+		state.hp = {"A": 10.0}
+		state.obstacles.wall = wall(fixture)
+	elif fixture in CROSSINGS:
+		state.positions = {"A": Vector2(72, 0), "B": Vector2(32, -32)}
+		state.hp = {"A": 10.0, "B": 10.0}
+		state.seed = CROSS_SEED
 	state.strikes = 0
 	state.cycles = 0
 	state.impacts = 0
 	state.terminal = ""
 	return state
+
+
+## Known layout only. Private occupancy never leaves the resolver.
+static func wall(fixture: String) -> Vector2:
+	return Vector2(GUARD.x, 0 if fixture == SEALED else -24)
+
+
+static func enemy(state: Dictionary, id: String) -> bool:
+	return id != state.actor and not (state.fixture in CROSSINGS and id == "B")
+
+
+static func enemies(state: Dictionary) -> int:
+	var count := 0
+	for id: String in state.hp:
+		if state.hp[id] > 0 and enemy(state, id):
+			count += 1
+	return count
 
 
 static func chart(state: Dictionary, targets: Array) -> Dictionary:
