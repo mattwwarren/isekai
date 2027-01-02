@@ -143,7 +143,20 @@ func _observe(event: Dictionary) -> void:
 		"defeat":
 			if event.actor != "you":
 				_hp[event.actor] = 0.0
-	if event.phase in ["release", "impact", "reaction", "rung", "arrival", "defeat"]:
+	if (
+		event.phase
+		in [
+			"release",
+			"impact",
+			"reaction",
+			"rung",
+			"arrival",
+			"defeat",
+			"trigger",
+			"defense",
+			"return"
+		]
+	):
 		_flashes.append(event)
 
 
@@ -186,6 +199,8 @@ func _fit() -> void:
 			world = world.expand(_positions[id])
 	for mark: Dictionary in _marks:
 		world = world.expand(mark.to)
+		if mark.has("evade"):
+			world = world.expand(mark.from + Vector2(mark.evade) * Practice.PITCH)
 	if not _review.is_empty():
 		world = world.expand(_review.origin).expand(_review.position)
 		if _review.has("observed"):
@@ -289,7 +304,14 @@ func _draw_wave() -> void:
 			order += 1
 		var start: Vector2 = _camera * mark.from
 		var tint := RED if mark.get("outside", false) else GOLD
-		if mark.kind == "step":
+		if mark.kind == "reserve":
+			draw_circle(start, 25, JADE, false, 2, true)
+			if mark.has("evade"):
+				var tip: Vector2 = _camera * (mark.from + Vector2(mark.evade) * Practice.PITCH)
+				draw_dashed_line(start, tip, JADE, 3, 4)
+				for turn in [-0.6, 0.6]:
+					draw_line(tip, tip + tip.direction_to(start).rotated(turn) * 10, JADE, 3, true)
+		elif mark.kind in ["step", "dodge"]:
 			var end: Vector2 = _camera * mark.to
 			draw_dashed_line(start, end, tint, 2.5, 4)
 			draw_circle(end, 5, tint, false, 2, true)
@@ -370,7 +392,15 @@ func _draw_evidence() -> void:
 		if _tick - event.tick > 270:
 			continue
 		var at: Vector2 = _camera * event.position
-		if event.phase == "release":
+		if event.phase == "trigger":
+			var side := Vector2(event.side)
+			draw_arc(at, 27, side.angle() - 0.8, side.angle() + 0.8, 16, JADE, 4, true)
+		elif event.phase == "defense":
+			var color := JADE if event.outcome.ends_with("succeeded") else RED
+			draw_circle(at, 26, color, false, 3, true)
+		elif event.phase == "return":
+			_arc(at, event, JADE, true)
+		elif event.phase == "release":
 			_arc(at, event, GOLD if event.actor == "you" else RED, false)
 		elif event.phase == "impact":
 			var hit: bool = event.outcome == Practice.HIT

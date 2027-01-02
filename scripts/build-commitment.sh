@@ -90,7 +90,7 @@ if git grep -n -i -E 'res://commitment/|playtests/commitment|DescentPracticeB1|P
   die "ordinary project references development room"
 fi
 suites=()
-for name in examples sim editor playback room wave steps intercept exchange carry; do
+for name in examples sim editor playback room wave steps intercept exchange carry defense; do
   suites+=(-a "commitment/tests/test_$name.gd")
 done
 # Keep test writes away from the running preview. On Windows the local
@@ -99,8 +99,8 @@ run_checked tests.log env XDG_DATA_HOME="$work/test-data" timeout 120 "$godot_bi
   --headless --path "$stage" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode "${suites[@]}"
 grep -F 'Overall Summary:' "$work/tests.log"
-grep -Fq 'Executed test cases : (63/63)' "$work/tests.log" || die "expected 63 commitment cases"
-grep -Fq 'Executed test suites: (10/10)' "$work/tests.log" || die "expected ten commitment suites"
+grep -Fq 'Executed test cases : (79/79)' "$work/tests.log" || die "expected 79 commitment cases"
+grep -Fq 'Executed test suites: (11/11)' "$work/tests.log" || die "expected eleven commitment suites"
 if [[ "$mode" == verify ]]; then exit 0; fi
 
 require_clean
@@ -151,7 +151,7 @@ broken="$(fixture_value BROKEN)"
 intercept_seed="$(fixture_value INTERCEPT_SEED)"
 route_seed="$(fixture_value ROUTE_SEED)"
 cat >"$bundle/README.txt" <<EOF
-The Descent | Build 2 A2 | Commitment Window
+The Descent | Build 3 B1 | Commitment Window
 Private, unsigned Windows x64 playtest. Extract the ZIP and run Commitment.exe.
 No account, server, save or installation needed.
 
@@ -180,8 +180,14 @@ against the same route after tapping Always to select If reached. Continue
 keeps a section going. Always starts another section. Try editing the route.
 Retry restores the setup. Watch the Body charges and time until you're free.
 
-Stop here. Please explain a miss in your own words and show what you'd
-change next. Note any launch issues. Build 3 needs your explicit go-ahead.
+From Active wave or Approach open Defense. Choose Charge and Reserve a
+parry, then Commit. Compare Waiting with Reuse. Change First to a side,
+or switch Novice to Mastery and reuse the chart. Change Parry to Dodge
+and select a direction. Try Repeat with Spaced on Floor five. In Duel
+reserve 1260 ticks then strike A. Actions restores profile controls.
+Preparation takes 70 ticks. Allow 140 for motion and 140 for recovery.
+A novice pays for a separate strike. Mastery returns in 70 ticks.
+Watch for openings, unused time and recovery owed in the next window.
 Close the window to exit.
 
 Commit $revision
@@ -191,14 +197,16 @@ Stationary four $fixture
 Practice seed $seed
 Active wave $active and Approach ($approach, $late) seed $intercept_seed
 Broken route $broken seed $route_seed
+Defense $(fixture_value CHARGE), $(fixture_value WAITING), $(fixture_value SPACED), $(fixture_value DUEL) seed $intercept_seed
 1400 ticks per window. Comfortable only. No equipment. Grunt speed 1.
 Strike ticks = round(700 * 2^((50 - Dexterity) / 20)). Wind-up rounds
 to 40% of duration. Turn up to 30 degrees. Release one tick before impact.
 Active step ticks interpolate 420 to 280 over Dexterity 50 to 70, clamped
-and rounded. Wait 280. Grunt step or strike 700. D arrives at 840 or 841.
+and rounded. Wait 280. Grunt step or strike 700. Spaced steps 140 and 1120.
+In Approach D arrives at 840 or 841.
 EOF
 
-archive=commitment-b2-a2-windows-x64.zip
+archive=commitment-b3-b1-windows-x64.zip
 mkdir "$work/verified"
 (
   cd "$bundle"
@@ -216,7 +224,7 @@ mkdir "$work/verified"
   sha256sum -c "$archive.sha256"
 )
 require_clean
-destination="$out/b2-a2-$short"
+destination="$out/b3-b1-$short"
 [[ ! -e "$destination" ]] || die "retaining existing build at $destination"
 mv "$work/verified" "$destination"
 printf 'Verified archive: %s/%s\n' "$destination" "$archive"

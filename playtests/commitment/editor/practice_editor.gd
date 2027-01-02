@@ -5,10 +5,13 @@ signal changed(targets: Array)
 signal committed(targets: Array)
 signal arrangement_changed(fixture: String)
 signal aim_changed(place: bool)
+signal mastery_changed
 signal review_requested
 signal retried
 signal profile_changed(specialist: bool)
 
+const SPANS := [0, 700, 280, 1260]
+const SIDES := [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 const INTER := preload("res://assets/fonts/Inter-Regular.ttf")
 const SERIF := preload("res://assets/fonts/SourceSerif4-Regular.ttf")
 const INK := Color("#121920")
@@ -31,6 +34,17 @@ var _wave := false
 var _fixture := Practice.REVISION
 var _active := false
 var _choices := {}
+var _defending := false
+var _panel: Array[HBoxContainer] = []
+var _toggle: Button
+var _buttons := {}
+var _profiles: HBoxContainer
+var _span := 0
+var _remaining := 0
+var _side := 0
+var _evade := 0
+var _repeat := false
+var _dodge := false
 var _variants: HBoxContainer
 var _aim: HBoxContainer
 var _person: Button
@@ -70,10 +84,11 @@ func _ready() -> void:
 	_choice(_variants, "On time", "OnTime", Practice.APPROACH)
 	_choice(_variants, "One tick late", "Late", Practice.LATE)
 	_choice(_variants, "Broken route", "BrokenRoute", Practice.BROKEN)
-	var profiles := _bar()
-	_starter = _button(profiles, "Starter", func(): profile_changed.emit(false))
-	_floor = _button(profiles, "Floor five  +20 Dex +1 Str", func(): profile_changed.emit(true))
+	_profiles = _bar()
+	_starter = _button(_profiles, "Starter", func(): profile_changed.emit(false))
+	_floor = _button(_profiles, "Floor five  +20 Dex +1 Str", func(): profile_changed.emit(true))
 	_floor.name = "FloorFive"
+	_defense_controls()
 	_aim = _bar()
 	_person = _button(_aim, "Person", _mode.bind(false))
 	_place = _button(_aim, "Place", _mode.bind(true))
@@ -89,6 +104,7 @@ func _ready() -> void:
 	var title := _bar()
 	_heading = _label(title, "Strike order", 23, IVORY)
 	_heading.add_theme_font_override("font", SERIF)
+	_toggle = _button(title, "Defense", _switch_panel)
 	_undo_button = _button(title, "Undo", _undo)
 	_clear_button = _button(title, "Clear", _clear)
 	_empty = _label(
@@ -120,6 +136,88 @@ func _ready() -> void:
 	resized.connect(_layout)
 	_layout()
 	reset(false)
+
+
+func _defense_controls() -> void:
+	_panel = [_bar(), _bar(), _bar()]
+	for fixture: String in Practice.DEFENSE:
+		var label: String = Practice.DEFENSE[fixture]
+		_choice(_panel[0], label, label, fixture)
+	for key: String in ["Mastery", "Response", "Evade", "Repeat", "Priority", "Span", "Reserve"]:
+		var bar := _panel[1] if key in ["Mastery", "Response", "Evade", "Repeat"] else _panel[2]
+		var button := _button(bar, key, _configure.bind(key))
+		button.add_theme_font_size_override("font_size", 13)
+		_buttons[key] = button
+	_buttons.Mastery.text = "Novice"
+	_buttons.Mastery.tooltip_text = "Switch capability and restart. Reuse restores your last plan."
+	_buttons.Priority.tooltip_text = "Prefer this side on a tie. Otherwise answer the first."
+	_buttons.Span.tooltip_text = "Cycle fixed ticks or reserve the rest of this window."
+	_buttons.Reserve.tooltip_text = "Include 70 ticks to prepare. Pay only for actual responses."
+
+
+func _switch_panel() -> void:
+	if _locked:
+		return
+	_defending = not _defending
+	_panel_state()
+
+
+func _panel_state() -> void:
+	if _active:
+		_empty.text = (
+			"Reserve a span, then commit.\nFirst answers the earliest threat."
+			if _defending
+			else "Person tracks a fighter. Place fixes aim.\nDefense opens charge and parry setups."
+		)
+	_toggle.visible = _active
+	_toggle.text = "Actions" if _defending else "Defense"
+	_profiles.visible = not _defending
+	_variants.visible = (
+		not _defending and _fixture in [Practice.APPROACH, Practice.LATE, Practice.BROKEN]
+	)
+	for bar in _panel:
+		bar.visible = _defending
+	_buttons.Response.text = "Dodge" if _dodge else "Parry"
+	_buttons.Evade.visible = _dodge
+	_buttons.Evade.text = Practice.DIRECTIONS[Practice.DIRECTIONS.keys()[_evade]]
+	_buttons.Priority.text = (
+		"First" if _side == 0 else "Prefer " + Practice.DIRECTIONS[SIDES[_side]]
+	)
+	_buttons.Repeat.text = "Repeat" if _repeat else "Once"
+	_buttons.Span.text = "Rest %d" % _remaining if _span == 0 else "%d ticks" % SPANS[_span]
+	_buttons.Reserve.disabled = (
+		_locked or _cleared or _outside or _remaining <= 0 or SPANS[_span] > _remaining
+	)
+
+
+func _configure(key: String) -> void:
+	if _locked or _buttons[key].disabled:
+		return
+	match key:
+		"Mastery":
+			mastery_changed.emit()
+		"Response":
+			_dodge = not _dodge
+		"Evade":
+			_evade = (_evade + 1) % Practice.DIRECTIONS.size()
+		"Repeat":
+			_repeat = not _repeat
+		"Priority":
+			_side = (_side + 1) % SIDES.size()
+		"Span":
+			_span = (_span + 1) % SPANS.size()
+		"Reserve":
+			var intent := {
+				"kind": "reserve",
+				"response": "dodge" if _dodge else "parry",
+				"span": _remaining if _span == 0 else SPANS[_span],
+				"prefer": SIDES[_side],
+				"repeat": _repeat
+			}
+			if _dodge:
+				intent.evade = Practice.DIRECTIONS.keys()[_evade]
+			_append(intent)
+	_panel_state()
 
 
 func _layout() -> void:
@@ -173,13 +271,15 @@ func select_point(point: Vector2, quick: bool) -> void:
 		_append({"kind": "strike", "point": point}, quick)
 
 
-func reset(specialist: bool, fixture := Practice.REVISION) -> void:
+func reset(specialist: bool, fixture := Practice.REVISION, mastery := false) -> void:
 	_specialist = specialist
 	_wave = fixture != Practice.REVISION
 	_active = fixture not in [Practice.REVISION, Practice.WAVE_REVISION]
 	_fixture = fixture
 	_at_place = false
-	_variants.visible = fixture in [Practice.APPROACH, Practice.LATE, Practice.BROKEN]
+	_defending = _active and _defending
+	_buttons.Mastery.text = "Mastery" if mastery else "Novice"
+	_panel_state()
 	_aim.visible = _active
 	_highlight(_floor if specialist else _starter, _starter if specialist else _floor)
 	_empty.text = (
@@ -188,8 +288,6 @@ func reset(specialist: bool, fixture := Practice.REVISION) -> void:
 		else "Click a target to add a strike.\nChoose more in order, then commit."
 	)
 	_movement.visible = _wave
-	if _active:
-		_empty.text = "Person follows a badge or fighter.\nPlace fixes a line through a field tap."
 	_targets.clear()
 	_finished = false
 	_cleared = false
@@ -228,6 +326,7 @@ func _append(entry: Variant, quick := false) -> void:
 
 func show_preview(view: Dictionary) -> void:
 	_valid = view.valid
+	_remaining = view.get("remaining", 0)
 	_outside = false
 	_heading.text = "Plan" if _active else ("Action order" if _wave else "Strike order")
 	_people = view.get("people", {})
@@ -252,6 +351,8 @@ func show_preview(view: Dictionary) -> void:
 			"Right-click for a quick strike." if not _at_place else "Tap field to aim at a place.",
 			SOFT
 		)
+	elif _valid and _targets.back() is Dictionary and _targets.back().kind == "reserve":
+		_message("Always · Prepare 70 ticks · Pay on trigger", TEAL)
 	elif _valid:
 		_message("Tap section to change its condition." if _active else "Ready to commit.", TEAL)
 	else:
@@ -261,6 +362,10 @@ func show_preview(view: Dictionary) -> void:
 
 func set_locked(value: bool) -> void:
 	_locked = value
+	_toggle.disabled = value
+	for button: Button in _buttons.values():
+		button.disabled = value
+	_panel_state()
 	for choice: Button in _choices:
 		choice.disabled = value or _choices[choice] == _fixture
 	_person.disabled = value or _cleared or not _at_place
@@ -282,7 +387,8 @@ func set_locked(value: bool) -> void:
 		_message("Playing actions…" if _wave else "Playing strikes…", BRASS)
 
 
-func finish(cleared: bool, defeated := false, has_swings := false) -> void:
+func finish(cleared: bool, defeated := false, has_swings := false, remaining := 0) -> void:
+	_remaining = remaining
 	_targets.clear()
 	_finished = true
 	_has_swings = has_swings
@@ -392,10 +498,20 @@ func _add_row(index: int, mark: Dictionary) -> void:
 			caption = "%s missing" % mark.target
 			color = WARN
 		detail = "Start %d   ·   Impact %d   ·   End %d" % [mark.start, mark.impact, mark.end]
+	elif mark.kind == "reserve":
+		var side: String = Practice.DIRECTIONS.get(mark.prefer, "First")
+		caption = (
+			"Dodge " + Practice.DIRECTIONS[mark.evade] if mark.response == "dodge" else "Parry"
+		)
+		caption += " · " + side + (" · Repeat" if mark.repeat else "")
+		detail += " · Always · Prepare 70 ticks"
 	elif mark.kind == "step":
 		caption = Practice.DIRECTIONS[mark.direction]
 	var target := _label(row, caption, 13 if _active else 15, color if _active else IVORY)
-	if _active and index > 0:
+	if mark.kind == "reserve":
+		target.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		target.size_flags_stretch_ratio = 2.5
+	if _active and index > 0 and mark.kind != "reserve":
 		var label: String = {"reached": "If reached", "always": "Always", "": "Continue"}[mark.get(
 			"section", ""
 		)]
@@ -407,7 +523,13 @@ func _add_row(index: int, mark: Dictionary) -> void:
 	target.tooltip_text = detail
 	if _wave and not mark.outside and not mark.has("invalid"):
 		var time := "Impact %d" % mark.impact if mark.has("impact") else "Start %d" % mark.start
-		_label(row, str(mark.get("impact", mark.start)) if _active else time, 12, SOFT)
+		if mark.kind == "reserve":
+			time = "%d–%d" % [mark.start, mark.end]
+		elif _active:
+			time = str(mark.get("impact", mark.start))
+		var timing := _label(row, time, 12, SOFT)
+		if mark.kind == "reserve":
+			timing.size_flags_horizontal = SIZE_SHRINK_END
 	target.mouse_filter = MOUSE_FILTER_STOP
 	if mark.outside:
 		_label(row, "Outside", 13, color)

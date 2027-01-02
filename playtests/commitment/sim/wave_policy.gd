@@ -41,7 +41,19 @@ static func active(state: Dictionary, id: String, ready: int, origin: Vector2) -
 	var duration := interval(state)
 	var clearance: float = state.grunt_extent + state.player_extent
 	var noticed := PracticeAim.sees(state, id, state.actor)
-	if id == "D" and state.fixture != Practice.ACTIVE_WAVE and ready == 0:
+	if state.fixture == Practice.WAITING:
+		return [{"kind": "wait", "ticks": close - ready}] if ready < close else []
+	if (
+		ready == 0
+		and noticed
+		and state.fixture in [Practice.CHARGE, Practice.SPACED, Practice.DUEL]
+	):
+		return _opening(state, id, origin)
+	if (
+		id == "D"
+		and state.fixture in [Practice.APPROACH, Practice.LATE, Practice.BROKEN]
+		and ready == 0
+	):
 		var wait := 141 if state.fixture == Practice.LATE else 140
 		actions.append({"kind": "wait", "ticks": wait})
 		actions.append({"kind": "step", "direction": Vector2i.LEFT})
@@ -67,3 +79,30 @@ static func active(state: Dictionary, id: String, ready: int, origin: Vector2) -
 		actions.append(action)
 		ready += duration
 	return actions
+
+
+static func _opening(state: Dictionary, id: String, origin: Vector2) -> Array:
+	var strike := {
+		"kind": "strike", "target": state.actor, "last": state.player, "window": state.window
+	}
+	if state.fixture == Practice.DUEL:
+		var start := 140 + interval(state)
+		var booking := {
+			"kind": "reserve",
+			"response": "parry",
+			"start": start,
+			"end": Practice.WINDOW,
+			"span": Practice.WINDOW - start,
+			"prefer": Vector2i.ZERO,
+			"repeat": false
+		}
+		return [{"kind": "wait", "ticks": 140}, strike, booking]
+	var travel := interval(state)
+	if state.fixture == Practice.SPACED:
+		travel = 140 if id == "A" else 1120
+	var step := {
+		"kind": "step",
+		"direction": _approach(state.player - origin, state.grunt_extent + state.player_extent),
+		"ticks": travel
+	}
+	return [step, strike]

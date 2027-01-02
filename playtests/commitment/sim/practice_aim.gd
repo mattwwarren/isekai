@@ -114,11 +114,29 @@ static func perceived(state: Dictionary) -> Dictionary:
 
 
 static func recognize(state: Dictionary, id: String, action: Dictionary) -> void:
-	for other: String in state.hp:
+	for other: String in state.hp.keys() + [state.actor]:
 		if (
 			other != id
-			and state.hp[other] > 0
+			and alive(state, other)
 			and not action.recognized.has(other)
 			and sees(state, other, id)
 		):
 			action.recognized[other] = state.tick
+
+
+## Sight alone suffices for ordinary draw ordering. A prepared response
+## needs a witnessed line that actually threatens the observer's square.
+static func threat(state: Dictionary, observer: String, id: String, swing: Dictionary) -> Vector2i:
+	if not sees(state, observer, id):
+		return Vector2i.ZERO
+	var center := position(state, observer)
+	var extent: float = state.player_extent if observer == state.actor else state.grunt_extent
+	if (
+		not in_reach(state, swing.from, center, swing.reach)
+		or _entry(swing.from, swing.aim, center, extent) == INF
+	):
+		return Vector2i.ZERO
+	var offset: Vector2 = swing.from - center
+	if absf(offset.x) >= absf(offset.y):
+		return Vector2i(int(signf(offset.x)), 0)
+	return Vector2i(0, int(signf(offset.y)))

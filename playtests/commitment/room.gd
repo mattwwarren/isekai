@@ -17,6 +17,8 @@ var playing := false
 var playback_rate := 1.0
 var _sim: PracticeResolver
 var _specialist := false
+var _mastery := false
+var _openings := {}
 var _wave := true
 var _fixture := Practice.WAVE_REVISION
 var _health := 0.0
@@ -65,6 +67,7 @@ func _ready() -> void:
 	editor.review_requested.connect(_review_next)
 	editor.retried.connect(_retry)
 	editor.profile_changed.connect(_start)
+	editor.mastery_changed.connect(_toggle_mastery)
 	editor.arrangement_changed.connect(_arrange)
 	resized.connect(_layout)
 	_layout()
@@ -106,6 +109,12 @@ func _arrange(fixture: String) -> void:
 		_start(true if fixture == Practice.BROKEN else _specialist)
 
 
+func _toggle_mastery() -> void:
+	if not playing:
+		_mastery = not _mastery
+		_retry()
+
+
 func _retry() -> void:
 	_start(_specialist)
 
@@ -123,8 +132,10 @@ func _start(specialist: bool) -> void:
 			initial = Practice.wave(specialist, revision)
 		_:
 			initial = Practice.active(_fixture, specialist, revision)
+			initial.mastery = _mastery
 	_sim = PracticeResolver.new(initial)
 	state = _sim.snapshot()
+	_openings.clear()
 	_health = state.get("player_hp", 0.0)
 	_swings.clear()
 	_strikes = 0
@@ -140,7 +151,7 @@ func _start(specialist: bool) -> void:
 	_seen = []
 	_status = "Choose grunts in order"
 	arena.reset(state)
-	editor.reset(specialist, _fixture)
+	editor.reset(specialist, _fixture, _mastery)
 	if _fixture == Practice.BROKEN and specialist:
 		editor.route()
 	else:
@@ -153,6 +164,7 @@ func _preview(targets: Array) -> void:
 		return
 	_view = _sim.preview(state, Practice.chart(state, targets))
 	_view.people = state.hp
+	_view.remaining = maxi(0, state.tick + Practice.WINDOW - _view.ready)
 	_marks = _view.marks
 	_seen = []
 	_status = "Choose grunts in order" if targets.is_empty() else "Planned strikes"
@@ -236,6 +248,29 @@ func _active_row(event: Dictionary) -> void:
 			if own and event.kind == "strike":
 				_strikes += 1
 			label += " starts"
+		"cue", "trigger":
+			label += " · %s from %s" % [event.striker, Practice.DIRECTIONS[event.side]]
+			if event.has("effective"):
+				label += " → %d" % event.effective
+		"prepare":
+			label += " 70 ticks"
+			if own:
+				label += " · booked to %d" % event.end
+		"defense":
+			label += " against %s" % event.striker
+			if not (own and state.mastery and event.outcome == "parry succeeded"):
+				label += " · recovery to %d" % event.end
+		"return":
+			label += " at %s · ready %d" % [event.intended, event.end]
+		"opening":
+			label = "opening %s · %s" % [event.opponent, event.outcome]
+			if event.expiry:
+				label += " until %d" % event.expiry
+			if own:
+				if event.expiry:
+					_openings[event.opponent] = event.expiry
+				else:
+					_openings.erase(event.opponent)
 		"complete":
 			if own:
 				_cycles += 1
@@ -279,6 +314,7 @@ func _active_row(event: Dictionary) -> void:
 
 func _finish() -> void:
 	state = _next
+	_openings = state.get("openings", {}).duplicate()
 	_body = state.body
 	var defeated: bool = state.get("terminal", "") == "defeat"
 	_cleared = not state.terminal.is_empty() if state.incoming else state.hp.values().max() <= 0.0
@@ -286,7 +322,8 @@ func _finish() -> void:
 		_view = _sim.preview(state, Practice.chart(state, []))
 		_marks = []
 		arena.show_marks(_bars(), true)
-	editor.finish(_cleared, defeated, not _swings.is_empty())
+	var remaining := maxi(0, state.tick + Practice.WINDOW - state.get("ready", state.tick))
+	editor.finish(_cleared, defeated, not _swings.is_empty(), remaining)
 	playing = false
 	_status = "Room clear" if _cleared else "Next window"
 	if defeated:
@@ -329,11 +366,18 @@ func _draw() -> void:
 		GOLD
 	)
 	if state.incoming:
-		var name_text := "Long wave" if _fixture == Practice.ACTIVE_WAVE else "Approach"
+		var name_text: String = Practice.DEFENSE.get(
+			_fixture, "Long wave" if _fixture == Practice.ACTIVE_WAVE else "Approach"
+		)
 		var counts := (
 			"%s · %d visible · Strikes %d started / %d done"
 			% [name_text, _living, _strikes, _cycles]
 		)
+		if not _openings.is_empty():
+			counts = (
+				"%s · Open %s · Strikes %d/%d done"
+				% [name_text, ", ".join(_openings.keys()), _cycles, _strikes]
+			)
 		draw_string(SANS, Vector2(x + 108, y - 1), counts, 0, -1, 12 if _compact else 15, LIGHT)
 	elif _wave:
 		var reminder := "Long wave  ·  %d/9 alive  ·  Grunts can’t attack or react" % _living
@@ -422,6 +466,15 @@ func _wave_timeline(x: float, w: float, y: float, px: int) -> void:
 	var summary := "Est. exposure %d ticks   ·   Ready %d" % [_view.exposure, _view.ready]
 	if not _view.carry.is_empty():
 		summary = "Locked %d ticks · " % (state.ready - state.tick) + summary
+		if state.incoming:
+			summary = (
+				"Locked %d ticks · %s · Ready %d"
+				% [
+					state.ready - state.tick,
+					_view.carry.get("phase", _view.carry.kind),
+					_view.ready
+				]
+			)
 	if _view.ready > state.tick + Practice.WINDOW:
 		summary += "  (carry)"
 	if state.incoming and _cleared:
@@ -446,7 +499,14 @@ func _wave_timeline(x: float, w: float, y: float, px: int) -> void:
 		draw_rect(Rect2(first, y - 5, maxf(0, last - first - 2), 10), color.darkened(0.45))
 		var text: String = Practice.DIRECTIONS[mark.direction] if mark.kind == "step" else "Wait"
 		var at := (first + last) * 0.5
-		if mark.kind == "strike":
+		if mark.kind == "reserve":
+			text = mark.response.capitalize()
+			draw_rect(
+				Rect2(first, y - 6, minf(last - first, PreparedDefense.PREP * scale_x), 12), GOLD
+			)
+		elif mark.kind in ["parry", "dodge", "stagger"]:
+			text = mark.kind.capitalize()
+		elif mark.kind == "strike":
 			if mark.impact < state.tick or mark.impact > state.tick + Practice.WINDOW:
 				continue
 			at = x + (mark.impact - state.tick) * scale_x
