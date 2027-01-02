@@ -1,8 +1,20 @@
 class_name Practice
 extends RefCounted
 
-## One private, offline fixture. The only differences are placed attributes.
+## Local fixture hypotheses. Both arrangements use the same two profiles.
 const REVISION := "practice-1"
+const WAVE_REVISION := "long-wave-1"
+const RANK := "ABCDEFGHI"
+const SPACING := 34.0
+const FRONT_Y := -52.0
+const PITCH := PlayerActor.TURN_MOVE_STEP_PX
+const STEP_TICKS := 420
+const FAST_STEP_TICKS := 280
+const GRUNT_TICKS := 700
+const WAIT_TICKS := 280
+const DIRECTIONS := {
+	Vector2i.UP: "Forward", Vector2i.DOWN: "Back", Vector2i.LEFT: "Left", Vector2i.RIGHT: "Right"
+}
 const SEED := 20270101
 const HIT := "hit"
 const EMPTY := "empty"
@@ -42,11 +54,19 @@ static func snapshot(specialist := false, revision := 1) -> Dictionary:
 	return state
 
 
+static func wave(specialist := false, revision := 1) -> Dictionary:
+	var state := snapshot(specialist, revision)
+	state.fixture = WAVE_REVISION
+	state.player = Vector2.ZERO
+	state.ready = 0
+	state.carry = {}
+	for i in RANK.length():
+		state.positions[RANK[i]] = Vector2(SPACING * (i - 4), FRONT_Y)
+		state.hp[RANK[i]] = 10.0
+	return state
+
+
 static func chart(state: Dictionary, targets: Array) -> Dictionary:
-	# Practice admits only comfortable, person-aimed strikes.
-	return {
-		"actor": state.actor,
-		"window": state.window,
-		"revision": state.revision,
-		"targets": targets.duplicate()
-	}
+	var request := {"actor": state.actor, "window": state.window, "revision": state.revision}
+	request["actions" if state.fixture == WAVE_REVISION else "targets"] = targets.duplicate(true)
+	return request
