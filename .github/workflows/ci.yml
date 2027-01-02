@@ -180,6 +180,9 @@ jobs:
       - name: gdUnit4
         run: ./scripts/game-tests.sh
 
+      - name: Commitment practice room
+        run: ./scripts/build-commitment.sh verify
+
       - name: Full-run gameplay integration
         run: ./scripts/gameplay-test.sh
 
