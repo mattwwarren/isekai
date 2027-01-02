@@ -220,7 +220,7 @@ func _append(entry: Variant, quick := false) -> void:
 	if _locked or _cleared or _outside:
 		return
 	_finished = false
-	_targets.append(entry)
+	_targets.append(entry.duplicate() if entry is Dictionary else entry)
 	changed.emit(_targets.duplicate(true))
 	if quick:
 		_commit()

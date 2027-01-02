@@ -324,6 +324,22 @@ func test_active_approach_controls_and_trade() -> void:
 		assert_int(_room.state.tick).is_zero()
 
 
+func test_section_edit_only_changes_the_selected_wait() -> void:
+	_press("Approach")
+	_press("Wait")
+	_press("Left")
+	_press("Wait")
+	_press("Section3")  # Continue → Always
+	_press("Section3")  # Always → If reached
+	assert_dict(_room.editor._targets[0]).is_equal({"kind": "wait"})
+	assert_str(_room.editor._targets[2].section).is_equal("reached")
+	assert_bool(_room._view.valid).is_true()
+	_press("Retry")
+	_press("Wait")
+	assert_array(_room.editor._targets).is_equal([{"kind": "wait"}])
+	assert_bool(_room._view.valid).is_true()
+
+
 func test_active_route_at_both_sizes() -> void:
 	_press("Approach")
 	_press("BrokenRoute")

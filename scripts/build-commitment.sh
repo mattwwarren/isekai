@@ -99,7 +99,7 @@ run_checked tests.log env XDG_DATA_HOME="$work/test-data" timeout 120 "$godot_bi
   --headless --path "$stage" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode "${suites[@]}"
 grep -F 'Overall Summary:' "$work/tests.log"
-grep -Fq 'Executed test cases : (62/62)' "$work/tests.log" || die "expected 62 commitment cases"
+grep -Fq 'Executed test cases : (63/63)' "$work/tests.log" || die "expected 63 commitment cases"
 grep -Fq 'Executed test suites: (10/10)' "$work/tests.log" || die "expected ten commitment suites"
 if [[ "$mode" == verify ]]; then exit 0; fi
 
