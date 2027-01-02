@@ -1,10 +1,12 @@
 extends GdUnitTestSuite
 
 const S := preload("res://commitment/tests/commitment_support.gd")
+const ROOM := preload("res://commitment/room.tscn")
 const WAIT := {"kind": "wait"}
 
 
 func after_test() -> void:
+	await get_tree().process_frame
 	TestSupport.assert_input_flag_clear(self)
 
 
@@ -13,7 +15,6 @@ func _compare(
 ) -> Array:
 	var pairs := []
 	var arenas := []
-	var holds := []
 	for sim in [left, right]:
 		var view: Dictionary = sim.snapshot()
 		var decisions := []
@@ -29,12 +30,8 @@ func _compare(
 		var arena := PracticeArena.new()
 		arena.size = Vector2(460, 290)
 		arena.reset(view)
-		var hold := QuickControls.new()
-		hold.begin("key", KEY_UP, Vector2i.UP, view.player)
-		arena.landed.connect(hold.observe)
 		arena.play(result.trace, view.tick, result.state.tick, view.pace)
 		arenas.append(arena)
-		holds.append(hold)
 		for policy in ["nearest", "intercept"]:
 			decisions.append(PracticePilot.choose(facts, prefix, policy))
 		pairs.append([view, decisions, prefix, result])
@@ -50,10 +47,82 @@ func _compare(
 		for id in ["A", "B", "C", "D"]:
 			var point: Vector2 = arenas[0].badge_rect(id).get_center()
 			assert_str(arenas[0]._pick_at(point)).is_equal(arenas[1]._pick_at(point))
-		assert_str(holds[0].reason).is_equal(holds[1].reason)
 	for arena in arenas:
 		arena.free()
 	return [pairs[0][3], pairs[1][3]]
+
+
+func test_hidden_changes_allow_held_step_until_seen() -> void:
+	var prefix := []
+	var quiet := []
+	for change in ["baseline", "position", "order", "seed", "sight"]:
+		var room: Control = ROOM.instantiate()
+		add_child(room)
+		room.arena.set_process(false)
+		room._arrange(Practice.FLANK)
+		var trial := Practice.active(Practice.FLANK, false, room.state.revision)
+		trial.hp = {"D": 10.0}
+		trial.positions = {"D": Vector2(144 if change == "position" else 112, 0)}
+		if change == "seed":
+			trial.seed = 29
+		room._sim = PracticeResolver.new(trial)
+		var first := WAIT
+		if change in ["order", "sight"]:
+			var direction := Vector2i.LEFT if change == "sight" else Vector2i.RIGHT
+			first = {"kind": "step", "direction": direction}
+		room._sim._charts.D = [first, WAIT]
+		room.state = room._sim.snapshot()
+		room.arena.reset(room.state)
+		room._preview([])
+		var quick: QuickControls = room.editor.quick
+		var delivered := []
+		room.arena.landed.connect(func(row: Dictionary): delivered.append(row))
+		TestSupport.press(self, KEY_DOWN)
+		room.arena._process(0.699 / room.state.pace)
+		assert_bool(quick.held).is_true()
+		assert_str(quick.reason).is_empty()
+		assert_int(room._sim._receipts.size()).is_equal(1)
+		# The authority has resolved window one. The arena is still before first sight.
+		var final_x := {"position": 144.0, "order": 144.0, "sight": 80.0}
+		assert_float(room._sim._state.positions.D.x).is_equal(final_x.get(change, 112.0))
+		assert_int(room._sim._state.seed).is_equal(29 if change == "seed" else 3)
+		var before := [room.state, delivered.duplicate(true), room._log.text, room.arena._rate]
+		if prefix.is_empty():
+			prefix = before
+		assert_array(before).is_equal(prefix)
+		room.arena._process(0.002 / room.state.pace)
+		assert_bool(quick.held).is_equal(change != "sight")
+		room.arena._process(0.7 / room.state.pace)
+		assert_int(room.state.window).is_equal(1)
+		assert_vector(room.state.player).is_equal(Vector2(0, 32))
+		if change == "sight":
+			assert_str(quick.reason).is_equal("Sight changed")
+			assert_bool(room.playing).is_false()
+			assert_int(room._sim._receipts.size()).is_equal(1)
+			assert_int(S.rows({"trace": delivered}, "sight")[0].tick).is_equal(700)
+		else:
+			assert_bool(quick.held and room.playing).is_true()
+			assert_str(quick.reason).is_empty()
+			var receipts: Array = room._sim._receipts.values()
+			assert_int(receipts.size()).is_equal(2)
+			assert_array(receipts[1].chart.actions).is_equal(
+				[{"kind": "step", "direction": Vector2i.DOWN}]
+			)
+			# Compare the repeated order. Its future result can include a later sighting.
+			var observed := [
+				room.state,
+				delivered.duplicate(true),
+				receipts[0],
+				receipts[1].chart,
+				room.editor._status.text
+			]
+			if quiet.is_empty():
+				quiet = observed
+			assert_array(observed).is_equal(quiet)
+		TestSupport.release(self, KEY_DOWN)
+		room.arena._process(4.0)
+		assert_bool(room.playing).is_false()
+		room.free()
 
 
 func test_unseen_position_whole_window() -> void:

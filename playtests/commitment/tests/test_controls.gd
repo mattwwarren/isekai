@@ -31,12 +31,28 @@ func _button(key: String) -> Button:
 	return _room.editor.find_child(key, true, false) as Button
 
 
+func _navigate(button: Button) -> void:
+	var visited := []
+	while not button.has_focus():
+		TestSupport.press(self, KEY_TAB)
+		TestSupport.release(self, KEY_TAB)
+		var focused := get_viewport().gui_get_focus_owner()
+		if not focused or focused in visited:
+			break
+		visited.append(focused)
+	(
+		assert_bool(button.has_focus())
+		. override_failure_message("Tab cannot reach " + button.name)
+		. is_true()
+	)
+
+
 func _tap(key: String, device: String) -> void:
 	var button := _button(key)
 	assert_bool(button.is_visible_in_tree()).override_failure_message(key).is_true()
 	var at := button.get_global_rect().get_center()
 	if device == "keyboard":
-		button.grab_focus()
+		_navigate(button)
 		TestSupport.press(self, KEY_SPACE)
 		TestSupport.release(self, KEY_SPACE)
 	else:
@@ -57,28 +73,47 @@ func _tap(key: String, device: String) -> void:
 	await get_tree().process_frame
 
 
+func _draft(tactic: String, expected: Array) -> void:
+	await _tap("Quick", "mouse")
+	await _tap(tactic, "mouse")
+	assert_bool(_room.playing).is_false()
+	assert_array(_room.editor._targets).is_equal(expected)
+	assert_bool(_button("Commit").disabled).is_false()
+
+
+func _formation(positions: Dictionary) -> void:
+	var trial := Practice.active(_room.state.fixture, false, _room.state.revision)
+	trial.positions = positions
+	trial.hp = {}
+	for id: String in positions:
+		trial.hp[id] = 10.0
+	_room._sim = PracticeResolver.new(trial)
+	_room.state = _room._sim.snapshot()
+	_room.arena.reset(_room.state)
+	_room._preview([])
+
+
 func test_quick_charts_match_pilot_receipts() -> void:
 	for key in ["QuickBack", "QuickA", "QuickWait"]:
 		var expected: Array = {
 			"QuickBack": [BACK], "QuickA": [S.strike("A")], "QuickWait": [{"kind": "wait"}]
 		}[key]
 		var receipts := []
-		for device in ["keyboard", "touch", "mouse", "pilot"]:
-			await _fresh()
+		for device in ["keyboard", "touch", "mouse", "Nearest", "Intercept"]:
+			if key == "QuickA":
+				await _fresh()
+			else:
+				# Isolate the rear approach. D is beyond reach at 96 and unseen at 128.
+				await _fresh(Practice.SPLIT)
+				_formation({"D": Vector2(0, 96 if key == "QuickBack" else 128)})
 			var before: Dictionary = _room.state.duplicate(true)
 			if device == "keyboard":
 				var code: Key = {"QuickBack": KEY_DOWN, "QuickA": KEY_A, "QuickWait": KEY_W}[key]
 				TestSupport.press(self, code)
 				TestSupport.release(self, code)
-			elif device == "pilot":
-				if key == "QuickA":
-					await _tap("Quick", "mouse")
-					await _tap("Nearest", "mouse")
-					assert_bool(_room.playing).is_false()
-					assert_array(_room.editor._targets).is_equal(expected)
-					await _tap("Commit", "mouse")
-				else:
-					_room.editor.submit(expected)
+			elif device in ["Nearest", "Intercept"]:
+				await _draft(device, expected)
+				await _tap("Commit", "mouse")
 			else:
 				await _tap("Quick", device)
 				await _tap(key, device)
@@ -90,6 +125,62 @@ func test_quick_charts_match_pilot_receipts() -> void:
 			_room.arena._process(4.0)
 			assert_dict(_room.state).is_equal(receipt.result.state)
 			assert_array(_room._seen).is_equal(receipt.result.trace)
+
+
+func _add_strike(id: String, device: String) -> void:
+	if device == "keyboard":
+		var code: Key = KEY_A if id == "A" else KEY_B
+		var key := TestSupport.key_event(code, true)
+		key.shift_pressed = true
+		get_viewport().push_input(key)
+		TestSupport.release(self, code)
+	else:
+		var at: Vector2 = _room.arena.global_position + _room.arena.badge_rect(id).get_center()
+		for down in [true, false]:
+			if device == "touch":
+				StatusSupport.send_touch(self, 4, at, down)
+			else:
+				var event := InputEventMouseButton.new()
+				event.position = at
+				event.pressed = down
+				event.button_index = MOUSE_BUTTON_LEFT
+				get_viewport().push_input(event)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func test_ordered_pilot_drafts_match_both_chart_formats() -> void:
+	for layout in [Practice.REVISION, Practice.FLANK]:
+		for tactic in ["Nearest", "Intercept"]:
+			var baseline := {}
+			for device in ["keyboard", "touch", "mouse", tactic]:
+				await _fresh(layout)
+				var ids := ["A", "B"]
+				if layout == Practice.FLANK:
+					# Equal distance after B closes. Only Intercept leads its motion.
+					_formation({"A": Vector2(-64, 0), "B": Vector2(0, -96)})
+					TestSupport.press(self, KEY_W)
+					TestSupport.release(self, KEY_W)
+					_room.arena._process(4.0)
+					assert_vector(_room.state.positions.B).is_equal(Vector2(0, -64))
+					if tactic == "Intercept":
+						ids.reverse()
+				var expected := ids if layout == Practice.REVISION else ids.map(S.strike)
+				if device == tactic:
+					await _draft(tactic, expected)
+					await _tap("Commit", "mouse")
+				else:
+					for id in ids:
+						await _add_strike(id, device)
+					await _tap("Commit", device)
+				var receipt: Dictionary = _room._sim._receipts.values().back()
+				assert_dict(receipt.chart).is_equal(Practice.chart(_room.state, expected))
+				if baseline.is_empty():
+					baseline = receipt
+				assert_dict(receipt).is_equal(baseline)
+				_room.arena._process(4.0)
+				assert_array(_room._seen).is_equal(baseline.result.trace)
+				assert_dict(_room.state).is_equal(baseline.result.state)
 
 
 func test_mixed_effort_condition_and_reservation() -> void:
@@ -105,34 +196,20 @@ func test_mixed_effort_condition_and_reservation() -> void:
 		}
 	]
 	var expected := {}
-	for device in ["pilot", "keyboard", "mouse", "touch"]:
+	for device in ["keyboard", "mouse", "touch", "Nearest"]:
 		await _fresh(Practice.APPROACH)
-		if device == "pilot":
-			_room.editor.submit(actions)
+		var edit: String = device
+		if device == "Nearest":
+			# Keep the pilot's first strike. A person edits the rest.
+			await _draft(device, [S.strike("A"), S.strike("B")])
+			edit = "keyboard"
+			for key in ["Undo", "Back", "Earlier"]:
+				await _tap(key, edit)
 		else:
 			await _tap("Back", device)
-			if device == "keyboard":
-				var key := TestSupport.key_event(KEY_A, true)
-				key.shift_pressed = true
-				get_viewport().push_input(key)
-				TestSupport.release(self, KEY_A)
-			else:
-				var at: Vector2 = (
-					_room.arena.global_position + _room.arena.badge_rect("A").get_center()
-				)
-				for down in [true, false]:
-					if device == "touch":
-						StatusSupport.send_touch(self, 4, at, down)
-					else:
-						var event := InputEventMouseButton.new()
-						event.position = at
-						event.pressed = down
-						event.button_index = MOUSE_BUTTON_LEFT
-						get_viewport().push_input(event)
-			await get_tree().process_frame
-			await get_tree().process_frame
-			for key in ["Push2", "Section2", "Section2", "Defense", "Reserve", "Commit"]:
-				await _tap(key, device)
+			await _add_strike("A", device)
+		for key in ["Push2", "Section2", "Section2", "Defense", "Reserve", "Commit"]:
+			await _tap(key, edit)
 		var receipt: Dictionary = _room._sim._receipts.values()[0]
 		if expected.is_empty():
 			expected = receipt
@@ -177,30 +254,29 @@ func test_reuse_requires_correction_and_preserves_point() -> void:
 	assert_bool(_button("Commit").disabled).is_false()
 	var place := Vector2(32, 0)
 	var baseline := {}
-	for device in ["pilot", "keyboard", "touch", "mouse"]:
+	# Only a person can specify a fixed point.
+	for device in ["keyboard", "touch", "mouse"]:
 		await _fresh(Practice.APPROACH)
-		if device == "pilot":
-			_room.editor.submit([S.point(place)])
+		await _tap("Place", device)
+		if device == "keyboard":
+			for key in [KEY_RIGHT, KEY_P]:
+				TestSupport.press(self, key)
+				TestSupport.release(self, key)
 		else:
-			await _tap("Place", device)
-			if device == "keyboard":
-				for key in [KEY_RIGHT, KEY_P]:
-					TestSupport.press(self, key)
-					TestSupport.release(self, key)
-			else:
-				var at: Vector2 = _room.arena.global_position + _room.arena._camera * place
-				for down in [true, false]:
-					if device == "touch":
-						StatusSupport.send_touch(self, 5, at, down)
-					else:
-						var click := InputEventMouseButton.new()
-						click.position = at
-						click.pressed = down
-						click.button_index = MOUSE_BUTTON_LEFT
-						get_viewport().push_input(click)
-			TestSupport.press(self, KEY_ENTER)
-			TestSupport.release(self, KEY_ENTER)
+			var at: Vector2 = _room.arena.global_position + _room.arena._camera * place
+			for down in [true, false]:
+				if device == "touch":
+					StatusSupport.send_touch(self, 5, at, down)
+				else:
+					var click := InputEventMouseButton.new()
+					click.position = at
+					click.pressed = down
+					click.button_index = MOUSE_BUTTON_LEFT
+					get_viewport().push_input(click)
+		TestSupport.press(self, KEY_ENTER)
+		TestSupport.release(self, KEY_ENTER)
 		var receipt: Dictionary = _room._sim._receipts.values()[0]
+		assert_dict(receipt.chart).is_equal(Practice.chart(receipt.before, [S.point(place)]))
 		if baseline.is_empty():
 			baseline = receipt
 		assert_dict(receipt).is_equal(baseline)
@@ -247,17 +323,11 @@ func test_release_cancel_focus_and_witness_latch() -> void:
 		await _fresh(Practice.FLANK if stop in ["sight", "change"] else Practice.SOLO)
 		if stop == "change":
 			# Same visible roster at both ends. Only delivered rows can stop travel.
-			var trial := Practice.active(Practice.FLANK, false, _room.state.revision)
-			trial.positions = {"D": Vector2(112, 0)}
-			trial.hp = {"D": 10.0}
-			_room._sim = PracticeResolver.new(trial)
+			_formation({"D": Vector2(112, 0)})
 			_room._sim._charts.D = [
 				{"kind": "step", "direction": Vector2i.LEFT},
 				{"kind": "step", "direction": Vector2i.RIGHT}
 			]
-			_room.state = _room._sim.snapshot()
-			_room.arena.reset(_room.state)
-			_room._preview([])
 		await _tap("Quick", "touch")
 		var at := _button("QuickBack").get_global_rect().get_center()
 		StatusSupport.send_touch(self, 7, at, true)
@@ -285,9 +355,35 @@ func test_release_cancel_focus_and_witness_latch() -> void:
 		StatusSupport.send_touch(self, 7, at, false)
 
 
-func test_pages_focus_and_retry_at_both_sizes() -> void:
-	await _fresh(Practice.BROKEN)
+func test_keyboard_entry_scroll_and_edit_at_both_sizes() -> void:
 	for dimensions in [Vector2(844, 390), Vector2(1280, 720)]:
+		await _fresh(Practice.APPROACH)
+		_room.size = dimensions
+		assert_bool(get_viewport().gui_get_focus_owner() == null).is_true()
+		await _tap("Defense", "keyboard")
+		for i in 5:
+			await _tap("Wait", "keyboard")
+		await _add_strike("A", "keyboard")
+		var scroll: ScrollContainer = _room.editor._rows.get_parent()
+		var last: Button = _room.editor._rows.get_node("Action6/Remove")
+		var bounds := scroll.get_global_rect()
+		assert_bool(bounds.encloses(last.get_global_rect())).is_false()
+		_navigate(last)
+		await get_tree().process_frame
+		assert_int(scroll.scroll_vertical).is_greater(0)
+		assert_bool(bounds.encloses(last.get_global_rect())).is_true()
+		assert_bool(_button("Commit").disabled).is_true()
+		TestSupport.press(self, KEY_SPACE)
+		TestSupport.release(self, KEY_SPACE)
+		assert_int(_room.editor._targets.size()).is_equal(5)
+		await _tap("Commit", "keyboard")
+		assert_bool(_room.playing).is_true()
+		_room.arena._process(4.0)
+
+
+func test_pages_focus_and_retry_at_both_sizes() -> void:
+	for dimensions in [Vector2(844, 390), Vector2(1280, 720)]:
+		await _fresh(Practice.BROKEN)
 		_room.size = dimensions
 		await _tap("More", "keyboard")
 		await _tap("Balanced", "keyboard")

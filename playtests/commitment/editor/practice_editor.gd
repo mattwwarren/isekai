@@ -664,6 +664,17 @@ func _input(event: InputEvent) -> void:
 		return
 	if not event is InputEventKey or not event.pressed:
 		return
+	# Entry and page changes can leave the viewport without a focus owner.
+	# Once inside the editor, let Godot traverse and scroll the controls.
+	if event.keycode == KEY_TAB and not get_viewport().gui_get_focus_owner():
+		var buttons := _column.find_children("*", "Button", true, false)
+		if event.shift_pressed:
+			buttons.reverse()
+		for button: Button in buttons:
+			if button.is_visible_in_tree() and not button.disabled:
+				button.grab_focus()
+				get_viewport().set_input_as_handled()
+				return
 	# Take Enter before a button with mouse focus can consume ui_accept.
 	if event.keycode not in [KEY_BACKSPACE, KEY_ENTER, KEY_KP_ENTER, KEY_R]:
 		return

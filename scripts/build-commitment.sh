@@ -99,7 +99,7 @@ run_checked tests.log env XDG_DATA_HOME="$work/test-data" timeout 120 "$godot_bi
   --headless --path "$stage" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode "${suites[@]}"
 grep -F 'Overall Summary:' "$work/tests.log"
-grep -Fq 'Executed test cases : (126/126)' "$work/tests.log" || die "expected 126 commitment cases"
+grep -Fq 'Executed test cases : (129/129)' "$work/tests.log" || die "expected 129 commitment cases"
 grep -Fq 'Executed test suites: (17/17)' "$work/tests.log" || die "expected seventeen commitment suites"
 if [[ "$mode" == verify ]]; then exit 0; fi
 
@@ -151,20 +151,72 @@ broken="$(fixture_value BROKEN)"
 intercept_seed="$(fixture_value INTERCEPT_SEED)"
 route_seed="$(fixture_value ROUTE_SEED)"
 cat >"$bundle/README.txt" <<EOF
-The Descent | Build 4 C1 | Commitment Window
+The Descent | Build 5 D1 | Commitment Window
 Private, unsigned Windows x64 playtest. Extract the ZIP and run Commitment.exe.
 No account, server, save or installation needed.
 
-Build 4 | How much is one more strike worth?
+Compare fighters
+Choose More, then Solo grunt. Press A for one clean strike against a
+stationary 10 HP grunt. Choose another fighter and press A again. Compare
+impact time and Body, then try the same plan in Long wave or Active wave.
+
+Starter begins with 50 Dexterity, Strength and Constitution and no points.
+The four floor-five fighters share that base and 21 points to place.
+* F5 +20 Dex +1 Str is the fast fighter called Floor five below.
+* More > +20 Str +1 Dex reverses those placements.
+* More > 7 each adds 7 Dexterity, 7 Strength and 7 Constitution.
+* More > 21 free leaves all 21 points unspent.
+Choosing a fighter or room starts a fresh attempt. R or Retry repeats
+the setup. Broken route loads the fast fighter and preset on Retry until
+you explicitly select a fighter.
+
+More also opens Flank and Split. Flank places attackers at uneven distances.
+Split brings them in from separate directions. Both have live attacks
+and reactions. Watch for a new arrival beyond the opening field of view.
+
+Quick actions and travel
+With an empty plan, open Quick and tap or click a direction, a Hit button
+or Wait. Keyboard shortcuts are arrows to step, a visible target's letter
+(A-I) to strike and W to wait. Each commits a full window. Stationary four
+accepts strikes only.
+Hold an arrow key, or hold a Quick direction with the mouse or one finger,
+to repeat after each quiet window. Release, press Esc or choose Stop
+even during playback to prevent another step. A sight change, nearby
+action, blocked landing or loss of focus also stops travel. Check the
+Stopped message and press again to resume. The current window plays out.
+
+Plans and pilots
+Tab and Shift+Tab move focus. Space activates a button. Enter commits.
+Choose Edit to leave Quick. Tap a fighter to add a strike or hold Shift
+with a letter, arrow or W to add an action. In active rooms Person tracks
+a fighter. For Place, tap the field or move with arrows and press P.
+Planning takes no fight time. Scroll to edit long plans.
+
+With an empty plan, open Quick and choose Draft · nearest or Draft · intercept.
+Nearest orders visible enemies by distance. Intercept uses observed motion
+to estimate where they might go. They strike in reach, approach or wait.
+Review the draft, edit it or commit it unchanged. Try both on the same
+fighter, then change fighter and use Reuse to compare identical orders.
+Est. marks forecasts based on what you could see. Dashed projections use
+recent movement. A fighter can change course and a strike can miss.
+Observed records what happened during playback.
+
+Reuse copies the last accepted plan for this format, even after Retry.
+Stationary four keeps its own strike list. Other rooms share action plans.
+Place aim stays fixed. Remove and re-enter any missing target before
+committing. Move a row earlier with its up arrow or remove it with ×.
+
+Effort | How much is one more strike worth?
 Easy means comfortable. In Long wave or Active, open Effort. Push all
 changes the whole plan and future choices. Ease all restores Easy.
 Move and Strike change one type. Tap Easy or Push on a row to override it.
-Scroll through longer plans. Profiles brings the two starting builds back.
+Choose Profiles to return to the fighter controls.
 A red band marks extra recovery. Review the estimate before committing.
 The observed log scrolls. Compare motion, stumble and extra recovery.
 Retry starts a new attempt with the same seed and comfortable defaults.
 
 Start each comparison on Floor five in Long wave. Retry between orders.
+Tap targets or hold Shift while typing the letters to build each sequence.
 * D E F C costs 60 Body. Impacts land at 140, 490, 840 and 1190.
   First free at 1400. Choose Effort and Push all on the same order.
   Impacts move to 112, 392, 672 and 952. Spend 80 Body, save 280 motion
@@ -199,15 +251,14 @@ be blocked. Locked actions carry into the next window.
 Move an action earlier with the up arrow on its row.
 Use the cross to remove one, Backspace to undo or Clear to start over.
 Enter or Commit plays the chart. Right-click with an empty chart for one strike.
-R or Retry restarts. Starter and Floor five each start a fresh attempt.
-Floor five adds 20 Dexterity and 1 Strength. In both Practice arrangements
-grunts cannot attack or react. No rewards, progression or campaign saves.
+Grunts cannot attack or react in Solo grunt, Stationary four or Long wave.
+No rewards, progression or campaign saves.
 Active wave and Approach enable incoming strikes and paid reactions.
 Choose Floor five, Approach and Person. Chart A, B, D, C. Compare On time
 and One tick late. Tap Review to cycle through swings. Compare release at 839,
 D's position at 840 and contact. Try Place on the field instead, or change
 the order to A, B, C, D. A dashed line is an estimate. A solid arc shows
-release. Reuse copies your last active chart. Remove missing targets.
+release. Reuse the chart and remove missing targets.
 
 In Approach choose Broken route. Compare the preset with Always on strike B
 against the same route after tapping Always to select If reached. Continue
@@ -241,6 +292,9 @@ Close the window to exit.
 
 Commit $revision
 Godot $version
+Floor five $(fixture_value FLOOR_FIVE)
+Solo grunt $(fixture_value SOLO)
+Flank $(fixture_value FLANK) and Split $(fixture_value SPLIT) seed $intercept_seed
 Long wave $wave
 Stationary four $fixture
 Practice seed $seed
@@ -249,7 +303,7 @@ Broken route $broken seed $route_seed
 Defense $(fixture_value CHARGE), $(fixture_value WAITING), $(fixture_value SPACED), $(fixture_value DUEL) seed $intercept_seed
 Gap $(fixture_value GAP), $(fixture_value SEALED) seed $intercept_seed
 Crossing $(fixture_value EARLY), $(fixture_value CROSS_LATE) seed $(fixture_value CROSS_SEED)
-The room has 126 cases in 17 suites (examples, sim, editor, playback,
+The room has 129 cases in 17 suites (examples, sim, editor, playback,
 room, wave, steps, intercept, exchange, carry, defense, passage, pull, effort,
 matched, controls, witness).
 These timings apply only to the playtest fixtures.
@@ -273,7 +327,7 @@ Starter releases at 279, contacts at 280 and recovers at 700.
 Only recognition before release can stop the blow. A waits until 980.
 EOF
 
-archive=commitment-b4-c1-windows-x64.zip
+archive=commitment-b5-d1-windows-x64.zip
 mkdir "$work/verified"
 (
   cd "$bundle"
@@ -291,7 +345,7 @@ mkdir "$work/verified"
   sha256sum -c "$archive.sha256"
 )
 require_clean
-destination="$out/b4-c1-$short"
+destination="$out/b5-d1-$short"
 [[ ! -e "$destination" ]] || die "retaining existing build at $destination"
 mv "$work/verified" "$destination"
 printf 'Verified archive: %s/%s\n' "$destination" "$archive"
