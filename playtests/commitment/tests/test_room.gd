@@ -294,29 +294,6 @@ func _compare_active(rate: float, specialist := true, fps := 0) -> Dictionary:
 	return expected
 
 
-func _check_frozen_layout() -> void:
-	var before: Dictionary = _room._sim.snapshot()
-	var charts: Dictionary = _room._sim._charts.duplicate(true)
-	_room._process(31.0)
-	_room.arena._process(31.0)
-	assert_dict(_room._sim.snapshot()).is_equal(before)
-	assert_dict(_room._sim._charts).is_equal(charts)
-	await get_tree().process_frame
-	await get_tree().process_frame
-	var panel: Rect2 = _room.editor.get_global_rect()
-	var bounds := []
-	for button: Button in _room.editor.find_children("*", "Button", true, false):
-		if button.is_visible_in_tree():
-			var rect := button.get_global_rect()
-			assert_bool(panel.encloses(rect)).override_failure_message(button.name).is_true()
-			assert_bool(rect.size.x >= button.get_minimum_size().x).is_true()
-			for other: Rect2 in bounds:
-				assert_bool(rect.intersects(other)).override_failure_message(button.name).is_false()
-			bounds.append(rect)
-	assert_bool(OracleLink.is_active()).is_false()
-	assert_array(EventSink.events()).is_empty()
-
-
 func test_gap_sealed_and_return_to_approach() -> void:
 	_press("ActiveWave")
 	_press("Gap")
@@ -331,7 +308,7 @@ func test_gap_sealed_and_return_to_approach() -> void:
 			_press("Undo")
 		else:
 			_press("Reuse")
-		await _check_frozen_layout()
+		await S.check_frozen_layout(self, _room, _room.editor)
 		assert_bool(_room._marks[0]["pass"]).is_true()
 		assert_str(_room.arena.role("A")).is_equal("Guard")
 		var result := _compare_active(0.5 if fps == 30 else 2.0, false, fps)
@@ -368,7 +345,7 @@ func test_crossing_mouse_touch_quick_and_late_review() -> void:
 		_press("Undo")
 		_click(_room.arena.target_center("A"))
 		assert_array(_room.editor._targets).is_equal(draft)
-		await _check_frozen_layout()
+		await S.check_frozen_layout(self, _room, _room.editor)
 		assert_str(_room.arena.role("B")).is_equal("Ally")
 		assert_int(_room._living).is_equal(1)
 		var result := _compare_active(2.0 if fps == 60 else 0.5, false, fps)
@@ -720,7 +697,7 @@ func test_push_witness_speed_and_locked_controls() -> void:
 		_room.size = Vector2(844, 390) if rate == 0.5 else Vector2(1280, 720)
 		_press("Effort")
 		_press("PushAll")
-		await _check_frozen_layout()
+		await S.check_frozen_layout(self, _room, _room.editor)
 		for id in ["D", "E", "F", "C"]:
 			_click(_room.arena.target_center(id))
 		_press("Back")

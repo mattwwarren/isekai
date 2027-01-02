@@ -4,44 +4,30 @@ const S := preload("res://commitment/tests/commitment_support.gd")
 const WAIT := {"kind": "wait"}
 
 
-func _reserve(span := 1400, prefer := Vector2i.ZERO, repeat := false) -> Dictionary:
-	return {
-		"kind": "reserve", "response": "parry", "span": span, "repeat": repeat, "prefer": prefer
-	}
-
-
-func _dodge(span := 1400) -> Dictionary:
-	return _reserve(span).merged({"response": "dodge", "evade": Vector2i.DOWN}, true)
-
-
-func _hold(at: Vector2, end: int) -> Dictionary:
-	return {"kind": "wait", "ordinal": 1, "start": -1, "end": end, "from": at, "to": at}
-
-
 func test_authority_and_receipt() -> void:
 	var sim := PracticeResolver.new(Practice.active("charge-3"))
 	var state := sim.snapshot()
 	for bad in [
-		_reserve(-1),
-		_reserve(0),
-		_reserve(1401),
-		_reserve(9223372036854775807),
-		_reserve().merged({"cost": 1}),
-		_reserve().merged({"mastery": true}),
-		_reserve().merged({"span": 1.0}, true),
-		_reserve().merged({"repeat": 1}, true),
-		_reserve(200, Vector2i.ONE),
-		_dodge().merged({"evade": Vector2i.ZERO}, true),
-		_reserve().merged({"response": "dodge"}, true),
-		_reserve().merged({"target": "C"}),
-		_reserve().merged({"section": "reached"}),
-		_reserve().merged({"start": 1})
+		S.reserve(-1),
+		S.reserve(0),
+		S.reserve(1401),
+		S.reserve(9223372036854775807),
+		S.reserve().merged({"cost": 1}),
+		S.reserve().merged({"mastery": true}),
+		S.reserve().merged({"span": 1.0}, true),
+		S.reserve().merged({"repeat": 1}, true),
+		S.reserve(200, Vector2i.ONE),
+		S.dodge().merged({"evade": Vector2i.ZERO}, true),
+		S.reserve().merged({"response": "dodge"}, true),
+		S.reserve().merged({"target": "C"}),
+		S.reserve().merged({"section": "reached"}),
+		S.reserve().merged({"start": 1})
 	]:
 		assert_bool(S.play(sim, [bad]).valid).is_false()
-	assert_bool(S.play(sim, [WAIT, _reserve()]).valid).is_false()
-	assert_bool(S.play(PracticeResolver.new(Practice.wave()), [_reserve()]).valid).is_false()
+	assert_bool(S.play(sim, [WAIT, S.reserve()]).valid).is_false()
+	assert_bool(S.play(PracticeResolver.new(Practice.wave()), [S.reserve()]).valid).is_false()
 	assert_dict(sim.snapshot()).is_equal(state)
-	var chart := Practice.chart(state, [_reserve()])
+	var chart := Practice.chart(state, [S.reserve()])
 	assert_dict(sim.preview(state, chart)).is_equal(sim.preview(state, chart))
 	var saved := chart.duplicate(true)
 	var first := sim.resolve(state, chart)
@@ -53,14 +39,14 @@ func test_authority_and_receipt() -> void:
 
 
 func test_unused_booking_has_no_ordinal_or_debit() -> void:
-	var idle := S.play(PracticeResolver.new(Practice.active("wait-3")), [_reserve()])
+	var idle := S.play(PracticeResolver.new(Practice.active("wait-3")), [S.reserve()])
 	assert_int(idle.state.tick).is_equal(1400)
 	assert_int(idle.state.get("ordinal", 0)).is_zero()
 	assert_array(S.column(S.own(idle, "ready"), "ordinal")).is_equal([0])
 	assert_array(S.column(S.own(idle, "unused"), "ordinal")).is_equal([0])
 	assert_array(S.own(idle, "start")).is_empty()
 	assert_float(idle.state.body).is_equal(150.0)
-	var charge := S.play(PracticeResolver.new(Practice.active("charge-3")), [_reserve()])
+	var charge := S.play(PracticeResolver.new(Practice.active("charge-3")), [S.reserve()])
 	assert_array(S.column(S.own(charge, "defense"), "ordinal")).is_equal([1])
 
 
@@ -69,7 +55,7 @@ func test_dodge_sweep_and_payment() -> void:
 		var state := Practice.active("charge-3")
 		if blocked:
 			state.obstacles = {"wall": Vector2(0, 32)}
-		var result := S.play(PracticeResolver.new(state), [_dodge()])
+		var result := S.play(PracticeResolver.new(state), [S.dodge()])
 		assert_array(S.column(S.own(result, "ready"), "tick")).is_equal([70])
 		assert_array(S.column(S.own(result, "start"), "tick")).is_equal([700])
 		assert_array(S.column(S.own(result, "start"), "cost")).is_equal([22.0])
@@ -84,8 +70,8 @@ func test_novice_returns_only_on_success_and_staggers() -> void:
 	var state := Practice.active("charge-3")
 	state.positions.B = Vector2(0, -32)
 	state.hp.B = 80.0
-	var sim := PracticeResolver.new(state, {"B": _hold(state.positions.B, 3000)})
-	var first := S.play(sim, [_reserve(1400, Vector2i.RIGHT)])
+	var sim := PracticeResolver.new(state, {"B": S.hold(state.positions.B, 3000)})
+	var first := S.play(sim, [S.reserve(1400, Vector2i.RIGHT)])
 	assert_array(S.column(S.own(first, "start"), "cost")).is_equal([10.0, 15.0])
 	assert_array(S.column(S.own(first, "start"), "tick")).is_equal([700, 1120])
 	assert_int(S.own(first, "release")[0].tick).is_equal(1399)
@@ -98,16 +84,16 @@ func test_novice_returns_only_on_success_and_staggers() -> void:
 	assert_int(starts.front().tick).is_equal(1680)
 	assert_int(S.own(next, "complete")[0].tick).is_equal(1820)
 	state.body = 0.0
-	var failed := S.play(PracticeResolver.new(state), [_reserve()])
+	var failed := S.play(PracticeResolver.new(state), [S.reserve()])
 	assert_array(S.own(failed, "return")).is_empty()
 	assert_array(S.own(failed, "opening")).is_empty()
 	assert_array(S.rows(failed, "stagger")).is_empty()
 	# A bystander steps into the paid parry's line before impact.
 	state.body = 150.0
 	state.positions.B = Vector2(32, -32)
-	var path := _hold(state.positions.B, 900).merged({"kind": "step", "to": Vector2(32, 0)}, true)
+	var path := S.hold(state.positions.B, 900).merged({"kind": "step", "to": Vector2(32, 0)}, true)
 	var intercepted := S.play(
-		PracticeResolver.new(state, {"B": path}), [_reserve(1400, Vector2i.RIGHT)]
+		PracticeResolver.new(state, {"B": path}), [S.reserve(1400, Vector2i.RIGHT)]
 	)
 	assert_str(S.own(intercepted, "defense")[0].outcome).is_equal("parry failed")
 	assert_array(S.column(S.own(intercepted, "start"), "cost")).is_equal([10.0])
@@ -118,7 +104,7 @@ func test_novice_returns_only_on_success_and_staggers() -> void:
 	var fast := Practice.active("charge-3", true)
 	fast.seed = S.seed_for({"you:3:C": "block", "you:4:C": "block"}, 1)
 	var duel := PracticeResolver.new(fast)
-	S.play(duel, [_reserve(1400, Vector2i.RIGHT)])
+	S.play(duel, [S.reserve(1400, Vector2i.RIGHT)])
 	var after := S.play(duel, [S.strike("C"), S.strike("C")])
 	assert_array(S.column(S.rows(after, "reaction"), "tick")).is_equal([1960])
 
@@ -129,7 +115,7 @@ func test_single_motion_mastery_and_shortfalls() -> void:
 		state.mastery = true
 		state.body = body
 		var sim := PracticeResolver.new(state)
-		var result := S.play(sim, [_reserve()])
+		var result := S.play(sim, [S.reserve()])
 		assert_int(result.state.ordinal).is_equal(1)
 		assert_int(result.state.strikes).is_zero()
 		assert_array(S.column(S.own(result, "start"), "cost")).is_equal(
@@ -147,7 +133,7 @@ func test_single_motion_mastery_and_shortfalls() -> void:
 			assert_int(S.own(result, "recovery")[0].tick).is_equal(1120)
 	var poor := Practice.active("charge-3")
 	poor.body = 10.0
-	var novice := S.play(PracticeResolver.new(poor), [_reserve()])
+	var novice := S.play(PracticeResolver.new(poor), [S.reserve()])
 	assert_array(S.column(S.own(novice, "start"), "cost")).is_equal([10.0, 0.0])
 	assert_str(S.own(novice, "impact")[0].outcome).is_equal("shortfall")
 	assert_int(novice.state.ready).is_equal(1820)
@@ -156,7 +142,7 @@ func test_single_motion_mastery_and_shortfalls() -> void:
 func test_repeat_requires_new_cue_after_rearming() -> void:
 	for repeat in [false, true]:
 		var state := Practice.active("spaced-3", true)
-		var result := S.play(PracticeResolver.new(state), [_reserve(1400, Vector2i.ZERO, repeat)])
+		var result := S.play(PracticeResolver.new(state), [S.reserve(1400, Vector2i.ZERO, repeat)])
 		assert_array(S.column(S.own(result, "trigger"), "tick")).is_equal(
 			[140, 1120] if repeat else [140]
 		)
@@ -165,7 +151,7 @@ func test_repeat_requires_new_cue_after_rearming() -> void:
 		)
 	var early := S.play(
 		PracticeResolver.new(Practice.active("spaced-3")),
-		[_reserve(100), _reserve(1300, Vector2i.ZERO, true)]
+		[S.reserve(100), S.reserve(1300, Vector2i.ZERO, true)]
 	)
 	assert_array(S.column(S.own(early, "trigger"), "tick")).is_equal([1120])
 	assert_str(S.own(early, "cue")[0].outcome).is_equal("missed cue")
@@ -173,8 +159,8 @@ func test_repeat_requires_new_cue_after_rearming() -> void:
 		var setup := Practice.active("spaced-3", true)
 		setup.body = body
 		setup.positions.C = Vector2(64, 0)
-		var sim := PracticeResolver.new(setup, {"C": _hold(setup.positions.C, 500)})
-		var busy := S.play(sim, [_reserve(1400, Vector2i.ZERO, true)])
+		var sim := PracticeResolver.new(setup, {"C": S.hold(setup.positions.C, 500)})
+		var busy := S.play(sim, [S.reserve(1400, Vector2i.ZERO, true)])
 		assert_array(S.column(S.own(busy, "trigger"), "tick")).is_equal([140, 1200])
 		assert_str(S.own(busy, "cue")[1].outcome).is_equal("missed cue")
 
@@ -182,15 +168,15 @@ func test_repeat_requires_new_cue_after_rearming() -> void:
 func test_preference_falls_back_without_waiting() -> void:
 	var state := Practice.active("spaced-3")
 	for side in [Vector2i.RIGHT, Vector2i.UP, Vector2i.ZERO]:
-		var result := S.play(PracticeResolver.new(state), [_reserve(1400, side)])
+		var result := S.play(PracticeResolver.new(state), [S.reserve(1400, side)])
 		assert_str(S.own(result, "trigger")[0].striker).is_equal("A")
 	# The first glimpse comes after the player's step, only 110 ticks
 	# before contact. The swing cannot be claimed again at readiness.
 	var hidden := Practice.active("duel-3")
 	hidden.positions.A = Vector2(80, 0)
 	hidden.sight = 60.0
-	var sim := PracticeResolver.new(hidden, {"A": _hold(hidden.positions.A, 250)})
-	var late := S.play(sim, [{"kind": "step", "direction": Vector2i.RIGHT}, _reserve(980)])
+	var sim := PracticeResolver.new(hidden, {"A": S.hold(hidden.positions.A, 250)})
+	var late := S.play(sim, [{"kind": "step", "direction": Vector2i.RIGHT}, S.reserve(980)])
 	assert_int(S.own(late, "cue")[0].tick).is_equal(420)
 	assert_array(S.column(S.own(late, "trigger"), "tick")).is_equal([950])
 	assert_str(S.own(late, "cue")[0].outcome).is_equal("missed cue")
@@ -224,8 +210,8 @@ func test_two_qualified_blows_one_answer_both_seeded_winners() -> void:
 	var winners := {}
 	for seed_value in range(1, 65):
 		state.seed = seed_value
-		var result := S.play(PracticeResolver.new(state), [_reserve()])
-		assert_dict(S.play(PracticeResolver.new(S.reverse_rank(state)), [_reserve()])).is_equal(
+		var result := S.play(PracticeResolver.new(state), [S.reserve()])
+		assert_dict(S.play(PracticeResolver.new(S.reverse_rank(state)), [S.reserve()])).is_equal(
 			result
 		)
 		assert_array(S.column(S.own(result, "cue"), "tick")).is_equal([700, 700])
@@ -236,7 +222,7 @@ func test_two_qualified_blows_one_answer_both_seeded_winners() -> void:
 			break
 	assert_int(winners.size()).is_equal(2)
 	for side in [Vector2i.RIGHT, Vector2i.LEFT]:
-		var result := S.play(PracticeResolver.new(state), [_reserve(1400, side)])
+		var result := S.play(PracticeResolver.new(state), [S.reserve(1400, side)])
 		assert_str(S.own(result, "trigger")[0].striker).is_equal(
 			"A" if side == Vector2i.LEFT else "C"
 		)
@@ -244,7 +230,7 @@ func test_two_qualified_blows_one_answer_both_seeded_winners() -> void:
 
 func test_counterfighters_settle_later_and_stop_on_lethal_batch() -> void:
 	var sim := PracticeResolver.new(Practice.active("duel-3", true))
-	var first := S.play(sim, [_reserve(1260), S.strike("A")])
+	var first := S.play(sim, [S.reserve(1260), S.strike("A")])
 	assert_array(S.column(S.rows(first, "defense"), "tick")).is_equal([420, 1400])
 	assert_int(S.own(first, "impact")[0].tick).is_equal(700)
 	assert_int(first.state.ready).is_equal(2100)
@@ -264,14 +250,14 @@ func test_counterfighters_settle_later_and_stop_on_lethal_batch() -> void:
 func test_fixed_booking_survives_skip_and_loses_delayed_ticks() -> void:
 	var state := Practice.active(Practice.BROKEN, true)
 	for span in [280, 420, 490]:
-		var result := S.play(PracticeResolver.new(state), [S.strike("A"), _reserve(span), WAIT])
+		var result := S.play(PracticeResolver.new(state), [S.strike("A"), S.reserve(span), WAIT])
 		assert_int(S.own(result, "start").back().tick).is_equal(maxi(700, 350 + span))
 		assert_int(S.own(result, "missed").size()).is_equal(0 if span == 490 else 1)
 		assert_array(S.column(S.own(result, "start"), "cost")).is_equal([15.0, 0.0])
 	state.reactions = false
 	var route := S.route("reached")
 	route[0] = S.point(Vector2.DOWN * 64)
-	route[3] = _reserve(280)
+	route[3] = S.reserve(280)
 	var gap := S.play(PracticeResolver.new(state), route + [WAIT])
 	assert_int(S.own(gap, "skip")[0].tick).is_equal(630)
 	assert_int(S.own(gap, "ready")[0].tick).is_equal(1050)
@@ -281,8 +267,8 @@ func test_fixed_booking_survives_skip_and_loses_delayed_ticks() -> void:
 func test_exclusive_close_and_paid_carry() -> void:
 	for tick in [1399, 1400]:
 		var state := Practice.active("duel-3")
-		var sim := PracticeResolver.new(state, {"A": _hold(state.positions.A, tick)})
-		var first := S.play(sim, [_dodge()])
+		var sim := PracticeResolver.new(state, {"A": S.hold(state.positions.A, tick)})
+		var first := S.play(sim, [S.dodge()])
 		assert_int(first.state.ready).is_equal(1819 if tick == 1399 else 1400)
 		var next := S.play(sim, [WAIT])
 		assert_int(S.own(next, "start")[0].tick).is_equal(first.state.ready)
@@ -296,23 +282,23 @@ func test_exclusive_close_and_paid_carry() -> void:
 	# can interrupt the paid motion, and the arrival is settled only once.
 	var slow := Practice.active("duel-3")
 	slow.speed = 0.1
-	var busy := PracticeResolver.new(slow, {"A": _hold(slow.positions.A, 1399)})
-	var locked := S.play(busy, [_dodge()])
+	var busy := PracticeResolver.new(slow, {"A": S.hold(slow.positions.A, 1399)})
+	var locked := S.play(busy, [S.dodge()])
 	assert_int(locked.state.tick).is_equal(4200)
 	assert_int(locked.state.ready).is_equal(4339)
 	assert_array(S.column(S.own(locked, "arrival"), "tick")).is_equal([4199])
 	assert_array(S.column(S.own(locked, "start"), "cost")).is_equal([22.0])
 	assert_int(S.own(S.play(busy, [WAIT]), "start")[0].tick).is_equal(4339)
 	var late := Practice.active("duel-3")
-	var carried := PracticeResolver.new(late, {"A": _hold(late.positions.A, 1050)})
-	var parry := S.play(carried, [_reserve()])
+	var carried := PracticeResolver.new(late, {"A": S.hold(late.positions.A, 1050)})
+	var parry := S.play(carried, [S.reserve()])
 	assert_int(parry.state.ready).is_equal(2170)
 	assert_int(parry.state.locked[0].start).is_equal(1470)
 	assert_int(S.own(S.play(carried, [WAIT]), "impact")[0].tick).is_equal(1750)
 	late.mastery = true
 	late.hp.A = 10.0
-	var master := PracticeResolver.new(late, {"A": _hold(late.positions.A, 1100)})
-	var prefix := S.play(master, [_reserve()])
+	var master := PracticeResolver.new(late, {"A": S.hold(late.positions.A, 1100)})
+	var prefix := S.play(master, [S.reserve()])
 	assert_int(prefix.state.ready).is_equal(1590)
 	assert_str(prefix.state.carry.phase).is_equal("return")
 	for key in ["cost", "recognized", "claim", "cues", "seed", "integrated"]:
@@ -330,7 +316,7 @@ func test_opening_suppresses_one_eligible_draw() -> void:
 	initial.seed = S.seed_for({"you:2:A": "dodge", "you:3:A": "block"}, 1)
 	for held in [true, false]:
 		var sim := PracticeResolver.new(initial)
-		var first := S.play(sim, [_dodge().merged({"prefer": Vector2i.LEFT}, true)])
+		var first := S.play(sim, [S.dodge().merged({"prefer": Vector2i.LEFT}, true)])
 		assert_bool(first.state.openings.has("A")).is_true()
 		if not held:
 			sim._defense.openings.clear()
@@ -346,7 +332,7 @@ func test_pair_refresh_and_exact_expiry() -> void:
 	held[["you", "A"]] = 1100
 	held[["you", "C"]] = 2200
 	held[["C", "you"]] = 2500
-	var result := S.play(refresh, [_dodge().merged({"prefer": Vector2i.LEFT}, true)])
+	var result := S.play(refresh, [S.dodge().merged({"prefer": Vector2i.LEFT}, true)])
 	assert_dict(result.state.openings).is_equal({"A": 2380, "C": 2200})
 	assert_str(S.own(result, "opening")[0].outcome).is_equal("refreshed")
 	# Both rays missed. Even C's reverse pair remains intact.
@@ -386,7 +372,7 @@ func test_cues_and_allowance_stay_private() -> void:
 	var initial := Practice.active("charge-3")
 	initial.sight = 32.0
 	var sim := PracticeResolver.new(initial)
-	var result := S.play(sim, [_reserve()])
+	var result := S.play(sim, [S.reserve()])
 	assert_array(S.own(result, "cue")).is_empty()
 	assert_dict(result.state.positions).is_empty()
 	assert_bool(result.state.has("seed")).is_false()
@@ -397,7 +383,7 @@ func test_cues_and_allowance_stay_private() -> void:
 	var duel := Practice.active("duel-3", true)
 	duel.seed = S.seed_for({"you:1:A": "block", "you:3:A": "block"})
 	var rival := PracticeResolver.new(duel)
-	rival._charts.A = [_dodge().merged({"start": 0, "end": 1400})]
+	rival._charts.A = [S.dodge().merged({"start": 0, "end": 1400})]
 	var first := S.play(rival, [S.strike("A"), S.strike("A"), S.strike("A")])
 	assert_array(S.column(S.rows(first, "reaction"), "tick")).is_equal([140])
 	assert_array(S.column(S.rows(first, "defense"), "tick")).is_equal([490])

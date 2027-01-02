@@ -358,7 +358,6 @@ func _draw_wave() -> void:
 	for id: String in _estimates:
 		var estimate: Vector2 = _camera * _estimates[id]
 		draw_dashed_line(target_center(id), estimate, JADE, 2)
-		_word(estimate, "Est. " + id)
 	var radius := 23.0
 	if _fixture in Practice.PASSAGES:
 		_lane()
@@ -444,6 +443,68 @@ func _draw_wave() -> void:
 		draw_circle(point, 20, color, false, 2, true)
 		if _flash.outcome == Practice.DEFLECTED:
 			_word(point, "Deflected")
+	for label: Dictionary in estimate_layout().values():
+		var box: Rect2 = label.box
+		var point: Vector2 = label.point
+		var end := point.clamp(box.position, box.end)
+		draw_line(point + point.direction_to(end) * 6, end, JADE, 1.5, true)
+		draw_circle(point, 6, INK, false, 4, true)
+		draw_circle(point, 6, JADE, false, 2, true)
+		draw_rect(box, INK)
+		draw_string(
+			SANS, box.position + Vector2(4, 2 + SANS.get_ascent(13)), label.text, 0, -1, 13, JADE
+		)
+
+
+## Camera and hit areas are independent of caption placement.
+func estimate_layout() -> Dictionary:
+	var labels := {}
+	if _estimates.is_empty():
+		return labels
+	var field := Rect2(2, 68, size.x - 4, size.y - 70 - LOG_HEIGHT)
+	var avoid := [Rect2(_camera * _player, Vector2.ZERO).grow(26)]
+	for id: String in _hp:
+		if _hp[id] > 0:
+			avoid.append(Rect2(target_center(id), Vector2.ZERO).grow(_radius(id) + 5))
+	for at: Vector2 in _estimates.values():
+		avoid.append(Rect2(_camera * at, Vector2.ZERO).grow(9))
+	var ids := _estimates.keys()
+	ids.sort()
+	for id: String in ids:
+		var point: Vector2 = _camera * _estimates[id]
+		var text := "Est. " + id
+		var bounds := SANS.get_string_size(text, 0, -1, 13).ceil() + Vector2(8, 4)
+		var box := _label_box(field, point, bounds, avoid)
+		if box.has_area():
+			labels[id] = {"box": box, "point": point, "text": text}
+			avoid.append(box.grow(2))
+	return labels
+
+
+func _label_box(field: Rect2, point: Vector2, bounds: Vector2, avoid: Array) -> Rect2:
+	var offset := bounds * 0.5
+	for radius in [12, 24, 40, 60]:
+		for axis: Vector2 in [
+			Vector2.DOWN,
+			Vector2.UP,
+			Vector2.LEFT,
+			Vector2.RIGHT,
+			Vector2(-1, 1),
+			Vector2(1, 1),
+			Vector2(-1, -1),
+			Vector2(1, -1)
+		]:
+			var box := Rect2(
+				(point + axis * (offset + Vector2.ONE * radius) - offset).round(), bounds
+			)
+			if field.encloses(box) and not avoid.any(box.intersects):
+				return box
+	for y in range(int(field.position.y), int(field.end.y - bounds.y) + 1, 2):
+		for x in range(int(field.position.x), int(field.end.x - bounds.x) + 1, 2):
+			var box := Rect2(Vector2(x, y), bounds)
+			if not avoid.any(box.intersects):
+				return box
+	return Rect2()
 
 
 func _arc(start: Vector2, event: Dictionary, tint: Color, estimate: bool) -> void:

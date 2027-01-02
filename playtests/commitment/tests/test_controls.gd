@@ -4,7 +4,12 @@ const S := preload("res://commitment/tests/commitment_support.gd")
 const ROOM := preload("res://commitment/room.tscn")
 const BACK := {"kind": "step", "direction": Vector2i.DOWN}
 
+var _prior_size: Vector2i
 var _room: Control
+
+
+func before_test() -> void:
+	_prior_size = get_window().size
 
 
 func _fresh(layout := Practice.SOLO) -> void:
@@ -21,6 +26,7 @@ func _fresh(layout := Practice.SOLO) -> void:
 
 
 func after_test() -> void:
+	get_window().size = _prior_size
 	if is_instance_valid(_room):
 		_room.free()
 	await get_tree().process_frame
@@ -31,46 +37,8 @@ func _button(key: String) -> Button:
 	return _room.editor.find_child(key, true, false) as Button
 
 
-func _navigate(button: Button) -> void:
-	var visited := []
-	while not button.has_focus():
-		TestSupport.press(self, KEY_TAB)
-		TestSupport.release(self, KEY_TAB)
-		var focused := get_viewport().gui_get_focus_owner()
-		if not focused or focused in visited:
-			break
-		visited.append(focused)
-	(
-		assert_bool(button.has_focus())
-		. override_failure_message("Tab cannot reach " + button.name)
-		. is_true()
-	)
-
-
 func _tap(key: String, device: String) -> void:
-	var button := _button(key)
-	assert_bool(button.is_visible_in_tree()).override_failure_message(key).is_true()
-	var at := button.get_global_rect().get_center()
-	if device == "keyboard":
-		_navigate(button)
-		TestSupport.press(self, KEY_SPACE)
-		TestSupport.release(self, KEY_SPACE)
-	else:
-		if device == "mouse":
-			var motion := InputEventMouseMotion.new()
-			motion.position = at
-			get_viewport().push_input(motion)
-		for down in [true, false]:
-			if device == "touch":
-				StatusSupport.send_touch(self, 3, at, down)
-			else:
-				var event := InputEventMouseButton.new()
-				event.position = at
-				event.pressed = down
-				event.button_index = MOUSE_BUTTON_LEFT
-				get_viewport().push_input(event)
-	await get_tree().process_frame
-	await get_tree().process_frame
+	await S.activate(self, _button(key), device)
 
 
 func _draft(tactic: String, expected: Array) -> void:
@@ -368,7 +336,7 @@ func test_keyboard_entry_scroll_and_edit_at_both_sizes() -> void:
 		var last: Button = _room.editor._rows.get_node("Action6/Remove")
 		var bounds := scroll.get_global_rect()
 		assert_bool(bounds.encloses(last.get_global_rect())).is_false()
-		_navigate(last)
+		S.navigate(self, last)
 		await get_tree().process_frame
 		assert_int(scroll.scroll_vertical).is_greater(0)
 		assert_bool(bounds.encloses(last.get_global_rect())).is_true()
@@ -429,3 +397,87 @@ func test_pages_focus_and_retry_at_both_sizes() -> void:
 		assert_bool(_room._log.text.begins_with("Observed")).is_true()
 		await _tap("Approach", "keyboard")
 		await _tap("BrokenRoute", "keyboard")
+
+
+func test_long_wave_estimates_after_quick_back() -> void:
+	for dimensions in [Vector2(844, 390), Vector2(1280, 720)]:
+		await _fresh(Practice.WAVE_REVISION)
+		get_window().size = Vector2i(dimensions)
+		_room.size = dimensions
+		await get_tree().process_frame
+		await get_tree().process_frame
+		await _tap("More", "mouse")
+		await _tap("Unspent", "touch")
+		assert_str(_room._profile).is_equal(Practice.UNSPENT)
+		await _tap("Quick", "keyboard")
+		await _tap("QuickBack", "mouse")
+		_room.arena._process(4.0)
+		var arena: PracticeArena = _room.arena
+		var before: Dictionary = _room._sim.snapshot()
+		var trace: Array = _room._seen.duplicate(true)
+		assert_vector(before.player).is_equal(Vector2.DOWN * Practice.PITCH)
+		assert_int(_room._sim._receipts.size()).is_equal(1)
+		assert_array(S.column(S.own({"trace": trace}, "start"), "kind")).is_equal(["step"])
+		var estimates: Dictionary = _room._view.estimates.duplicate()
+		var clock := arena.elapsed_tick()
+		arena.queue_redraw()
+		await get_tree().process_frame
+		var layout := arena.estimate_layout()
+		var bounds := Rect2(0, 66, arena.size.x, arena.size.y - 66 - PracticeArena.LOG_HEIGHT)
+		var boxes := []
+		for id in ["D", "F"]:
+			assert_bool(layout.has(id)).is_true()
+			var label: Dictionary = layout[id]
+			var box: Rect2 = label.box
+			assert_str(label.text).is_equal("Est. " + id)
+			assert_vector(label.point).is_equal(
+				arena._camera * (before.positions[id] + before.motion[id])
+			)
+			assert_bool(bounds.encloses(box)).is_true()
+			(
+				assert_bool(
+					StatusSupport.circle_misses_rect(arena._camera * before.player, 23, box)
+				)
+				. is_true()
+			)
+			for other in before.hp:
+				(
+					assert_bool(
+						StatusSupport.circle_misses_rect(
+							arena.target_center(other), arena._radius(other), box
+						)
+					)
+					. is_true()
+				)
+			for prior in boxes:
+				assert_bool(box.intersects(prior)).is_false()
+			boxes.append(box)
+		_room.size = Vector2(1024, 640)
+		_room.size = dimensions
+		assert_dict(arena.estimate_layout()).is_equal(layout)
+		assert_dict(_room._sim.snapshot()).is_equal(before)
+		assert_array(_room._seen).is_equal(trace)
+		assert_float(arena.elapsed_tick()).is_equal(clock)
+		for marks in [{}, estimates]:
+			arena.show_marks([], true, marks)
+			for id in ["D", "F"]:
+				for point in [arena.target_center(id), arena.badge_rect(id).get_center()]:
+					assert_str(arena._pick_at(point)).is_equal(id)
+					for device in ["touch", "mouse"]:
+						_room.editor._targets.clear()
+						for down in [true, false]:
+							if device == "touch":
+								StatusSupport.send_touch(
+									self, 3, arena.global_position + point, down
+								)
+							else:
+								var event := InputEventMouseButton.new()
+								event.button_index = MOUSE_BUTTON_LEFT
+								event.pressed = down
+								event.position = arena.global_position + point
+								get_viewport().push_input(event)
+						assert_array(_room.editor._targets).is_equal([S.strike(id)])
+						_room.editor._clear()
+						arena.show_marks([], true, marks)
+		assert_dict(_room._sim.snapshot()).is_equal(before)
+		await get_tree().process_frame

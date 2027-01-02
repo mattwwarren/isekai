@@ -24,9 +24,16 @@ var _fallen := {}
 var _motion := {}
 var _outcome := 0
 var _group := -1
+var _record: PracticeEvidence
+var _reverse_batch: bool
+var _cursor := 0
 
 
-func _init(initial := {}, phases := {}) -> void:
+func _init(
+	initial := {}, phases := {}, record: PracticeEvidence = null, reverse_batch := false
+) -> void:
+	_record = record
+	_reverse_batch = reverse_batch
 	_body.maximum = Practice.BODY.max_body
 	_body.regen_per_second = Practice.BODY.in_combat_regen_per_second
 	if initial.is_empty():
@@ -34,6 +41,8 @@ func _init(initial := {}, phases := {}) -> void:
 	_state = initial.duplicate(true)
 	if not _state.has("seed"):
 		_state.seed = Practice.SEED
+	if _record:
+		_record.begin(_state, phases)
 	_pending = phases.duplicate(true)
 	if not _state.get("carry", {}).is_empty():
 		_pending[_state.actor] = _state.carry.duplicate(true)
@@ -181,6 +190,11 @@ func resolve(state: Dictionary, chart: Dictionary) -> Dictionary:
 		return {"valid": false, "reason": plan.reason, "state": state.duplicate(true), "trace": []}
 	if _state.is_empty():
 		_state = state.duplicate(true)
+		_state.seed = state.get("seed", Practice.SEED)
+		if _record:
+			_record.begin(_state, {})
+	if _record:
+		_record.accept(chart)
 	var trace := []
 	_run(plan.marks, trace)
 	_skip_locked(trace)
@@ -196,21 +210,34 @@ func resolve(state: Dictionary, chart: Dictionary) -> Dictionary:
 func _run(marks: Array, trace: Array) -> void:
 	var close: int = _state.tick + Practice.WINDOW
 	_body.current = _state.body
-	_motion.clear()
 	if not _active:
 		_damage = _strike_damage(_state)
-	if not _charts.has(_state.actor):
-		_charts[_state.actor] = []
+	var queues := _charts.duplicate()
+	queues[_state.actor] = queues.get(_state.actor, []).duplicate()
 	for mark: Dictionary in marks:
 		# Only the nominal chart needs projection totals. Recompute burst
 		# boundaries from actual outcomes, including skips and interruptions.
 		var intent := mark.duplicate(true)
 		intent.erase("recovery")
-		_charts[_state.actor].append(intent)
+		queues[_state.actor].append(intent)
+	var batch := []
+	var participants := queues.keys()
+	participants.sort()
+	if _reverse_batch:
+		participants.reverse()
+	for id in participants:
+		batch.append({"key": [id, _state.window, _state.revision], "orders": queues[id]})
+	var admitted := assemble(batch)
+	if _record:
+		_cursor = trace.size()
+		_record.open(_state, admitted, snapshot())
+	_motion.clear()
+	_charts = admitted
 	if not marks.is_empty() and _state.has("first_free"):
 		_state.first_free = -1
 		_state.erase("free_body")
 	_start_due(trace)
+	_flush("start", trace)
 	while _state.tick < close:
 		var tick := _defense.next_tick(close) if _active else close
 		for action: Dictionary in _pending.values():
@@ -239,6 +266,7 @@ func _run(marks: Array, trace: Array) -> void:
 			if _state.player_hp <= 0:
 				_state.terminal = "defeat"
 				_state.ready = tick
+				_flush("settled", trace)
 				break
 		else:
 			var swing: Dictionary = _pending.get(_state.actor, {})
@@ -252,13 +280,83 @@ func _run(marks: Array, trace: Array) -> void:
 			_state.free_body = _body.current
 		if _active and Practice.enemies(_state) == 0 and _free():
 			_state.terminal = "clear"
+			_flush("settled", trace)
 			break
+		_flush("settled", trace)
 	_state.body = _body.current
 	_state.window += 1
 	_state.revision += 1
 	if _state.fixture != Practice.REVISION:
 		_state.carry = _pending.get(_state.actor, {}).duplicate(true)
 	_open()
+	_flush("boundary", trace)
+
+
+static func assemble(batch: Array) -> Dictionary:
+	var accepted := {}
+	var span := []
+	for entry: Dictionary in batch:
+		if span.is_empty():
+			span = entry.key.slice(1)
+		elif span != entry.key.slice(1):
+			return {}
+		var id: String = entry.key[0]
+		if accepted.has(id) and RecordCodec.digest(accepted[id]) != RecordCodec.digest(entry):
+			return {}
+		accepted[id] = entry
+	var queues := {}
+	for id in accepted:
+		queues[id] = accepted[id].orders.duplicate(true)
+	return queues
+
+
+func _flush(batch: String, trace: Array) -> void:
+	if not _record:
+		return
+	var pending: Dictionary = _pending.get(_state.actor, {})
+	var balances := {_state.actor: _body.current}
+	for id in _pools:
+		balances[id] = _pools[id].current
+	var actual := _state.duplicate()
+	actual.body = _body.current
+	if actual.has("carry"):
+		actual.carry = pending
+	var view := (
+		snapshot() if batch == "boundary" else PracticeWitness.snapshot(actual, _visible, _fallen)
+	)
+	var private := {
+		"state": actual,
+		"pools": balances,
+		"pending": _pending,
+		"queues": _charts,
+		"ordinals": _ordinals,
+		"blocked": _blocked,
+		"spent": _spent,
+		"drift": _drift,
+		"motion": _motion,
+		"visible": _visible,
+		"fallen": _fallen,
+		"strain": _effort.strain,
+		"balance": _effort.balance,
+		"debt": _effort.owed(pending, _state.tick),
+		"burst": _effort.window,
+		"interrupted": _effort.interrupted
+	}
+	if _active:
+		private.merge(
+			{
+				"bookings": _defense.bookings,
+				"stagger": _defense.stagger,
+				"openings": _defense.openings
+			}
+		)
+	_record.instant(batch, private, view, trace.slice(_cursor))
+	_cursor = trace.size()
+
+
+func _note(id: String, phase: String, action: Dictionary, details := {}) -> void:
+	if _record:
+		_record.note(id, phase, action, details)
 
 
 func _free() -> bool:
@@ -285,6 +383,7 @@ func _start_due(trace: Array) -> void:
 			var span := _effort.settle(_state)
 			_pending[player] = span
 			_state.ready = span.end
+			_note(player, "debt", span)
 			var row := _witness(player, span, "debt", span.from)
 			row.outcome = "Extra recovery"
 			row.delay = span.end - span.start
@@ -319,6 +418,7 @@ func _start_due(trace: Array) -> void:
 		_pending[id] = action
 		if own:
 			_pay(action, trace)
+		_note(id, "launch", action)
 
 	if _active:
 		var chosen := _defense.claims(_pending)
@@ -334,6 +434,7 @@ func _evidence(trace: Array) -> void:
 		var id: String = event.id
 		var row := _witness(id, event.action, event.phase, PracticeAim.position(_state, id))
 		row.merge(event.data, true)
+		_note(id, "defense event", event.action, event)
 		if id != _state.actor and row.ordinal == 0:
 			row.start = _state.tick
 			row.end = _state.tick
@@ -412,6 +513,7 @@ func _settle(trace: Array) -> void:
 				arrivals.append(id)
 		if action.end == _state.tick:
 			if action.kind == "strike" and not _active:
+				_note(id, "complete", action)
 				_pending.erase(id)
 				if _state.fixture != Practice.REVISION:
 					_state.cycles += 1
@@ -482,6 +584,7 @@ func _settle(trace: Array) -> void:
 		row.outcome = outcome
 		# An arrival from outside sight is first witnessed as acquisition,
 		# never as a completed action with an unseen origin.
+		_note(id, phase, action, row)
 		var seen := _active and _visible.has(id) and PracticeAim.sees(_state, _state.actor, id)
 		if seen and phase == "arrival":
 			_motion[id] = position - _visible[id]
@@ -540,6 +643,7 @@ func _impact(swing: Dictionary, trace: Array) -> void:
 				_charts.erase(id)
 				_motion.erase(id)
 	row.hp = _state.hp[id]
+	_note(_state.actor, "impact", swing, row)
 	_publish(trace, row, swing)
 
 
@@ -588,6 +692,7 @@ func _skip_sections(id: String, origin: Vector2, trace: Array) -> void:
 		var skip := _witness(id, skipped, "skip", origin)
 		skip.outcome = "skipped section"
 		skip.reason = "Position not reached"
+		_note(id, "skip", intent, skip)
 		_publish(trace, skip, skipped)
 		while not queue.is_empty() and not queue.front().has("section"):
 			queue.pop_front()
@@ -597,6 +702,7 @@ func _begin(id: String, origin: Vector2, trace: Array) -> void:
 	var own: bool = id == _state.actor
 	var intent: Dictionary = _charts[id].pop_front()
 	if intent.kind == "reserve":
+		_note(id, "booking", intent)
 		_defense.book(id, intent)
 		if own:
 			_state.ready = _defense.ready(id, {})
@@ -647,6 +753,7 @@ func _launch(id: String, action: Dictionary, trace: Array) -> void:
 		PracticeAim.recognize(_state, id, action)
 	if not integrated and _drift.get(id, 0) > 0:
 		_drift[id] -= 1
+	_note(id, "launch", action)
 	if own or (_visible.has(id) and action.kind != "wait"):
 		if action.has("returning"):
 			var follow := _witness(id, action, "return", action.from)
@@ -672,6 +779,7 @@ func _check_pull(action: Dictionary, trace: Array) -> void:
 	action.pulled = _state.tick < action.release
 	if action.pulled and action.has("push"):
 		_effort.interrupted = true
+	_note(_state.actor, "pull", action)
 	var row := _witness(_state.actor, action, "pull", _state.positions.B)
 	row.outcome = "pulled" if action.pulled else "too late"
 	row.ally = "B"
@@ -735,6 +843,7 @@ func _exchange(trace: Array) -> void:
 	var batch := ImpactBatch.decide(
 		_state, swings, _pools, _spent, responses, _defense.openings, _defense.stagger
 	)
+	_note(_state.actor, "exchange", swings, batch)
 	var defeated := []
 	for id: String in batch.damage:
 		if id == _state.actor:
@@ -745,6 +854,7 @@ func _exchange(trace: Array) -> void:
 			defeated.append(id)
 	for id: String in batch.answers:
 		var answer: Dictionary = batch.answers[id]
+		_note(id, "reaction", swings[answer.striker], answer)
 		_pools[id].spend(answer.cost)
 		_spent[id] = true
 		if _visible.has(id):
@@ -767,6 +877,7 @@ func _exchange(trace: Array) -> void:
 			hit.outcome = Practice.DEFLECTED
 			hit.reason = ""
 			hit.delay = _stumble(id, action)
+		_note(id, "impact", action, hit)
 		if id != _state.actor and not _visible.has(id) and hit.target != _state.actor:
 			continue
 		_contact_row(trace, id, action, hit)

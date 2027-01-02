@@ -5,8 +5,12 @@ set -euo pipefail
 die() { printf 'commitment: %s\n' "$*" >&2; exit 1; }
 mode="${1:-}"
 case "$mode" in
-  preview|verify|windows) ;;
-  *) die "usage: $0 preview|verify|windows" ;;
+  preview|verify|windows|controls) ;;
+  replay)
+    [[ $# == 2 && -d "$2" ]] || die "replay requires an existing attempt directory"
+    attempt="$(cd "$2" && pwd -P)"
+    ;;
+  *) die "usage: $0 preview|verify|windows|controls|replay <attempt-directory>" ;;
 esac
 cd "$(dirname "$0")/.."
 root="$(pwd -P)"
@@ -54,7 +58,8 @@ test -s "$stage/.godot/global_script_class_cache.cfg"
 test -s "$stage/contract/schema/common.json"
 test -s "$stage/commitment/room.tscn"
 sed -i \
-  -e 's/^config\/name="isekai"$/config\/name="The Descent - Practice"\nconfig\/use_custom_user_dir=true\nconfig\/custom_user_dir_name="DescentPracticeB1"/' \
+  -e 's/^config\/name="isekai"$/config\/name="The Descent - Practice - Build 5 D2"\nconfig\/use_custom_user_dir=true\nconfig\/custom_user_dir_name="DescentPracticeB1"/' \
+  -e "/^config\\/name=/a config/version=\"5.2.0-$short\"" \
   -e 's|^run/main_scene="res://main.tscn"$|run/main_scene="res://commitment/room.tscn"|' \
   -e '/^\[display\]$/a window/size/viewport_width=1280\nwindow/size/viewport_height=720' \
   "$stage/project.godot"
@@ -73,87 +78,135 @@ run_checked() {
     die "$log failed"
   fi
 }
-"${editor[@]}" --headless --path "$stage" --import >"$work/bootstrap.log" 2>&1 ||
+env XDG_DATA_HOME="$work/import-data" "${editor[@]}" --headless --path "$stage" --import >"$work/bootstrap.log" 2>&1 ||
   { tail -n 30 "$work/bootstrap.log"; die "initial import failed"; }
-run_checked import.log "${editor[@]}" --headless --path "$stage" --import
+run_checked import.log env XDG_DATA_HOME="$work/import-data" "${editor[@]}" --headless --path "$stage" --import
 
 if [[ "$mode" == preview ]]; then
-  "$godot_bin" --path "$stage"
+  env XDG_DATA_HOME="$work/preview-data" "$godot_bin" --path "$stage"
   exit
 fi
 
-gdformat --check "$stage/commitment"
-gdlint "$stage/commitment"
-run_checked smoke.log "$godot_bin" --headless --path "$stage" --quit-after 4
-if git grep -n -i -E 'res://commitment/|playtests/commitment|DescentPracticeB1|PracticeResolver' \
-    "$revision" -- game; then
-  die "ordinary project references development room"
-fi
-suites=()
-for name in examples sim editor playback room wave steps intercept exchange carry defense passage pull effort matched controls witness; do
-  suites+=(-a "commitment/tests/test_$name.gd")
-done
-# Keep test writes away from the running preview. On Windows the local
-# Godot wrapper maps this XDG directory to APPDATA for headless runs.
-run_checked tests.log env XDG_DATA_HOME="$work/test-data" timeout 120 "$godot_bin" \
-  --headless --path "$stage" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
-  --ignoreHeadlessMode "${suites[@]}"
-grep -F 'Overall Summary:' "$work/tests.log"
-grep -Fq 'Executed test cases : (129/129)' "$work/tests.log" || die "expected 129 commitment cases"
-grep -Fq 'Executed test suites: (17/17)' "$work/tests.log" || die "expected seventeen commitment suites"
-if [[ "$mode" == verify ]]; then exit 0; fi
-
-require_clean
-export_once() {
-  "${editor[@]}" --headless --path "$stage" --export-debug "Windows Desktop" \
-    "$bundle/Commitment.exe" >"$work/export.log" 2>&1
+driver=res://commitment/tests/replay_driver.gd
+drive() {
+  local job="$1" action="$2" path="$3"
+  shift 3
+  run_checked "$job.log" env XDG_DATA_HOME="$work/data-$job" timeout 240 "$godot_bin" \
+    --headless --path "$stage" "$@" -s "$driver" -- "$action" "$path"
+  grep -E '^Checked [1-9][0-9]* ' "$work/$job.log" || die "$job made no comparisons"
 }
-bundle="$work/bundle"
-mkdir "$bundle"
-rc=0
-export_once || rc=$?
-# Like scripts/export-godot.sh, retry a clean-cache crash only once.
-# Windows Git Bash reports a segfault (139) after savepack on 4.7.2.
-if [[ "$rc" == 134 || "$rc" == 139 ]]; then
-  printf 'Godot export crashed (%s), retrying once in a fresh directory.\n' "$rc" >&2
-  bundle="$work/retry"
-  mkdir "$bundle"
-  run_checked reimport.log "${editor[@]}" --headless --path "$stage" --import
-  rc=0
-  export_once || rc=$?
+if [[ "$mode" == replay ]]; then
+  drive local replay "$attempt"
+  exit
 fi
-if [[ "$rc" != 0 ]] || grep -E '^(SCRIPT )?ERROR:' "$work/export.log"; then
-  tail -n 10 "$work/export.log" >&2
-  die "export failed ($rc)"
+if [[ "$mode" == controls ]]; then
+  results="$(mktemp -d "$out/controls-$short.XXXXXXXX")"
+  printf 'Synthetic controls: %s\n' "$results"
+  drive controls controls "$results"
+  drive pilot replay "$results/attempt-1"
+  exit
 fi
-exe="$bundle/Commitment.exe"
-[[ -s "$exe" ]] || die "missing embedded Windows executable"
-grep -Fq 'Storing File: res://commitment/room.tscn' "$work/export.log" || die "room missing"
-if grep -Eq 'Storing File: res://(main\.tscn|commitment/tests/|tools/play/)' "$work/export.log"; then
-  die "unexpected scene or probe in practice export"
-fi
-mkdir "$bundle/licenses"
-cp "$stage/assets/fonts/"{Inter,SourceSerif4}-OFL.txt "$stage/licenses/godot.txt" "$bundle/licenses/"
-cp "$stage/addons/gdUnit4/LICENSE" "$bundle/licenses/gdUnit4-LICENSE.txt"
+
 fixture_value() {
   local value
   value="$(sed -n "s/^const $1 := //p" "$stage/commitment/practice.gd")"
   [[ -n "$value" ]] || die "missing fixture setting $1"
   printf '%s' "${value//\"/}"
 }
-fixture="$(fixture_value REVISION)"
-wave="$(fixture_value WAVE_REVISION)"
-seed="$(fixture_value SEED)"
-active="$(fixture_value ACTIVE_WAVE)"
-approach="$(fixture_value APPROACH)"
-late="$(fixture_value LATE)"
-broken="$(fixture_value BROKEN)"
-intercept_seed="$(fixture_value INTERCEPT_SEED)"
-route_seed="$(fixture_value ROUTE_SEED)"
-cat >"$bundle/README.txt" <<EOF
-The Descent | Build 5 D1 | Commitment Window
+write_guide() {
+  local fixture wave seed active approach late broken intercept_seed route_seed
+  fixture="$(fixture_value REVISION)"
+  wave="$(fixture_value WAVE_REVISION)"
+  seed="$(fixture_value SEED)"
+  active="$(fixture_value ACTIVE_WAVE)"
+  approach="$(fixture_value APPROACH)"
+  late="$(fixture_value LATE)"
+  broken="$(fixture_value BROKEN)"
+  intercept_seed="$(fixture_value INTERCEPT_SEED)"
+  route_seed="$(fixture_value ROUTE_SEED)"
+  cat >"$1" <<EOF
+The Descent | Build 5 D2 | Commitment Window
 Private, unsigned Windows x64 playtest. Extract the ZIP and run Commitment.exe.
-No account, server, save or installation needed.
+Launch offline with no arguments. No installation or account needed.
+The optional comparison keeps your actions, timing and optional answers on
+this computer. Choose a room and Begin, or select Ordinary Practice to
+decline. Declining saves only that choice. Leave set returns to Practice.
+
+Tap or click a fighter to add a strike. Use the movement buttons to step.
+Tab moves focus. Space selects. Shift + arrow, letter or W adds an action.
+Undo or Clear edits the plan. Enter or Commit plays it. Quick acts now.
+Release a held direction or use Esc to stop travel after the current window.
+Pause suspends charting. Reuse restores an accepted chart.
+Review cycles observed swings in Active.
+End attempt or R offers a rewardless retry, a different route, or the next
+fighter. You may skip questions, leave without revealing or close at any time.
+
+======================================================================
+Evaluator only — read after play
+======================================================================
+
+Run Starter first, then the four anonymous fighters in the recorded order.
+Keep the room fixed. Practice suppresses attacks and reactions. Active
+keeps them. Do not coach or infer interest from outcomes or time.
+After all five attempts ask, in order:
+Which route, if any, became possible?
+If you missed, what do you think caused the miss?
+What, if anything, would you change on another attempt?
+If you stood still, did that feel like your choice?
+If you tried an extra strike, was it worth the risk to you?
+
+Submit, skip, mark uncertainty or decline feedback. Only Reveal shows
+placements. Leave the project decision pending until the player explicitly
+chooses Continue, Revise or Stop. Stopping a set is separate from a verdict.
+An interruption is never a refusal. No threshold or automatic next step.
+
+Local evidence
+Windows: %APPDATA%\\DescentPracticeB1\\evaluation
+Godot: user://evaluation/<session>/<attempt>/ (attempt-0, attempt-1, ...).
+Keep files private and under the player's control. Never package or upload.
+Session index.json lists attempts and completion. observations.json holds
+order, status, voluntary retry links, route changes, answers and decisions.
+A missing response is unanswered. Skip, Unsure and Decline are explicit.
+An unfinished checkpoint may be all that remains after a forced close.
+Each attempt has start.json, manifest.json and immutable window-N.json
+chunks. Format 1 uses tagged JSON pairs, typed vectors, decimal integers
+and exact float bytes. Each chunk includes the accepted chart or automatic
+advance, frozen orders, pending phases, settled facts, per-witness SHA-256
+and authority SHA-256. No subjective response or wall time enters replay.
+From the matching source checkout run
+  scripts/build-commitment.sh replay <attempt-directory>
+Read the checked count. On failure inspect the first incompatible setting,
+rejected input, missing chunk or first differing window, tick, batch,
+ordinal and authority or witness digest. Preserve the originals. Use
+  scripts/build-commitment.sh controls
+to repeat fixed openings, pilots, exchanges and prior controls locally. The new synthetic
+controls.json includes rejections with reasons. Earlier traces with missing
+or incompatible settings remain unsupported. New controls are new evidence.
+
+Manifest totals are per actor. Chunks also report per-window measures.
+Launches count once at start. Cycles count recovered strikes. Impacts list
+ticks. Contacts list resolved bodies, hits require damage. Empty misses,
+prevention, deflections, pulled blows, shortfalls, skips and defeats are
+separate. Compare comfortable and pushed actions, defenses, integrated
+returns and separately paid follows. Spent and refill are actual Body
+points, separate from HP. Distance is traveled pixels. Exposure counts
+elapsed ticks in reach of any living enemy once, at held positions.
+Preview exposure is an estimate. Locked and outstanding ticks, debt,
+next readiness, last kill and first free use the fight clock.
+Observation intervals are monotonic milliseconds. Thinking is a proxy
+from chart opening until first edit. Editing, repeat, watching, waiting,
+choice, review, Pause and loss of focus are separate. Missing means unobserved.
+Zero means measured zero. Exclude synthetic runs from human comparisons.
+Headless and editor previews use isolated synthetic data only.
+
+Check Long wave at 844x390 and 1280x720. Choose More, 21 free, Quick,
+Back once and release. In the next window Est. D and Est. F should clear
+the fighters and point to hollow dashed-line endpoints. Pick each body
+and badge. Inspect each size independently.
+Verify SHA-256 and ZIP integrity, extract into a fresh directory and
+launch that copy on Windows. Check the offline prompt, commit, retry,
+concealment, recording and decline in a separate verification profile.
+Archive checks alone cannot confirm launch or readable controls.
 
 Compare fighters
 Choose More, then Solo grunt. Press A for one clean strike against a
@@ -303,9 +356,9 @@ Broken route $broken seed $route_seed
 Defense $(fixture_value CHARGE), $(fixture_value WAITING), $(fixture_value SPACED), $(fixture_value DUEL) seed $intercept_seed
 Gap $(fixture_value GAP), $(fixture_value SEALED) seed $intercept_seed
 Crossing $(fixture_value EARLY), $(fixture_value CROSS_LATE) seed $(fixture_value CROSS_SEED)
-The room has 129 cases in 17 suites (examples, sim, editor, playback,
+The room has 150 cases in 20 suites (examples, sim, editor, playback,
 room, wave, steps, intercept, exchange, carry, defense, passage, pull, effort,
-matched, controls, witness).
+matched, controls, witness, replay, measures, trial).
 These timings apply only to the playtest fixtures.
 Effort $(fixture_value EFFORT_REVISION). Steps use 75% of comfortable ticks,
 +3 Body and 42 debt. Strikes use 80%, +5 Body and 56 debt. Round once
@@ -326,8 +379,92 @@ In Crossing B enters at 278 or 280, then takes 700 ticks to leave.
 Starter releases at 279, contacts at 280 and recovers at 700.
 Only recognition before release can stop the blow. A waits until 980.
 EOF
+}
 
-archive=commitment-b5-d1-windows-x64.zip
+gdformat --check "$stage/commitment"
+gdlint "$stage/commitment"
+run_checked smoke.log env XDG_DATA_HOME="$work/smoke-data" "$godot_bin" --headless --path "$stage" --quit-after 4
+if git grep -n -i -E 'res://commitment/|playtests/commitment|DescentPracticeB1|PracticeResolver' \
+    "$revision" -- game; then
+  die "ordinary project references development room"
+fi
+suites=()
+for name in examples sim editor playback room wave steps intercept exchange carry defense passage pull effort matched controls witness replay measures trial; do
+  suites+=(-a "commitment/tests/test_$name.gd")
+done
+# Keep test writes away from the running preview. On Windows the local
+# Godot wrapper maps this XDG directory to APPDATA for headless runs.
+run_checked tests.log env XDG_DATA_HOME="$work/test-data" timeout 120 "$godot_bin" \
+  --headless --path "$stage" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
+  --ignoreHeadlessMode "${suites[@]}"
+grep -F 'Overall Summary:' "$work/tests.log"
+grep -Fq 'Executed test cases : (150/150)' "$work/tests.log" || die "expected 150 commitment cases"
+grep -Fq 'Executed test suites: (20/20)' "$work/tests.log" || die "expected twenty commitment suites"
+write_guide "$work/guide.txt"
+for section in "Build 5 D2" "Ordinary Practice" "Evaluator only — read after play" \
+    "Local evidence" "replay <attempt-directory>" "Compare fighters" "150 cases in 20 suites" \
+    "Est. D and Est. F" "Continue, Revise or Stop" "Which route, if any, became possible?" \
+    "If you missed, what do you think caused the miss?" \
+    "What, if anything, would you change on another attempt?" \
+    "If you stood still, did that feel like your choice?" \
+    "If you tried an extra strike, was it worth the risk to you?"; do
+  grep -Fq "$section" "$work/guide.txt" || die "missing guide section $section"
+done
+if sed '/Evaluator only/,$d' "$work/guide.txt" | grep -Ei 'Dexterity|Strength|21 free|D E F|pilot|seed'; then
+  die "walkthrough before spoiler break"
+fi
+drive baseline capture "$work/base" --fixed-fps 30
+drive alternate compare "$work/base" --fixed-fps 60
+drive unfixed1 compare "$work/base"
+drive unfixed2 compare "$work/base"
+drive roundtrip replay "$work/base"
+mkdir "$work/changed"
+for file in start.json manifest.json window-0.json; do
+  sed 's/"authority","[0-9a-f]*"/"authority","changed"/' "$work/base/$file" >"$work/changed/$file"
+done
+if env XDG_DATA_HOME="$work/data-negative" timeout 30 "$godot_bin" --headless --path "$stage" \
+    -s "$driver" -- replay "$work/changed" >"$work/negative.log" 2>&1; then
+  die "changed evidence replayed"
+fi
+grep -Fq "ordinal 0 authority" "$work/negative.log" || die "wrong first difference"
+if grep -E '^(SCRIPT )?ERROR:' "$work/negative.log"; then die "negative replay script error"; fi
+if [[ "$mode" == verify ]]; then exit 0; fi
+
+require_clean
+export_once() {
+  "${editor[@]}" --headless --path "$stage" --export-debug "Windows Desktop" \
+    "$bundle/Commitment.exe" >"$work/export.log" 2>&1
+}
+bundle="$work/bundle"
+mkdir "$bundle"
+rc=0
+export_once || rc=$?
+# Like scripts/export-godot.sh, retry a clean-cache crash only once.
+# Windows Git Bash reports a segfault (139) after savepack on 4.7.2.
+if [[ "$rc" == 134 || "$rc" == 139 ]]; then
+  printf 'Godot export crashed (%s), retrying once in a fresh directory.\n' "$rc" >&2
+  bundle="$work/retry"
+  mkdir "$bundle"
+  run_checked reimport.log env XDG_DATA_HOME="$work/import-data" "${editor[@]}" --headless --path "$stage" --import
+  rc=0
+  export_once || rc=$?
+fi
+if [[ "$rc" != 0 ]] || grep -E '^(SCRIPT )?ERROR:' "$work/export.log"; then
+  tail -n 10 "$work/export.log" >&2
+  die "export failed ($rc)"
+fi
+exe="$bundle/Commitment.exe"
+[[ -s "$exe" ]] || die "missing embedded Windows executable"
+grep -Fq 'Storing File: res://commitment/room.tscn' "$work/export.log" || die "room missing"
+if grep -Eq 'Storing File: res://(main\.tscn|commitment/tests/|tools/play/)' "$work/export.log"; then
+  die "unexpected scene or probe in practice export"
+fi
+mkdir "$bundle/licenses"
+cp "$stage/assets/fonts/"{Inter,SourceSerif4}-OFL.txt "$stage/licenses/godot.txt" "$bundle/licenses/"
+cp "$stage/addons/gdUnit4/LICENSE" "$bundle/licenses/gdUnit4-LICENSE.txt"
+write_guide "$bundle/README.txt"
+
+archive=commitment-b5-d2-windows-x64.zip
 mkdir "$work/verified"
 (
   cd "$bundle"
@@ -345,7 +482,7 @@ mkdir "$work/verified"
   sha256sum -c "$archive.sha256"
 )
 require_clean
-destination="$out/b5-d1-$short"
+destination="$out/b5-d2-$short"
 [[ ! -e "$destination" ]] || die "retaining existing build at $destination"
 mv "$work/verified" "$destination"
 printf 'Verified archive: %s/%s\n' "$destination" "$archive"

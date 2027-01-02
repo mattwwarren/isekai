@@ -15,6 +15,7 @@ const OUTCOMES := {
 	Practice.SHORTFALL: "tired"
 }
 
+var trial: PracticeTrial
 var state: Dictionary
 var arena := PracticeArena.new()
 var editor := PracticeEditor.new()
@@ -71,7 +72,7 @@ func _ready() -> void:
 	editor.cursor_picked.connect(arena.pick_cursor)
 	arena.landed.connect(_landed)
 	arena.finished.connect(_finish)
-	editor.changed.connect(_preview)
+	editor.changed.connect(_edit)
 	editor.committed.connect(_commit)
 	editor.pilot_requested.connect(_draft)
 	editor.review_requested.connect(_review_next)
@@ -82,6 +83,44 @@ func _ready() -> void:
 	resized.connect(_layout)
 	_layout()
 	_start()
+	if get_tree().current_scene == self:
+		offer_trial(DisplayServer.get_name() == "headless" or OS.has_feature("editor"))
+
+
+func offer_trial(synthetic: bool, order := []) -> void:
+	trial = PracticeTrial.new()
+	add_child(trial)
+	trial.offer(self, synthetic, order)
+	editor.paused.connect(trial.pause)
+	editor.end_attempt.connect(trial.options)
+	editor.leave_set.connect(trial._leave.bind("stopped"))
+
+
+func practice_menu() -> void:
+	editor.leave_comparison()
+	arena.show()
+	_profile = Practice.STARTER
+	_mastery = false
+	_arrange(Practice.WAVE_REVISION)
+
+
+func _notification(what: int) -> void:
+	if is_instance_valid(trial):
+		if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+			trial.focus(false)
+		elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
+			trial.focus(true)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(trial):
+		trial.close()
+
+
+func _edit(targets: Array) -> void:
+	if editor.blind:
+		trial.edited(editor.source)
+	_preview(targets)
 
 
 static func offline_args(args: PackedStringArray) -> bool:
@@ -113,7 +152,7 @@ func _layout() -> void:
 
 
 func _arrange(fixture: String) -> void:
-	if not playing:
+	if not playing and not editor.blind:
 		_fixture = fixture
 		_wave = fixture != Practice.REVISION
 		_preset = fixture == Practice.BROKEN
@@ -121,20 +160,23 @@ func _arrange(fixture: String) -> void:
 
 
 func _select_profile(profile: String) -> void:
-	if not playing:
+	if not playing and not editor.blind:
 		_preset = false
 		_profile = profile
 		_start()
 
 
 func _toggle_mastery() -> void:
-	if not playing:
+	if not playing and not editor.blind:
 		_mastery = not _mastery
 		_retry()
 
 
 func _retry() -> void:
-	_start()
+	if editor.blind:
+		trial.options()
+	else:
+		_start()
 
 
 func _start() -> void:
@@ -144,10 +186,16 @@ func _start() -> void:
 	if _preset:
 		_profile = Practice.DEX
 	var revision := int(state.get("revision", 0)) + 1
-	var initial: Dictionary = Practice.comparison(_fixture, _profile, revision).state
+	var setup := Practice.comparison(_fixture, _profile, 1 if editor.blind else revision)
+	var initial: Dictionary = setup.state
+	var capture: PracticeEvidence
+	if editor.blind:
+		capture = trial.record
+		setup.erase("state")
+		capture.allocation = setup
 	if initial.incoming:
 		initial.mastery = _mastery
-	_sim = PracticeResolver.new(initial)
+	_sim = PracticeResolver.new(initial, {}, capture)
 	state = _sim.snapshot()
 	_openings.clear()
 	_health = state.get("player_hp", 0.0)
@@ -174,9 +222,11 @@ func _start() -> void:
 
 
 func _draft(tactic: String) -> void:
-	if not playing and not _cleared:
+	if not playing and not _cleared and not editor.blind:
 		var facts := PracticeWitness.pilot(state)
-		editor.submit(PracticePilot.choose(facts, _seen.duplicate(true), tactic), true)
+		editor.submit(
+			PracticePilot.choose(facts, _seen.duplicate(true), tactic), true, "pilot " + tactic
+		)
 
 
 func _preview(targets: Array) -> void:
@@ -238,12 +288,18 @@ func _bars() -> Array:
 func _commit(targets: Array) -> void:
 	if playing or _cleared:
 		return
+	if editor.blind:
+		trial.mark("waiting")
+		trial.record.origin = editor.source
 	var result := _sim.resolve(state, Practice.chart(state, targets))
 	if not result.valid:
+		if editor.blind:
+			trial.edited(editor.source)
 		editor.quick.stop("Invalid chart")
 		_preview(targets)
 		return
 	playing = true
+	var source := editor.source
 	editor.accepted(targets)
 	_seen = []
 	_swings.clear()
@@ -255,6 +311,8 @@ func _commit(targets: Array) -> void:
 		editor.quick.reason = ""
 	_status = "Committed"
 	_comparison = ""
+	if editor.blind:
+		trial.accepted(targets, source)
 	arena.play(result.trace, state.tick, result.state.tick, playback_rate * state.get("pace", 1.0))
 	queue_redraw()
 
@@ -400,6 +458,8 @@ func _active_row(event: Dictionary) -> void:
 
 
 func _finish() -> void:
+	if editor.blind:
+		trial.mark("waiting")
 	state = _sim.snapshot()
 	_openings = state.get("openings", {}).duplicate()
 	_body = state.body
@@ -419,6 +479,8 @@ func _finish() -> void:
 	if defeated:
 		_status = "Defeated"
 	queue_redraw()
+	if editor.blind:
+		trial.finished(_status if _cleared else "")
 	_continue_travel()
 
 
@@ -429,7 +491,7 @@ func _continue_travel() -> void:
 		var plan := _sim.preview(state, Practice.chart(state, orders))
 		if plan.valid:
 			quick.expect(state.player)
-			editor.submit(orders)
+			editor.submit(orders, false, "held")
 			return
 		quick.stop(plan.reason)
 	if not quick.reason.is_empty():
@@ -478,6 +540,10 @@ func _draw() -> void:
 	if state.is_empty():
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color("0b1117"))
+	if trial and trial.failed:
+		draw_string(SANS, Vector2(10, size.y - 4), "Local evidence incomplete", 0, -1, 14, RED)
+	if trial and trial.visible:
+		return
 	var left := arena.position.x
 	var y := 26.0 if _compact else 46.0
 	var x := left + (134 if _compact else 206)
@@ -538,7 +604,8 @@ func _draw() -> void:
 	)
 	if state.incoming:
 		stats = "HP %d  ·  Body %.1f  ·  Tick %d" % [ceili(_health), _body, arena.elapsed_tick()]
-	stats = ("" if _profile == Practice.STARTER else "F5 ") + _profile + " · " + stats
+	var fighter := ("" if _profile == Practice.STARTER else "F5 ") + _profile
+	stats = (trial.alias_name if editor.blind else fighter) + " · " + stats
 	var stat_size := 12 if _compact else 15
 	draw_string(
 		SANS,

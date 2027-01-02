@@ -1,6 +1,9 @@
 class_name PracticeEditor
 extends Control
 
+signal paused
+signal end_attempt
+signal leave_set
 signal changed(targets: Array)
 signal committed(targets: Array)
 signal arrangement_changed(fixture: String)
@@ -24,8 +27,11 @@ const TEAL := Color("#79dacc")
 const SOFT := Color("#b3c2cb")
 const WARN := Color("#ffa68e")
 
+var blind := false
+var source := "hand"
 var quick := QuickControls.new()
 var origin := Vector2.ZERO
+var _set_bar: HBoxContainer
 var _targets: Array = []
 var _locked := false
 var _valid := false
@@ -96,6 +102,10 @@ func _ready() -> void:
 	add_child(_column)
 	_column.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	quick.build(self)
+	_set_bar = _bar()
+	_button(_set_bar, "Pause", paused.emit)
+	_button(_set_bar, "End attempt", end_attempt.emit).name = "EndAttempt"
+	_button(_set_bar, "Leave set", leave_set.emit).name = "LeaveSet"
 	var arrangements := _bar()
 	_arrangements = arrangements
 	arrangements.add_theme_constant_override("separation", 2)
@@ -260,7 +270,6 @@ func _defense_controls() -> void:
 		button.add_theme_font_size_override("font_size", 13)
 		_buttons[key] = button
 	_buttons.Mastery.text = "Novice"
-	_buttons.Mastery.tooltip_text = "Switch capability and restart. Reuse restores your last plan."
 	_buttons.Priority.tooltip_text = "Prefer this side on a tie. Otherwise answer the first."
 	_buttons.Span.tooltip_text = "Cycle fixed ticks or reserve the rest of this window."
 	_buttons.Reserve.tooltip_text = "Include 70 ticks to prepare. Pay only for actual responses."
@@ -295,7 +304,7 @@ func _toggle_effort(kind: String) -> void:
 			_set_push(action, enabled)
 	_panel_state()
 	if not _targets.is_empty():
-		changed.emit(_targets.duplicate(true))
+		_edited()
 
 
 func _toggle_row(index: int) -> void:
@@ -303,7 +312,7 @@ func _toggle_row(index: int) -> void:
 		return
 	var action: Dictionary = _targets[index]
 	_set_push(action, not action.has("push"))
-	changed.emit(_targets.duplicate(true))
+	_edited()
 
 
 func _switch_panel() -> void:
@@ -369,6 +378,31 @@ func _panel_state() -> void:
 	_buttons.Reserve.disabled = (
 		_locked or _cleared or _outside or _remaining <= 0 or SPANS[_span] > _remaining
 	)
+	_set_bar.visible = blind
+	for button: Button in _set_bar.get_children():
+		button.disabled = _locked
+	_buttons.Mastery.visible = not blind
+	_buttons.Mastery.tooltip_text = "Switch capability and restart. Reuse restores your last plan."
+	for choice: Button in _choices:
+		choice.visible = (
+			not blind
+			and (
+				choice not in [_sealed, _late]
+				or (choice == _sealed and gap)
+				or (choice == _late and crossing)
+			)
+		)
+	if blind:
+		for bar in [_arrangements, _layouts, _profiles, _variants, quick._pilots, _panel[0]]:
+			bar.hide()
+		for profile: Button in _profile_buttons.values():
+			profile.text = ""
+			profile.tooltip_text = ""
+		_buttons.Mastery.tooltip_text = ""
+		_trials.visible = _trials.visible and (gap or crossing)
+		_empty.text = "Tap a target to add. Quick acts now.\nTab moves focus. Space selects."
+		if _editing_effort:
+			_effort.text = "Done"
 
 
 func _configure(key: String) -> void:
@@ -450,7 +484,7 @@ func _restore() -> void:
 	_targets = _previous[_wave].duplicate(true)
 	_quick_page = false
 	_finished = false
-	changed.emit(_targets.duplicate(true))
+	_edited("reuse")
 
 
 func select_point(point: Vector2, quick: bool) -> void:
@@ -458,7 +492,30 @@ func select_point(point: Vector2, quick: bool) -> void:
 		_append({"kind": "strike", "point": point}, quick)
 
 
+func _edited(entry := "") -> void:
+	if entry:
+		source = entry
+	elif _targets.is_empty():
+		source = "hand"
+	elif source != "hand" and not source.begins_with("edited "):
+		source = "edited " + source
+	changed.emit(_targets.duplicate(true))
+
+
+func leave_comparison() -> void:
+	blind = false
+	_previous.clear()
+	_defending = false
+	_span = 0
+	_side = 0
+	_evade = 0
+	_repeat = false
+	_dodge = false
+	show()
+
+
 func reset(profile: String, fixture := Practice.REVISION, mastery := false) -> void:
+	source = "hand"
 	quick.stop("Restart")
 	quick.reason = ""
 	_profile = profile
@@ -482,7 +539,7 @@ func reset(profile: String, fixture := Practice.REVISION, mastery := false) -> v
 
 
 func route() -> void:
-	if _locked or _fixture != Practice.BROKEN:
+	if blind or _locked or _fixture != Practice.BROKEN:
 		return
 	_targets = [
 		{"kind": "strike", "target": "A"},
@@ -490,7 +547,7 @@ func route() -> void:
 		{"kind": "strike", "target": "B", "section": "always"},
 		{"kind": "wait", "section": "always"}
 	]
-	changed.emit(_targets.duplicate(true))
+	_edited("preset")
 
 
 func select_target(id: String, quick: bool) -> void:
@@ -499,14 +556,14 @@ func select_target(id: String, quick: bool) -> void:
 	_append({"kind": "strike", "target": id} if _wave else id, quick)
 
 
-func submit(intents: Array, editable := false) -> void:
+func submit(intents: Array, editable := false, entry := "quick") -> void:
 	if _locked or _cleared or not _targets.is_empty():
 		return
 	_targets = intents.duplicate(true)
 	_finished = false
 	if editable:
 		_quick_page = false
-	changed.emit(_targets.duplicate(true))
+	_edited(entry)
 	if not editable:
 		_commit()
 
@@ -533,7 +590,7 @@ func _append(entry: Variant, quick := false) -> void:
 		if entry.kind == "strike" and _pull:
 			entry.pull = true
 	_targets.append(entry)
-	changed.emit(_targets.duplicate(true))
+	_edited("quick" if quick else "")
 	if quick:
 		_commit()
 
@@ -607,6 +664,7 @@ func set_locked(value: bool) -> void:
 
 
 func accepted(intents: Array) -> void:
+	source = "hand"
 	_previous[_wave] = intents.duplicate(true)
 	set_locked(true)
 
@@ -704,14 +762,14 @@ func _remove(index: int) -> void:
 	if _locked or _finished:
 		return
 	_targets.remove_at(index)
-	changed.emit(_targets.duplicate(true))
+	_edited()
 
 
 func _clear() -> void:
 	if _locked or _finished:
 		return
 	_targets.clear()
-	changed.emit([])
+	_edited()
 
 
 func _earlier(index: int) -> void:
@@ -719,7 +777,7 @@ func _earlier(index: int) -> void:
 		return
 	var target: Variant = _targets.pop_at(index)
 	_targets.insert(index - 1, target)
-	changed.emit(_targets.duplicate(true))
+	_edited()
 
 
 func _section(index: int) -> void:
@@ -737,7 +795,7 @@ func _section(index: int) -> void:
 			entry.erase("section")
 		_:
 			entry.section = "always"
-	changed.emit(_targets.duplicate(true))
+	_edited()
 
 
 func _add_row(index: int, mark: Dictionary) -> void:
