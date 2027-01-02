@@ -23,6 +23,12 @@ require_clean() {
   [[ -z "$status" ]] || die "Windows packaging requires a clean commit"
 }
 if [[ "$mode" == windows ]]; then require_clean; fi
+if [[ "$mode" == verify ]]; then
+  # Both source trees come from the same commit. A dirty local mirror
+  # would otherwise report success for code the developer never tested.
+  changes="$(git status --porcelain --untracked-files=all -- game playtests/commitment)"
+  [[ -z "$changes" ]] || die "verify tests HEAD ($short). Commit game and room edits first."
+fi
 
 out="$root/builds/commitment"
 mkdir -p "$out"
