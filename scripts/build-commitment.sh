@@ -96,16 +96,35 @@ grep -Fq 'Executed test suites: (5/5)' "$work/tests.log" || die "expected five P
 if [[ "$mode" == verify ]]; then exit 0; fi
 
 require_clean
+export_once() {
+  "$godot_bin" --headless --path "$stage" --export-debug "Windows Desktop" \
+    "$bundle/Commitment.exe" >"$work/export.log" 2>&1
+}
 bundle="$work/bundle"
-mkdir -p "$bundle/licenses"
+mkdir "$bundle"
+rc=0
+export_once || rc=$?
+# Like scripts/export-godot.sh, retry a clean-cache crash only once.
+# Windows Git Bash reports a segfault (139) after savepack on 4.7.2.
+if [[ "$rc" == 134 || "$rc" == 139 ]]; then
+  printf 'Godot export crashed (%s), retrying once in a fresh directory.\n' "$rc" >&2
+  bundle="$work/retry"
+  mkdir "$bundle"
+  run_checked reimport.log "$godot_bin" --headless --path "$stage" --import
+  rc=0
+  export_once || rc=$?
+fi
+if [[ "$rc" != 0 ]] || grep -E '^(SCRIPT )?ERROR:' "$work/export.log"; then
+  tail -n 10 "$work/export.log" >&2
+  die "export failed ($rc)"
+fi
 exe="$bundle/Commitment.exe"
-run_checked export.log "$godot_bin" --headless --path "$stage" \
-  --export-debug "Windows Desktop" "$exe"
 [[ -s "$exe" ]] || die "missing embedded Windows executable"
 grep -Fq 'Storing File: res://commitment/room.tscn' "$work/export.log" || die "room missing"
 if grep -Eq 'Storing File: res://(main\.tscn|commitment/tests/|tools/play/)' "$work/export.log"; then
   die "unexpected scene or probe in practice export"
 fi
+mkdir "$bundle/licenses"
 cp "$stage/assets/fonts/"{Inter,SourceSerif4}-OFL.txt "$stage/licenses/godot.txt" "$bundle/licenses/"
 cp "$stage/addons/gdUnit4/LICENSE" "$bundle/licenses/gdUnit4-LICENSE.txt"
 fixture="$(sed -n 's/^const REVISION := "\(.*\)"/\1/p' "$stage/commitment/practice.gd")"
@@ -136,10 +155,8 @@ mkdir "$work/verified"
   if command -v zip >/dev/null; then
     zip -qr "$work/verified/$archive" .
   else
-    export PRACTICE_ZIP
-    PRACTICE_ZIP="$(cygpath -w "$work/verified/$archive")"
-    powershell.exe -NoProfile -NonInteractive -Command \
-      "Compress-Archive -Path * -DestinationPath \$env:PRACTICE_ZIP -ErrorAction Stop"
+    "$(cygpath -u "$WINDIR")/System32/tar.exe" -a -cf "$work/verified/$archive" \
+      Commitment.exe README.txt licenses
   fi
 )
 (
