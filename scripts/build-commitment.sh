@@ -90,7 +90,7 @@ if git grep -n -i -E 'res://commitment/|playtests/commitment|DescentPracticeB1|P
   die "ordinary project references development room"
 fi
 suites=()
-for name in examples sim editor playback room wave steps intercept exchange carry defense passage pull effort; do
+for name in examples sim editor playback room wave steps intercept exchange carry defense passage pull effort matched controls witness; do
   suites+=(-a "commitment/tests/test_$name.gd")
 done
 # Keep test writes away from the running preview. On Windows the local
@@ -99,8 +99,8 @@ run_checked tests.log env XDG_DATA_HOME="$work/test-data" timeout 120 "$godot_bi
   --headless --path "$stage" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode "${suites[@]}"
 grep -F 'Overall Summary:' "$work/tests.log"
-grep -Fq 'Executed test cases : (108/108)' "$work/tests.log" || die "expected 108 commitment cases"
-grep -Fq 'Executed test suites: (14/14)' "$work/tests.log" || die "expected fourteen commitment suites"
+grep -Fq 'Executed test cases : (126/126)' "$work/tests.log" || die "expected 126 commitment cases"
+grep -Fq 'Executed test suites: (17/17)' "$work/tests.log" || die "expected seventeen commitment suites"
 if [[ "$mode" == verify ]]; then exit 0; fi
 
 require_clean
@@ -249,8 +249,9 @@ Broken route $broken seed $route_seed
 Defense $(fixture_value CHARGE), $(fixture_value WAITING), $(fixture_value SPACED), $(fixture_value DUEL) seed $intercept_seed
 Gap $(fixture_value GAP), $(fixture_value SEALED) seed $intercept_seed
 Crossing $(fixture_value EARLY), $(fixture_value CROSS_LATE) seed $(fixture_value CROSS_SEED)
-The room has 108 cases in 14 suites (examples, sim, editor, playback,
-room, wave, steps, intercept, exchange, carry, defense, passage, pull, effort).
+The room has 126 cases in 17 suites (examples, sim, editor, playback,
+room, wave, steps, intercept, exchange, carry, defense, passage, pull, effort,
+matched, controls, witness).
 These timings apply only to the playtest fixtures.
 Effort $(fixture_value EFFORT_REVISION). Steps use 75% of comfortable ticks,
 +3 Body and 42 debt. Strikes use 80%, +5 Body and 56 debt. Round once

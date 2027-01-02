@@ -21,6 +21,7 @@ var _defense: PreparedDefense
 var _drift := {}
 var _visible := {}
 var _fallen := {}
+var _motion := {}
 var _outcome := 0
 var _group := -1
 
@@ -31,6 +32,8 @@ func _init(initial := {}, phases := {}) -> void:
 	if initial.is_empty():
 		return
 	_state = initial.duplicate(true)
+	if not _state.has("seed"):
+		_state.seed = Practice.SEED
 	_pending = phases.duplicate(true)
 	if not _state.get("carry", {}).is_empty():
 		_pending[_state.actor] = _state.carry.duplicate(true)
@@ -54,23 +57,18 @@ func _init(initial := {}, phases := {}) -> void:
 
 
 func snapshot() -> Dictionary:
-	var view := _state.duplicate(true)
+	var view := PracticeWitness.snapshot(_state, _visible, _fallen)
 	if view.is_empty() or view.fixture == Practice.REVISION:
 		return view
 	view.strain = _effort.strain
 	view.debt = _effort.owed(view.carry, view.tick)
-	view.carry = PreparedDefense.carry(view.carry, view.tick)
+	if not _motion.is_empty():
+		view.motion = _motion.duplicate()
 	if not _active:
 		PracticeChart.lock_tail(view, _charts[view.actor], 0, _effort)
+		PracticeWitness.locked(view)
 		return view
-	for field in [
-		"seed", "status", "obstacles", "speed", "notice", "grunt_notice", "aggro", "sight"
-	]:
-		view.erase(field)
-	for id: String in view.hp.keys():
-		if not _visible.has(id) and not _fallen.has(id):
-			view.hp.erase(id)
-			view.positions.erase(id)
+	view.drift = _drift.get(view.actor, 0)
 	# One display beat per fastest perceived interval. No clock rescaling.
 	var fastest := PracticeChart.duration(view.dex)
 	if not _visible.is_empty():
@@ -80,6 +78,9 @@ func snapshot() -> Dictionary:
 		/ PracticeChart.duration(ActorAttributes.NEUTRAL + PracticeChart.DEX_PER_DOUBLING)
 	)
 	view.openings = _defense.held()
+	for id in view.openings.keys():
+		if not _visible.has(id):
+			view.openings.erase(id)
 	view.ready = _defense.ready(view.actor, view.carry)
 	view.locked = []
 	if view.ready > view.carry.get("end", view.tick):
@@ -96,7 +97,8 @@ func snapshot() -> Dictionary:
 		else:
 			view.locked.append(delay)
 	if view.terminal.is_empty():
-		PracticeChart.lock_tail(view, _charts[view.actor], _drift.get(view.actor, 0), _effort)
+		PracticeChart.lock_tail(view, _charts[view.actor], view.drift, _effort)
+		PracticeWitness.locked(view)
 	return view
 
 
@@ -116,7 +118,9 @@ func _open() -> void:
 				else:
 					ready += locked.get("ticks", WavePolicy.interval(_state))
 				origin = PracticeChart.destination(origin, locked)
-			_charts[id].append_array(WavePolicy.active(_state, id, ready, origin))
+			_charts[id].append_array(
+				WavePolicy.active(PracticeWitness.opponent(_state, id), id, ready, origin)
+			)
 		return
 	if _state.fixture != Practice.WAVE_REVISION:
 		return
@@ -154,7 +158,7 @@ func preview(state: Dictionary, chart: Dictionary) -> Dictionary:
 	var reason := PracticeChart.validate(state, chart)
 	if reason.is_empty() and not _current(state):
 		reason = "This window was already committed."
-	return PracticeChart.project(state, chart, reason, _drift.get(state.actor, 0))
+	return PracticeChart.project(state, chart, reason)
 
 
 func _current(state: Dictionary) -> bool:
@@ -192,6 +196,7 @@ func resolve(state: Dictionary, chart: Dictionary) -> Dictionary:
 func _run(marks: Array, trace: Array) -> void:
 	var close: int = _state.tick + Practice.WINDOW
 	_body.current = _state.body
+	_motion.clear()
 	if not _active:
 		_damage = _strike_damage(_state)
 	if not _charts.has(_state.actor):
@@ -239,7 +244,7 @@ func _run(marks: Array, trace: Array) -> void:
 			var swing: Dictionary = _pending.get(_state.actor, {})
 			if swing.get("impact", -1) == tick:
 				_impact(swing, trace)
-				if _state.fixture == Practice.WAVE_REVISION:
+				if _state.fixture != Practice.REVISION:
 					_note_clear()
 		_start_due(trace)
 		if _state.get("first_free", 0) < 0 and _free():
@@ -284,10 +289,7 @@ func _start_due(trace: Array) -> void:
 			row.outcome = "Extra recovery"
 			row.delay = span.end - span.start
 			row.strain = _effort.strain
-			if _active:
-				_publish(trace, row, span)
-			else:
-				trace.append(row)
+			_publish(trace, row, span)
 	var ids := _charts.keys()
 	ids.sort()
 	for id: String in ids:
@@ -335,9 +337,6 @@ func _evidence(trace: Array) -> void:
 		if id != _state.actor and row.ordinal == 0:
 			row.start = _state.tick
 			row.end = _state.tick
-		for key in ["opponent", "striker"]:
-			if row.has(key) and row[key] != _state.actor and not _visible.has(row[key]):
-				row[key] = "unseen"
 		_publish(trace, row, event.action)
 	_defense.events.clear()
 
@@ -346,13 +345,13 @@ func _pay(action: Dictionary, trace: Array) -> void:
 	_state.ordinal = action.ordinal
 	_effort.pay(_state, action, _body)
 	action.body = _body.current
-	if _state.fixture == Practice.WAVE_REVISION:
+	if _state.fixture != Practice.REVISION:
 		_state.ready = action.end
 		var row := _witness(_state.actor, action, "start", action.from)
 		row.cost = action.cost
 		_effort.witness(row, action)
 		row.outcome = action.kind
-		trace.append(row)
+		_publish(trace, row, action)
 
 
 func _witness(id: String, action: Dictionary, phase: String, position: Vector2) -> Dictionary:
@@ -414,7 +413,7 @@ func _settle(trace: Array) -> void:
 		if action.end == _state.tick:
 			if action.kind == "strike" and not _active:
 				_pending.erase(id)
-				if _state.fixture == Practice.WAVE_REVISION:
+				if _state.fixture != Practice.REVISION:
 					_state.cycles += 1
 			else:
 				arrivals.append(id)
@@ -437,6 +436,8 @@ func _settle(trace: Array) -> void:
 		if id == _state.actor:
 			_state.player = position
 		else:
+			if not _active and action.kind == "step":
+				_motion[id] = position - _state.positions[id]
 			_state.positions[id] = position
 	# Visibility must also see *all* arrivals, including the observer's.
 	for id: String in arrivals:
@@ -479,18 +480,20 @@ func _settle(trace: Array) -> void:
 		if reason == "Contested":
 			row.intercept = action.stop.intercept
 		row.outcome = outcome
-		if _active:
-			if id == _state.actor or PracticeAim.sees(_state, _state.actor, id):
-				_publish(trace, row, action)
-		else:
-			trace.append(row)
+		# An arrival from outside sight is first witnessed as acquisition,
+		# never as a completed action with an unseen origin.
+		var seen := _active and _visible.has(id) and PracticeAim.sees(_state, _state.actor, id)
+		if seen and phase == "arrival":
+			_motion[id] = position - _visible[id]
+		if not _active or id == _state.actor or (seen and phase != "wait"):
+			_publish(trace, row, action)
 		if not landing:
 			_pending.erase(id)
 		_blocked.erase(id)
 
 
 func _witness_order(a: String, b: String) -> bool:
-	if _pending[a].ordinal == _pending[b].ordinal:
+	if _active or _pending[a].ordinal == _pending[b].ordinal:
 		return a < b
 	return _pending[a].ordinal < _pending[b].ordinal
 
@@ -510,7 +513,7 @@ func _impact(swing: Dictionary, trace: Array) -> void:
 			"damage": 0.0
 		}
 	)
-	if _state.fixture == Practice.WAVE_REVISION:
+	if _state.fixture != Practice.REVISION:
 		row.tick = _state.tick
 		row.phase = "impact"
 		row.ready = swing.end
@@ -535,8 +538,9 @@ func _impact(swing: Dictionary, trace: Array) -> void:
 				_pending.erase(id)
 				_blocked.erase(id)
 				_charts.erase(id)
+				_motion.erase(id)
 	row.hp = _state.hp[id]
-	trace.append(row)
+	_publish(trace, row, swing)
 
 
 static func _strike_damage(state: Dictionary) -> float:
@@ -544,7 +548,7 @@ static func _strike_damage(state: Dictionary) -> float:
 	# StrikeSwing.resolve's reaction draw or its live combat signals.
 	var attacker := Actor.new()
 	var defender := Actor.new()
-	attacker.attributes = {"str": state.str, "dex": state.dex}
+	attacker.attributes = Practice.physical(state)
 	var damage := (
 		Practice.PARAMS.strike.power * StrikeSwing.opposition_multiplier(attacker, defender)
 	)
@@ -558,12 +562,14 @@ func _publish(trace: Array, row: Dictionary, action: Dictionary) -> void:
 		_group = _state.tick
 		_outcome = 0
 	_outcome += 1
-	row.group = _group
-	row.index = _outcome
 	row.kind = action.kind
-	row.player_hp = _state.player_hp
-	row.ready = _state.ready
-	trace.append(row)
+	if _active:
+		row.player_hp = _state.player_hp
+		row.ready = _state.ready
+	var shown := PracticeWitness.row(row, _visible, _state.actor)
+	shown.group = _group
+	shown.index = _outcome
+	trace.append(shown)
 
 
 func _skip_sections(id: String, origin: Vector2, trace: Array) -> void:
@@ -679,10 +685,12 @@ func _observe(trace: Array) -> void:
 	for id: String in ids:
 		if _visible.has(id) == now.has(id):
 			continue
+		_motion.erase(id)
 		var event := {"start": _state.tick, "end": _state.tick, "ordinal": 0, "kind": "sight"}
 		var row := _witness(id, event, "sight", now.get(id, _visible.get(id)))
 		row.outcome = "seen" if now.has(id) else "lost"
-		row.hp = _state.hp[id] if now.has(id) else 0.0
+		if now.has(id):
+			row.hp = _state.hp[id]
 		_publish(trace, row, event)
 	_visible = now
 	# Retain only witnessed points, even for an accepted swing still waiting.
@@ -784,6 +792,7 @@ func _exchange(trace: Array) -> void:
 		_defense.cancel(id)
 		_evidence(trace)
 		_visible.erase(id)
+		_motion.erase(id)
 		_pending.erase(id)
 		_charts[id] = []
 		_blocked.erase(id)

@@ -53,7 +53,7 @@ func test_edited_chart_matches_witness_and_next_window_at_both_rates() -> void:
 	_press("StationaryFour")
 	for rate: float in [0.5, 2.0]:
 		_room.playback_rate = rate
-		_room.editor.profile_changed.emit(true)
+		_room.editor.profile_changed.emit(Practice.DEX)
 		var original: Dictionary = _room.state.duplicate(true)
 		var sim := PracticeResolver.new()
 		var expected := sim.resolve(original, Practice.chart(original, ["B", "A", "D", "C"]))
@@ -273,12 +273,8 @@ func _compare_active(rate: float, specialist := true, fps := 0) -> Dictionary:
 	_observed.clear()
 	_room.playback_rate = rate
 	if fps == 60:
-		for down in [true, false]:
-			var event := InputEventKey.new()
-			event.keycode = KEY_ENTER
-			event.physical_keycode = KEY_ENTER
-			event.pressed = down
-			get_viewport().push_input(event)
+		TestSupport.press(self, KEY_ENTER)
+		TestSupport.release(self, KEY_ENTER)
 	else:
 		_press("Commit")
 	assert_bool(_room.playing).is_true()

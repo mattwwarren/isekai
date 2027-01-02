@@ -8,7 +8,10 @@ signal aim_changed(place: bool)
 signal mastery_changed
 signal review_requested
 signal retried
-signal profile_changed(specialist: bool)
+signal profile_changed(profile: String)
+signal cursor_moved(direction: Vector2i)
+signal cursor_picked
+signal pilot_requested(tactic: String)
 
 const SPANS := [0, 700, 280, 1260]
 const SIDES := [Vector2i.ZERO, Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
@@ -21,11 +24,20 @@ const TEAL := Color("#79dacc")
 const SOFT := Color("#b3c2cb")
 const WARN := Color("#ffa68e")
 
+var quick := QuickControls.new()
+var origin := Vector2.ZERO
 var _targets: Array = []
 var _locked := false
 var _valid := false
 var _outside := false
-var _specialist := false
+var _profile := Practice.STARTER
+var _profile_buttons := {}
+var _more := false
+var _quick_page := false
+var _quick_button: Button
+var _more_button: Button
+var _layouts: HBoxContainer
+var _arrangements: HBoxContainer
 var _finished := false
 var _has_swings := false
 var _cleared := false
@@ -62,12 +74,10 @@ var _person: Button
 var _place: Button
 var _reuse: Button
 var _review: Button
-var _previous := []
+var _previous := {}
 var _people := {}
 var _at_place := false
 var _movement: HBoxContainer
-var _starter: Button
-var _floor: Button
 var _undo_button: Button
 var _clear_button: Button
 var _commit_button: Button
@@ -85,7 +95,9 @@ func _ready() -> void:
 	background.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(_column)
 	_column.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	quick.build(self)
 	var arrangements := _bar()
+	_arrangements = arrangements
 	arrangements.add_theme_constant_override("separation", 2)
 	_choice(arrangements, "Long wave", "LongWave", Practice.WAVE_REVISION)
 	_choice(arrangements, "Stationary", "StationaryFour", Practice.REVISION)
@@ -97,9 +109,16 @@ func _ready() -> void:
 	_choice(_variants, "Broken route", "BrokenRoute", Practice.BROKEN)
 	_trial_controls()
 	_profiles = _bar()
-	_starter = _button(_profiles, "Starter", func(): profile_changed.emit(false))
-	_floor = _button(_profiles, "Floor five  +20 Dex +1 Str", func(): profile_changed.emit(true))
-	_floor.name = "FloorFive"
+	for profile: String in Practice.PLACEMENTS:
+		var button := _button(_profiles, profile, profile_changed.emit.bind(profile))
+		button.add_theme_font_size_override("font_size", 12)
+		_profile_buttons[profile] = button
+	_profile_buttons[Practice.DEX].name = "FloorFive"
+	_more_button = _button(_profiles, "More", _switch_more)
+	_layouts = _bar()
+	_choice(_layouts, "Solo grunt", "Solo", Practice.SOLO)
+	_choice(_layouts, "Flank", "Flank", Practice.FLANK)
+	_choice(_layouts, "Split", "Split", Practice.SPLIT)
 	_effort_bar = _bar()
 	for kind: String in ["all", "step", "strike"]:
 		var button := _button(_effort_bar, kind, _toggle_effort.bind(kind))
@@ -109,7 +128,6 @@ func _ready() -> void:
 	_aim = _bar()
 	_person = _button(_aim, "Person", _mode.bind(false))
 	_place = _button(_aim, "Place", _mode.bind(true))
-	_reuse = _button(_aim, "Reuse", _restore)
 	_review = _button(_aim, "Review", func(): review_requested.emit())
 	_movement = _bar()
 	_movement.add_theme_constant_override("separation", 3)
@@ -132,6 +150,7 @@ func _ready() -> void:
 	_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_empty.size_flags_vertical = SIZE_EXPAND_FILL
 	var scroll := ScrollContainer.new()
+	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	_column.add_child(scroll)
@@ -141,6 +160,8 @@ func _ready() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var actions := _bar()
 	_retry_button = _button(actions, "Retry", func(): retried.emit())
+	_reuse = _button(actions, "Reuse", _restore)
+	_quick_button = _button(actions, "Quick", _switch_quick)
 	_commit_button = _button(actions, "Commit", _commit)
 	_commit_button.size_flags_stretch_ratio = 2.5
 	_commit_button.add_theme_font_size_override("font_size", 18)
@@ -153,7 +174,60 @@ func _ready() -> void:
 	_commit_button.add_theme_color_override("font_focus_color", INK)
 	resized.connect(_layout)
 	_layout()
-	reset(false)
+	reset(Practice.STARTER)
+
+
+func _switch_more() -> void:
+	if not _locked:
+		_more = not _more
+		_panel_state()
+
+
+func _switch_quick() -> void:
+	if _locked:
+		quick.stop("Stop")
+		return
+	_quick_page = not _quick_page
+	_defending = false
+	_editing_effort = false
+	if _at_place:
+		_mode(false)
+	_panel_state()
+
+
+func _pages() -> void:
+	_arrangements.visible = not _more and not _quick_page
+	_layouts.visible = _more and not _quick_page
+	_more_button.text = "Back ‹" if _more else "More ›"
+	var labels := {
+		Practice.STARTER: "Starter",
+		Practice.DEX: "F5 +20 Dex +1 Str",
+		Practice.STR: "+20 Str +1 Dex",
+		Practice.BALANCED: "7 each",
+		Practice.UNSPENT: "21 free"
+	}
+	for profile: String in _profile_buttons:
+		var button: Button = _profile_buttons[profile]
+		button.visible = _more == (profile not in [Practice.STARTER, Practice.DEX])
+		button.text = (("✓ " if profile == _profile else "") + labels[profile])
+		button.disabled = _locked or (profile == _profile and _fixture != Practice.BROKEN)
+		button.tooltip_text = (
+			profile + " · Dex / Str / Con added " + str(Practice.PLACEMENTS[profile])
+		)
+	_quick_button.disabled = (
+		(_locked and (not quick.held or _quick_page))
+		or (not _quick_page and not _targets.is_empty() and not quick.held)
+	)
+	_quick_button.text = "Edit" if _quick_page else ("Stop" if quick.held else "Quick")
+	quick.display(_quick_page, _wave, not _locked and not _cleared and _targets.is_empty(), _people)
+	_aim.visible = _active and not _quick_page
+	_movement.visible = _wave and not _quick_page
+	if _quick_page and not _wave:
+		_empty.text = "A–D strike now · Shift + letter adds.\nDraft a plan to edit before committing."
+	elif _quick_page:
+		_empty.text = "Hold to travel. Release to stop.\nArrows · A–I strike · W wait · Esc stop"
+	else:
+		_empty.text = "Tap a target or Shift + letter to add.\nMore for fighters & rooms · Quick to act."
 
 
 func _trial_controls() -> void:
@@ -195,6 +269,8 @@ func _defense_controls() -> void:
 func _open_effort() -> void:
 	if _locked or _cleared:
 		return
+	_more = false
+	_quick_page = false
 	_editing_effort = not _editing_effort
 	_defending = false
 	_panel_state()
@@ -234,14 +310,17 @@ func _switch_panel() -> void:
 	if _locked:
 		return
 	_editing_effort = false
+	_more = false
+	_quick_page = false
 	_defending = not _defending
 	_panel_state()
 
 
 func _panel_state() -> void:
+	_pages()
 	var gap := _fixture in Practice.PASSAGES
 	var crossing := _fixture in Practice.CROSSINGS
-	_trials.visible = _active and not _defending
+	_trials.visible = _active and not _defending and not _quick_page
 	_sealed.visible = gap
 	_pass_button.visible = gap
 	_pass_button.disabled = _locked or _outside or _cleared
@@ -250,7 +329,7 @@ func _panel_state() -> void:
 	_pull_button.visible = crossing
 	_pull_button.disabled = _locked or _cleared
 	_pull_button.text = "Pull if ally: On" if _pull else "Pull if ally: Off"
-	if _active:
+	if _active and not _quick_page:
 		_empty.text = (
 			"Reserve a span, then commit.\nFirst answers the earliest threat."
 			if _defending
@@ -271,9 +350,11 @@ func _panel_state() -> void:
 	_effort_bar.get_child(2).text = "Strike · Push" if _push.strike else "Strike · Easy"
 	for button: Button in _effort_bar.get_children():
 		button.disabled = _locked or _cleared
-	_profiles.visible = not _defending and not _editing_effort
+	_profiles.visible = not _defending and not _editing_effort and not _quick_page
 	_variants.visible = (
-		not _defending and _fixture in [Practice.APPROACH, Practice.LATE, Practice.BROKEN]
+		not _quick_page
+		and not _defending
+		and _fixture in [Practice.APPROACH, Practice.LATE, Practice.BROKEN]
 	)
 	for bar in _panel:
 		bar.visible = _defending
@@ -357,12 +438,17 @@ func _mode(place: bool) -> void:
 	_at_place = place
 	aim_changed.emit(place)
 	set_locked(false)
+	if place:
+		_message("Tap field or arrows + P to aim.", SOFT)
+	else:
+		_message("Tap a fighter or Shift + letter to add.", SOFT)
 
 
 func _restore() -> void:
 	if _reuse.disabled:
 		return
-	_targets = _previous.duplicate(true)
+	_targets = _previous[_wave].duplicate(true)
+	_quick_page = false
 	_finished = false
 	changed.emit(_targets.duplicate(true))
 
@@ -372,10 +458,14 @@ func select_point(point: Vector2, quick: bool) -> void:
 		_append({"kind": "strike", "point": point}, quick)
 
 
-func reset(specialist: bool, fixture := Practice.REVISION, mastery := false) -> void:
-	_specialist = specialist
+func reset(profile: String, fixture := Practice.REVISION, mastery := false) -> void:
+	quick.stop("Restart")
+	quick.reason = ""
+	_profile = profile
+	_more = false
+	_quick_page = false
 	_wave = fixture != Practice.REVISION
-	_active = fixture not in [Practice.REVISION, Practice.WAVE_REVISION]
+	_active = fixture not in [Practice.REVISION, Practice.WAVE_REVISION, Practice.SOLO]
 	_fixture = fixture
 	_at_place = false
 	_pull = false
@@ -383,15 +473,6 @@ func reset(specialist: bool, fixture := Practice.REVISION, mastery := false) -> 
 	_push = {"step": false, "strike": false}
 	_defending = _active and _defending
 	_buttons.Mastery.text = "Mastery" if mastery else "Novice"
-	_panel_state()
-	_aim.visible = _active
-	_highlight(_floor if specialist else _starter, _starter if specialist else _floor)
-	_empty.text = (
-		"Tap or click A–I to add a strike.\nAdd a step or Wait, then commit."
-		if _wave
-		else "Click a target to add a strike.\nChoose more in order, then commit."
-	)
-	_movement.visible = _wave
 	_targets.clear()
 	_finished = false
 	_cleared = false
@@ -418,13 +499,36 @@ func select_target(id: String, quick: bool) -> void:
 	_append({"kind": "strike", "target": id} if _wave else id, quick)
 
 
+func submit(intents: Array, editable := false) -> void:
+	if _locked or _cleared or not _targets.is_empty():
+		return
+	_targets = intents.duplicate(true)
+	_finished = false
+	if editable:
+		_quick_page = false
+	changed.emit(_targets.duplicate(true))
+	if not editable:
+		_commit()
+
+
+func _quick(intent: Variant, append := false) -> void:
+	if not append and not _targets.is_empty():
+		return
+	if intent is Vector2i:
+		_append({"kind": "step", "direction": intent}, not append)
+	elif intent == "wait":
+		_append({"kind": "wait"}, not append)
+	else:
+		select_target(intent, not append)
+
+
 func _append(entry: Variant, quick := false) -> void:
 	if _locked or _cleared or _outside:
 		return
 	_finished = false
 	if entry is Dictionary:
 		entry = entry.duplicate()
-		if _push.get(entry.kind, false):
+		if _push.get(entry.kind, false) and not (quick and entry.kind == "step"):
 			_set_push(entry, true)
 		if entry.kind == "strike" and _pull:
 			entry.pull = true
@@ -435,6 +539,7 @@ func _append(entry: Variant, quick := false) -> void:
 
 
 func show_preview(view: Dictionary) -> void:
+	origin = view.get("origin", Vector2.ZERO)
 	_valid = view.valid
 	_remaining = view.get("remaining", 0)
 	_outside = false
@@ -443,11 +548,11 @@ func show_preview(view: Dictionary) -> void:
 	for row in _rows.get_children():
 		_rows.remove_child(row)
 		row.queue_free()
-	if _active and view.marks.is_empty():
+	if view.marks.is_empty():
 		for i in _targets.size():
 			_add_row(
 				i,
-				_targets[i].merged(
+				(_targets[i] if _wave else {"kind": "strike", "target": _targets[i]}).merged(
 					{"start": 0, "end": 0, "impact": 0, "outside": false, "invalid": true}
 				)
 			)
@@ -458,7 +563,11 @@ func show_preview(view: Dictionary) -> void:
 	_rows.get_parent().visible = not _empty.visible
 	if _empty.visible:
 		_message(
-			"Right-click for a quick strike." if not _at_place else "Tap field to aim at a place.",
+			(
+				"Right-click for a quick strike."
+				if not _at_place
+				else "Tap field or arrows + P to aim."
+			),
 			SOFT
 		)
 	elif _valid and _targets.back() is Dictionary and _targets.back().kind == "reserve":
@@ -478,15 +587,15 @@ func set_locked(value: bool) -> void:
 	_panel_state()
 	for choice: Button in _choices:
 		choice.disabled = value or _choices[choice] == _fixture
+	_person.text = "Person" if _at_place else "✓ Person"
+	_place.text = "✓ Place" if _at_place else "Place"
 	_person.disabled = value or _cleared or not _at_place
 	_place.disabled = value or _cleared or _at_place
-	_reuse.disabled = value or _cleared or _previous.is_empty()
+	_reuse.disabled = value or _cleared or not _previous.has(_wave)
 	_review.disabled = value or not _finished or not _has_swings
 	_highlight(_place if _at_place else _person, _person if _at_place else _place)
 	for button: Button in _movement.get_children():
 		button.disabled = value or _outside or _cleared
-	_starter.disabled = value or not _specialist
-	_floor.disabled = value or _specialist
 	_retry_button.disabled = value
 	_undo_button.disabled = value or _targets.is_empty()
 	_clear_button.disabled = _undo_button.disabled
@@ -497,8 +606,18 @@ func set_locked(value: bool) -> void:
 		_message("Playing actions…" if _wave else "Playing strikes…", BRASS)
 
 
-func finish(cleared: bool, defeated := false, has_swings := false, remaining := 0) -> void:
+func accepted(intents: Array) -> void:
+	_previous[_wave] = intents.duplicate(true)
+	set_locked(true)
+
+
+func finish(
+	cleared: bool, defeated := false, has_swings := false, remaining := 0, state := {}
+) -> void:
+	origin = state.get("player", Vector2.ZERO)
+	_people = state.get("hp", {}).duplicate()
 	_remaining = remaining
+	_outside = false
 	_targets.clear()
 	_finished = true
 	_has_swings = has_swings
@@ -532,8 +651,18 @@ func show_pull(index: int, end: int) -> void:
 	caption.tooltip_text = "Stopped · Ready %d" % end
 
 
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		quick.stop("Focus lost")
+
+
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed:
+	if not is_visible_in_tree():
+		return
+	if quick.handle(self, event):
+		get_viewport().set_input_as_handled()
+		return
+	if not event is InputEventKey or not event.pressed:
 		return
 	# Take Enter before a button with mouse focus can consume ui_accept.
 	if event.keycode not in [KEY_BACKSPACE, KEY_ENTER, KEY_KP_ENTER, KEY_R]:
@@ -552,8 +681,6 @@ func _input(event: InputEvent) -> void:
 
 func _commit() -> void:
 	if not _commit_button.disabled:
-		if _active:
-			_previous = _targets.duplicate(true)
 		committed.emit(_targets.duplicate(true))
 
 
@@ -614,7 +741,7 @@ func _add_row(index: int, mark: Dictionary) -> void:
 	var detail := "Start %d   ·   End %d" % [mark.start, mark.end]
 	if mark.kind == "strike":
 		caption = "Strike %s" % mark.get("target", "Place")
-		if _active and mark.has("target") and _people.get(mark.target, 0.0) <= 0:
+		if mark.has("target") and mark.has("invalid") and _people.get(mark.target, 0.0) <= 0:
 			caption = "%s missing" % mark.target
 			color = WARN
 		detail = "Start %d   ·   Impact %d   ·   End %d" % [mark.start, mark.impact, mark.end]
@@ -725,7 +852,12 @@ func _button(parent: Control, caption: String, action: Callable) -> Button:
 
 # This project disables touch-to-mouse emulation.
 func _touch(event: InputEvent, button: Button) -> void:
-	if event is InputEventScreenTouch and event.pressed and not button.disabled:
+	if (
+		event is InputEventScreenTouch
+		and event.pressed
+		and not event.canceled
+		and not button.disabled
+	):
 		button.accept_event()
 		button.pressed.emit()
 

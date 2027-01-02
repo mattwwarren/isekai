@@ -40,7 +40,7 @@ static func active(state: Dictionary, id: String, ready: int, origin: Vector2) -
 	var close: int = state.tick + Practice.WINDOW
 	var duration := interval(state)
 	var clearance: float = state.grunt_extent + state.player_extent
-	var noticed := PracticeAim.sees(state, id, state.actor)
+	var noticed := state.has("player")
 	if state.fixture in Practice.CROSSINGS:
 		if id == "B":
 			if ready != 0:

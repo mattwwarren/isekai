@@ -20,6 +20,8 @@ const STRIP_PITCH := 50.0
 const LOG_HEIGHT := 50.0
 
 var place_mode := false
+var _cursor := Vector2.ZERO
+var _estimates := {}
 var _active := false
 var _fixture := Practice.REVISION
 var _flashes := []
@@ -53,6 +55,7 @@ func reset(state: Dictionary) -> void:
 	_wave = state.fixture != Practice.REVISION
 	_active = state.incoming
 	place_mode = false
+	_estimates.clear()
 	_extent = state.player_extent
 	_review = {}
 	_flashes.clear()
@@ -67,12 +70,30 @@ func reset(state: Dictionary) -> void:
 	_fit()
 
 
+func set_place(enabled: bool) -> void:
+	place_mode = enabled
+	_cursor = _player
+	_fit()
+
+
+func move_cursor(direction: Vector2i) -> void:
+	if place_mode and not _playing:
+		_cursor += Vector2(direction) * Practice.PITCH
+		_fit()
+
+
+func pick_cursor() -> void:
+	if place_mode and not _playing:
+		placed.emit(_cursor, false)
+
+
 func review(hit: Dictionary) -> void:
 	_review = hit
 	_fit()
 
 
-func show_marks(marks: Array, keep_evidence := false) -> void:
+func show_marks(marks: Array, keep_evidence := false, estimates := {}) -> void:
+	_estimates = estimates.duplicate()
 	_review = {}
 	if not keep_evidence:
 		_flashes.clear()
@@ -84,7 +105,11 @@ func show_marks(marks: Array, keep_evidence := false) -> void:
 func play(trace: Array, start_tick: int, end_tick: int, rate: float = 1.0) -> void:
 	_flashes.clear()
 	_trace = trace.duplicate(true)
-	_marks = []
+	_flash = {}
+	_estimates.clear()
+	_review = {}
+	if _wave:
+		_marks = []
 	_next = 0
 	_tick = start_tick
 	_until = end_tick
@@ -104,7 +129,7 @@ func _process(delta: float) -> void:
 	if not _playing:
 		return
 	_tick = minf(_until, _tick + delta * _rate * 1000.0)
-	while _next < _trace.size() and _tick >= _trace[_next]["tick" if _wave else "impact"]:
+	while _next < _trace.size() and _tick >= _trace[_next].tick:
 		var event: Dictionary = _trace[_next]
 		_next += 1
 		if _active:
@@ -122,6 +147,8 @@ func _process(delta: float) -> void:
 	queue_redraw()
 	if _tick >= _until:
 		_playing = false
+		_trace = []
+		_marks = []
 		finished.emit()
 
 
@@ -209,6 +236,10 @@ func _fit() -> void:
 		world = world.expand(_review.origin).expand(_review.position)
 		if _review.has("observed"):
 			world = world.expand(_review.observed)
+	if place_mode and not _playing:
+		world = world.expand(_cursor)
+	for point: Vector2 in _estimates.values():
+		world = world.expand(point)
 	var field := Rect2(26, 98, size.x - 52, size.y - 124 - LOG_HEIGHT)
 	var zoom := minf(
 		STRIP_PITCH / Practice.SPACING,
@@ -244,7 +275,7 @@ func _pick_at(point: Vector2) -> String:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if _playing:
+	if _playing or event.is_canceled():
 		return
 	if place_mode and _active:
 		if event is InputEventScreenTouch and event.pressed:
@@ -288,7 +319,7 @@ func _draw() -> void:
 			_fallen(point, u)
 		_label(_badge(id), id, IVORY if _hp[id] > 0 else Color("77838a"), true)
 	if _playing:
-		for event: Dictionary in _trace:
+		for event: Dictionary in _marks:
 			if _tick >= event.start and _tick < event.end:
 				_strike(center, u, event)
 				return
@@ -321,6 +352,13 @@ func _lane() -> void:
 
 func _draw_wave() -> void:
 	var hero := _camera * _player
+	if place_mode and not _playing:
+		draw_circle(_camera * _cursor, 11, IVORY, false, 2)
+		_word(_camera * _cursor, "Place")
+	for id: String in _estimates:
+		var estimate: Vector2 = _camera * _estimates[id]
+		draw_dashed_line(target_center(id), estimate, JADE, 2)
+		_word(estimate, "Est. " + id)
 	var radius := 23.0
 	if _fixture in Practice.PASSAGES:
 		_lane()
@@ -451,6 +489,8 @@ func _draw_evidence() -> void:
 			_arc(at, event, JADE, true)
 		elif event.phase == "release":
 			_arc(at, event, GOLD if event.actor == "you" else RED, false)
+			if event.actor != "you":
+				_word(at, "Strike")
 		elif event.phase == "impact":
 			var hit: bool = event.outcome == Practice.HIT
 			if event.target == "":
@@ -613,7 +653,7 @@ func _strike(center: Vector2, u: float, event: Dictionary) -> void:
 	var angle := center.angle_to_point(at)
 	var progress := minf(1, inverse_lerp(event.start, event.impact, _tick))
 	var after := maxf(0, inverse_lerp(event.impact, event.end, _tick))
-	var tint := JADE if _tick < event.impact or event.outcome != Practice.HIT else GOLD
+	var tint := JADE if _tick < event.impact or _flash.get("outcome") != Practice.HIT else GOLD
 	var sweep := angle - 0.95 + pow(progress, 3) * 0.95 + after * 0.9
 	var reach := pow(progress, 2) * (1 - after)
 	var radius := (75 + reach * 108) * u
@@ -639,7 +679,9 @@ func _strike(center: Vector2, u: float, event: Dictionary) -> void:
 	)
 	if _tick < event.impact:
 		return
-	if event.outcome == Practice.HIT:
+	if _flash.get("impact") != event.impact:
+		return
+	if _flash.outcome == Practice.HIT:
 		for i in 14:
 			var ray := Vector2.from_angle(i * TAU / 14.0) * u
 			var distance := after * 55 + 8
@@ -652,6 +694,6 @@ func _strike(center: Vector2, u: float, event: Dictionary) -> void:
 			)
 		draw_circle(at, (24 + after * 60) * u, Color(GOLD, 1 - after), false, 3 * u, true)
 	else:
-		var word: String = MISS_LABELS[event.outcome]
+		var word: String = MISS_LABELS[_flash.outcome]
 		var pos := at + Vector2(-75, -(42 + after * 15) * u)
 		draw_string(SANS, pos, word, HORIZONTAL_ALIGNMENT_CENTER, 150, 18, IVORY)

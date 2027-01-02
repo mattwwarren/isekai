@@ -1,7 +1,27 @@
 class_name Practice
 extends RefCounted
 
-## Local fixture hypotheses. All arrangements use the same two profiles.
+## Local fixture hypotheses. Allocation metadata stays outside the chart.
+const STARTER := "Starter"
+const DEX := "Dexterity"
+const STR := "Strength"
+const BALANCED := "Balanced"
+const UNSPENT := "Unspent"
+const FLOOR_FIVE := "floor-five-1"
+const PLACEMENTS := {
+	STARTER: Vector3i.ZERO,
+	DEX: Vector3i(20, 1, 0),
+	STR: Vector3i(1, 20, 0),
+	BALANCED: Vector3i(7, 7, 7),
+	UNSPENT: Vector3i.ZERO
+}
+const SOLO := "solo-1"
+const FLANK := "flank-1"
+const SPLIT := "split-1"
+const FORMATIONS := {
+	FLANK: {"A": Vector2(-48, 0), "B": Vector2(0, -80), "C": Vector2(64, 32), "D": Vector2(112, 0)},
+	SPLIT: {"A": Vector2(0, -64), "B": Vector2(-96, 32), "C": Vector2(96, 32), "D": Vector2(0, 128)}
+}
 const REVISION := "practice-1"
 const WAVE_REVISION := "long-wave-1"
 const ACTIVE_WAVE := "active-wave-2"
@@ -60,11 +80,34 @@ const POSITIONS := {
 }
 
 
+static func comparison(layout: String, profile: String, revision := 1) -> Dictionary:
+	var combat := layout not in [REVISION, WAVE_REVISION, SOLO]
+	var state := _fixture(profile, revision, combat)
+	if combat:
+		_active(state, layout)
+	elif layout != REVISION:
+		_wave(state)
+		if layout == SOLO:
+			state.fixture = SOLO
+			state.positions = {"A": Vector2(0, FRONT_Y)}
+			state.hp = {"A": 10.0}
+	var budget := 0 if profile == STARTER else 21
+	var placed: Vector3i = PLACEMENTS[profile]
+	return {
+		"profile": profile,
+		"base": "fresh" if profile == STARTER else FLOOR_FIVE,
+		"budget": budget,
+		"unspent": budget - placed.x - placed.y - placed.z,
+		"state": state
+	}
+
+
 static func snapshot(specialist := false, revision := 1) -> Dictionary:
-	return _fixture(specialist, revision, false)
+	return _fixture(DEX if specialist else STARTER, revision, false)
 
 
-static func _fixture(specialist: bool, revision: int, combat: bool) -> Dictionary:
+static func _fixture(profile: String, revision: int, combat: bool) -> Dictionary:
+	var placed: Vector3i = PLACEMENTS[profile]
 	var player: Actor = PLAYER.instantiate()
 	var grunt: Actor = GRUNT.instantiate()
 	var state := {
@@ -72,12 +115,12 @@ static func _fixture(specialist: bool, revision: int, combat: bool) -> Dictionar
 		"window": 0,
 		"tick": 0,
 		"actor": "you",
-		"seed": SEED,
 		"fixture": REVISION,
 		"incoming": false,
 		"reactions": false,
-		"dex": ActorAttributes.NEUTRAL + (20.0 if specialist else 0.0),
-		"str": ActorAttributes.NEUTRAL + (1.0 if specialist else 0.0),
+		"dex": ActorAttributes.NEUTRAL + placed.x,
+		"str": ActorAttributes.NEUTRAL + placed.y,
+		"con": ActorAttributes.NEUTRAL + placed.z,
 		"body": BODY.max_body,
 		"player_extent": player.half_extent(),
 		"grunt_extent": grunt.half_extent(),
@@ -94,7 +137,11 @@ static func _fixture(specialist: bool, revision: int, combat: bool) -> Dictionar
 
 
 static func wave(specialist := false, revision := 1) -> Dictionary:
-	var state := _rank(snapshot(specialist, revision))
+	return _wave(snapshot(specialist, revision))
+
+
+static func _wave(state: Dictionary) -> Dictionary:
+	_rank(state)
 	state.cycles = 0
 	state.ordinal = 0
 	_effort(state)
@@ -121,7 +168,10 @@ static func _rank(state: Dictionary) -> Dictionary:
 
 
 static func active(fixture := APPROACH, specialist := false, revision := 1) -> Dictionary:
-	var state := _fixture(specialist, revision, true)
+	return _active(_fixture(DEX if specialist else STARTER, revision, true), fixture)
+
+
+static func _active(state: Dictionary, fixture: String) -> Dictionary:
 	if fixture == ACTIVE_WAVE:
 		_rank(state)
 	else:
@@ -149,7 +199,11 @@ static func active(fixture := APPROACH, specialist := false, revision := 1) -> D
 	state.incoming = true
 	state.reactions = true
 	state.seed = ROUTE_SEED if fixture == BROKEN else INTERCEPT_SEED
-	if fixture in PASSAGES:
+	if fixture in FORMATIONS:
+		state.positions = FORMATIONS[fixture].duplicate()
+		state.sight = 104.0
+		state.aggro = 180.0
+	elif fixture in PASSAGES:
 		state.positions = {"A": GUARD}
 		state.hp = {"A": 10.0}
 		state.obstacles.wall = wall(fixture)
@@ -179,6 +233,10 @@ static func enemies(state: Dictionary) -> int:
 		if state.hp[id] > 0 and enemy(state, id):
 			count += 1
 	return count
+
+
+static func physical(state: Dictionary) -> Dictionary:
+	return {"str": state.str, "dex": state.dex, "con": state.con}
 
 
 static func chart(state: Dictionary, targets: Array) -> Dictionary:

@@ -80,7 +80,7 @@ func test_profile_reset_is_silent_and_repeats_are_editable() -> void:
 	_editor.select_target("A", false)
 	_button("FloorFive").pressed.emit()
 	assert_array(_changes).is_equal([["A"]])
-	assert_array(_profiles).is_equal([true])
+	assert_array(_profiles).is_equal([Practice.DEX])
 	assert_bool(_button("Commit").disabled).is_true()
 	for target in ["D", "D", "B", "A", "C"]:
 		_editor.select_target(target, false)
@@ -92,7 +92,7 @@ func test_profile_reset_is_silent_and_repeats_are_editable() -> void:
 	_button("Undo").pressed.emit()
 	assert_array(_changes.back()).is_equal(["D", "B", "A"])
 	_button("Starter").pressed.emit()
-	assert_array(_profiles).is_equal([true, false])
+	assert_array(_profiles).is_equal([Practice.DEX, Practice.STARTER])
 
 
 func _preview(targets: Array) -> void:
@@ -105,10 +105,10 @@ func _record_commit(targets: Array) -> void:
 	_editor.set_locked(true)
 
 
-func _switch(specialist: bool) -> void:
-	_profiles.append(specialist)
-	_state = Practice.snapshot(specialist)
-	_editor.reset(specialist)
+func _switch(profile: String) -> void:
+	_profiles.append(profile)
+	_state = Practice.comparison(Practice.REVISION, profile).state
+	_editor.reset(profile)
 
 
 func _button(caption: String) -> Button:
@@ -116,9 +116,5 @@ func _button(caption: String) -> Button:
 
 
 func _key(code: Key) -> void:
-	for down in [true, false]:
-		var event := InputEventKey.new()
-		event.keycode = code
-		event.physical_keycode = code
-		event.pressed = down
-		get_viewport().push_input(event)
+	TestSupport.press(self, code)
+	TestSupport.release(self, code)

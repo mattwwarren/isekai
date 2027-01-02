@@ -40,7 +40,7 @@ static func decide(
 			if not actors.has(who):
 				var actor := Actor.new()
 				if who == state.actor:
-					actor.attributes = {"str": state.str, "dex": state.dex}
+					actor.attributes = Practice.physical(state)
 				actors[who] = actor
 		var power := (
 			Practice.PARAMS.strike.power
@@ -170,6 +170,7 @@ static func order(
 
 static func _rung(state: Dictionary, striker: String, counter: String) -> String:
 	var pressure := 0.0
+	var constitution: float = state.con if striker == state.actor else ActorAttributes.NEUTRAL
 	var origin := PracticeAim.position(state, striker)
 	for id: String in state.hp.keys() + [state.actor]:
 		if id == striker or not PracticeAim.alive(state, id):
@@ -186,7 +187,7 @@ static func _rung(state: Dictionary, striker: String, counter: String) -> String
 		):
 			continue
 		var strength: float = state.str if id == state.actor else ActorAttributes.NEUTRAL
-		pressure += Clash.BODY_WEIGHT * GapCurve.gap(strength, ActorAttributes.NEUTRAL)
+		pressure += Clash.BODY_WEIGHT * GapCurve.gap(strength, constitution)
 	return Clash.rung_for(pressure)
 
 

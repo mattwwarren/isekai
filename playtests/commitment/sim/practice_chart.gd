@@ -37,7 +37,8 @@ static func lock_tail(view: Dictionary, queue: Array, drift: int, effort: Practi
 		view.ready += debt
 
 
-static func project(state: Dictionary, chart: Dictionary, reason: String, drift: int) -> Dictionary:
+static func project(state: Dictionary, chart: Dictionary, reason: String) -> Dictionary:
+	var drift: int = state.get("drift", 0)
 	var active: bool = state.incoming
 	var carry: Dictionary = state.get("carry", {}).duplicate(true)
 	var marks := []
@@ -107,6 +108,11 @@ static func project(state: Dictionary, chart: Dictionary, reason: String, drift:
 		"occupancy": clampi(ready - state.tick - Practice.WINDOW, 0, Practice.WINDOW),
 		"exposure": exposure
 	}
+	# Project one more witnessed displacement as an uncertain hint only.
+	result.estimates = {}
+	for id: String in state.get("motion", {}):
+		if state.positions.has(id) and state.motion[id] != Vector2.ZERO:
+			result.estimates[id] = state.positions[id] + state.motion[id]
 	_estimate(result, state)
 	return result
 
