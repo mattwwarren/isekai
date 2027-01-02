@@ -4,6 +4,9 @@ extends RefCounted
 ## One private, offline fixture. The only differences are placed attributes.
 const REVISION := "practice-1"
 const SEED := 20270101
+const HIT := "hit"
+const EMPTY := "empty"
+const SHORTFALL := "shortfall"
 const WINDOW := 2 * TimelineClock.BASE_INTERVAL_TICKS
 const PARAMS: VerbParams = preload("res://resources/defaults/verb_params.tres")
 const BODY: BodyParams = preload("res://resources/defaults/body_params.tres")

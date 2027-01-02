@@ -11,6 +11,7 @@ const GOLD := Color("e9bc72")
 const JADE := Color("79dacc")
 const RED := Color("ef7867")
 const IVORY := Color("fff0cf")
+const MISS_LABELS := {Practice.EMPTY: "Empty", Practice.SHORTFALL: "Shortfall"}
 const SERIF := preload("res://assets/fonts/SourceSerif4-Regular.ttf")
 const SANS := preload("res://assets/fonts/Inter-Regular.ttf")
 
@@ -277,7 +278,7 @@ func _strike(center: Vector2, u: float, event: Dictionary) -> void:
 	var angle := center.angle_to_point(at)
 	var progress := minf(1, inverse_lerp(event.start, event.impact, _tick))
 	var after := maxf(0, inverse_lerp(event.impact, event.end, _tick))
-	var tint := JADE if _tick < event.impact or event.outcome != "hit" else GOLD
+	var tint := JADE if _tick < event.impact or event.outcome != Practice.HIT else GOLD
 	var sweep := angle - 0.95 + pow(progress, 3) * 0.95 + after * 0.9
 	var reach := pow(progress, 2) * (1 - after)
 	var radius := (75 + reach * 108) * u
@@ -303,7 +304,7 @@ func _strike(center: Vector2, u: float, event: Dictionary) -> void:
 	)
 	if _tick < event.impact:
 		return
-	if event.outcome == "hit":
+	if event.outcome == Practice.HIT:
 		for i in 14:
 			var ray := Vector2.from_angle(i * TAU / 14.0) * u
 			var distance := after * 55 + 8
@@ -316,6 +317,6 @@ func _strike(center: Vector2, u: float, event: Dictionary) -> void:
 			)
 		draw_circle(at, (24 + after * 60) * u, Color(GOLD, 1 - after), false, 3 * u, true)
 	else:
-		var word := "Empty" if event.outcome == "empty" else "Shortfall"
+		var word: String = MISS_LABELS[event.outcome]
 		var pos := at + Vector2(-75, -(42 + after * 15) * u)
 		draw_string(SANS, pos, word, HORIZONTAL_ALIGNMENT_CENTER, 150, 18, IVORY)

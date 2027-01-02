@@ -123,7 +123,7 @@ static func _swing(
 				"actor": state.actor,
 				"ordinal": state.ordinal,
 				"position": position,
-				"outcome": "shortfall",
+				"outcome": Practice.SHORTFALL,
 				"reason": "Not enough Body.",
 				"cost": 0.0,
 				"damage": 0.0,
@@ -134,10 +134,10 @@ static func _swing(
 		body.spend(spec.cost)
 		row.cost = spec.cost
 		if state.hp[target] <= 0.0 or gap > spec.range:
-			row.outcome = "empty"
+			row.outcome = Practice.EMPTY
 			row.reason = "Already down." if state.hp[target] <= 0.0 else "Out of reach."
 		else:
-			row.outcome = "hit"
+			row.outcome = Practice.HIT
 			row.reason = ""
 			row.damage = damage
 			state.hp[target] = maxf(0.0, state.hp[target] - damage)

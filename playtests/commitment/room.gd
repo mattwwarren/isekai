@@ -8,6 +8,7 @@ const MUTED := Color("a1b0b5")
 const TEAL := Color("79dacc")
 const LINE := Color("34424a")
 const RED := Color("fc9180")
+const OUTCOMES := {Practice.HIT: "hit", Practice.EMPTY: "miss", Practice.SHORTFALL: "tired"}
 
 var state: Dictionary
 var arena := PracticeArena.new()
@@ -180,9 +181,7 @@ func _draw_timeline() -> void:
 	draw_string(SANS, Vector2(x, y), _status, 0, -1, font_size, ink)
 	var summary := ""
 	for hit: Dictionary in _seen:
-		var label := (
-			"hit" if hit.outcome == "hit" else ("miss" if hit.outcome == "empty" else "tired")
-		)
+		var label: String = OUTCOMES[hit.outcome]
 		summary += "    %s %s" % [hit.target, label]
 	draw_string(SANS, Vector2(x, y), summary, HORIZONTAL_ALIGNMENT_RIGHT, w, font_size, MUTED)
 	y += 19 if _compact else 32
@@ -198,7 +197,7 @@ func _draw_timeline() -> void:
 		var end := x + (int(mark.end) - base) * scale_x
 		var color := GOLD
 		if i < _seen.size():
-			color = TEAL if _seen[i].outcome == "hit" else RED
+			color = TEAL if _seen[i].outcome == Practice.HIT else RED
 		draw_rect(Rect2(start + 1, y - 4, impact - start - 1, 8), color.darkened(0.25))
 		draw_rect(Rect2(impact, y - 4, end - impact - 2, 8), color.darkened(0.64))
 		draw_circle(Vector2(impact, y), font_size, color, true, -1, true)

@@ -37,6 +37,7 @@ func _check(fast: bool, order: Array, starts: Array, hits: Array, ends: Array, l
 	var result := sim.resolve(state, chart)
 	assert_bool(result.valid).is_true()
 	assert_int(result.trace.size()).is_equal(order.size())
+	var damage := 12.0 * Attack.gap_multiplier(51.0, 50.0) if fast else 12.0
 	for i in order.size():
 		var mark: Dictionary = view.marks[i]
 		assert_str(mark.target).is_equal(order[i])
@@ -49,6 +50,7 @@ func _check(fast: bool, order: Array, starts: Array, hits: Array, ends: Array, l
 		assert_int(event.impact).is_equal(hits[i])
 		assert_str(event.outcome).is_equal("hit")
 		assert_float(event.cost).is_equal(15.0)
+		assert_float(event.damage).is_equal_approx(damage, 0.0001)
 		assert_float(event.hp).is_equal(0.0)
 	assert_int(result.state.tick).is_equal(1400)
 	assert_int(result.state.window).is_equal(1)
