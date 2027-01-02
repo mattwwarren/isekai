@@ -63,6 +63,24 @@ func test_recovery_crosses_window() -> void:
 	assert_array(record.windows[1].measures.you.launches).is_equal([1470])
 	assert_int(record.windows[0].measures.you.cycles).is_zero()
 
+	var balanced := Practice.comparison(Practice.REVISION, Practice.BALANCED)
+	var stationary := PracticeEvidence.new()
+	var room := PracticeResolver.new(balanced.state, {}, stationary)
+	assert_bool(S.play(room, ["B", "A", "D"]).valid).is_true()
+	var opening: Dictionary = stationary.windows[0].measures.you
+	assert_int(opening.cycles).is_equal(2)
+	assert_int(opening.ready).is_equal(1647)
+	assert_int(opening.outstanding).is_equal(247)
+	assert_bool(opening.has("first_free")).is_false()
+	assert_bool(stationary.measures.actors.you.has("first_free")).is_false()
+	assert_bool(S.play(room, ["C"]).valid).is_true()
+	var next: Dictionary = stationary.windows[1].measures.you
+	assert_int(next.locked).is_equal(247)
+	assert_array(next.launches).is_equal([1647])
+	assert_int(next.outstanding).is_zero()
+	assert_int(next.first_free).is_equal(2196)
+	assert_int(stationary.measures.actors.you.first_free).is_equal(2196)
+
 
 func test_easy_pushed_and_interrupted() -> void:
 	for pushed in [false, true]:

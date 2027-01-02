@@ -46,11 +46,9 @@ func open(state: Dictionary, view: Dictionary) -> void:
 		window[id] = _empty()
 		if state.incoming and id != state.actor:
 			_previous.pools[id] = actors[id].get("body", Practice.BODY.max_body)
-		var ready: int = (
-			view.get("ready", state.tick)
-			if id == state.actor
-			else actors[id].get("ready", state.tick)
-		)
+		var ready: int = actors[id].get("ready", state.tick)
+		if id == state.actor:
+			ready = view.get("ready", ready)
 		window[id].locked = clampi(ready - state.tick, 0, Practice.WINDOW)
 		actors[id].locked += window[id].locked
 
@@ -124,8 +122,12 @@ func close(view: Dictionary) -> void:
 				ready = maxi(view.tick, view.get("ready", ready))
 				if view.get("first_free", -1) >= 0:
 					totals.first_free = view.first_free
-				elif view.fixture == Practice.REVISION:
-					totals.first_free = totals.get("completion", ready)
+				elif (
+					view.fixture == Practice.REVISION
+					and ready == view.tick
+					and totals.has("completion")
+				):
+					totals.first_free = totals.completion
 				else:
 					totals.erase("first_free")
 			totals.ready = ready
