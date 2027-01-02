@@ -1,0 +1,322 @@
+class_name PracticeArena
+extends Control
+
+## Presentation clock only. D-TURN keeps all combat decisions in the resolver.
+signal picked(id: String, quick: bool)
+signal landed(event: Dictionary)
+signal finished
+
+const INK := Color("10171e")
+const GOLD := Color("e9bc72")
+const JADE := Color("79dacc")
+const RED := Color("ef7867")
+const IVORY := Color("fff0cf")
+const MISS_LABELS := {Practice.EMPTY: "Empty", Practice.SHORTFALL: "Shortfall"}
+const SERIF := preload("res://assets/fonts/SourceSerif4-Regular.ttf")
+const SANS := preload("res://assets/fonts/Inter-Regular.ttf")
+
+var _hp: Dictionary
+var _marks: Array
+var _trace: Array
+var _playing := false
+var _tick := 0.0
+var _until := 0
+var _rate := 1.0
+var _next := 0
+var _hover := ""
+
+
+func _ready() -> void:
+	clip_contents = true
+	mouse_exited.connect(_highlight.bind(""))
+
+
+func reset(state: Dictionary) -> void:
+	_tick = state.tick
+	_hp = state.hp.duplicate()
+	_trace = []
+	_marks = []
+	_playing = false
+	_highlight("")
+
+
+func show_marks(marks: Array) -> void:
+	_marks = marks.duplicate(true)
+	queue_redraw()
+
+
+func play(trace: Array, start_tick: int, end_tick: int, rate: float = 1.0) -> void:
+	_trace = trace.duplicate(true)
+	_marks = []
+	_next = 0
+	_tick = start_tick
+	_until = end_tick
+	_rate = rate
+	_playing = true
+	_highlight("")
+
+
+func elapsed_tick() -> float:
+	return _tick
+
+
+func _process(delta: float) -> void:
+	if not _playing:
+		return
+	_tick = minf(_until, _tick + delta * _rate * 1000.0)
+	while _next < _trace.size() and _tick >= _trace[_next].impact:
+		var event: Dictionary = _trace[_next]
+		_next += 1
+		_hp[event.target] = event.hp
+		landed.emit(event)
+	queue_redraw()
+	if _tick >= _until:
+		_playing = false
+		finished.emit()
+
+
+func _unit() -> float:
+	return minf(size.x / 600.0, size.y / 560.0)
+
+
+func target_center(id: String) -> Vector2:
+	var offset: Vector2 = Practice.POSITIONS[id]
+	return size * 0.5 + offset.normalized() * 183.0 * _unit()
+
+
+func _badge(id: String) -> Vector2:
+	return target_center(id) + Vector2.RIGHT * (55 if id != "A" else -55) * _unit()
+
+
+func _highlight(id: String) -> void:
+	_hover = id
+	mouse_default_cursor_shape = CURSOR_POINTING_HAND if id else CURSOR_ARROW
+	queue_redraw()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if _playing or not event is InputEventMouse:
+		return
+	var point: Vector2 = event.position
+	var target := ""
+	for id: String in _hp:
+		if _hp[id] <= 0:
+			continue
+		if (
+			point.distance_to(target_center(id)) < 46 * _unit()
+			or point.distance_to(_badge(id)) < 20
+		):
+			target = id
+			break
+	_highlight(target)
+	if target and event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			picked.emit(target, event.button_index == MOUSE_BUTTON_RIGHT)
+
+
+func _draw() -> void:
+	if _hp.is_empty() or _unit() <= 0:
+		return
+	var center := size * 0.5
+	var u := _unit()
+	_chamber(center, u)
+	for id: String in _hp:
+		var point := target_center(id)
+		if _hp[id] > 0:
+			_fighter(point, u, id)
+		else:
+			_fallen(point, u)
+		_label(_badge(id), id, IVORY if _hp[id] > 0 else Color("77838a"), true)
+	if _playing:
+		for event: Dictionary in _trace:
+			if _tick >= event.start and _tick < event.end:
+				_strike(center, u, event)
+				return
+	_fighter(center, u * 1.14, "")
+	if not _playing:
+		_aim(center, u)
+
+
+func _chamber(center: Vector2, u: float) -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), INK)
+	var stone := Color("24313a")
+	var rows := ceili(size.y / (54 * u))
+	var cols := ceili(size.x / (90 * u))
+	for row in rows:
+		for col in range(-1, cols):
+			var at := Vector2((col + 0.5 * (row % 2)) * 90, row * 54) * u
+			var slab := Rect2(at, Vector2(90, 54) * u).grow(-1)
+			var light := clampf(1.0 - slab.get_center().distance_to(center) / (460 * u), 0, 1)
+			draw_rect(slab, INK.lerp(stone, light + 0.09 * sin(row * 7 + col * 3)))
+			draw_line(
+				slab.position, slab.position + Vector2.RIGHT * slab.size.x, Color(IVORY, 0.05)
+			)
+	var brass := Color(GOLD, 0.32)
+	for r in [68, 75, 229, 239, 253]:
+		draw_arc(center, r * u, 0, TAU, 180, brass, 1, true)
+	for i in 96:
+		var ray := Vector2.from_angle(i * TAU / 96.0) * u
+		draw_line(center + ray * 239, center + ray * (253 if i % 4 == 0 else 244), brass, 1.3, true)
+		if i % 24 == 12:
+			draw_line(center + ray * 75, center + ray * 229, brass, 1, true)
+			_brazier(center + ray * 292, u)
+
+
+func _glow(at: Vector2, radius: float, color: Color) -> void:
+	for i in range(12, 0, -1):
+		draw_circle(at, radius * i / 12.0, Color(color, 0.05 * (1.05 - i / 12.0)))
+
+
+func _brazier(at: Vector2, u: float) -> void:
+	_glow(at, 128 * u, Color("f7923d"))
+	draw_circle(at, 21 * u, INK)
+	draw_circle(at, 16 * u, Color("8e643c"), false, 2, true)
+	draw_set_transform(at, 0, Vector2.ONE * u)
+	_plate([-12, 3, -11, -14, -4, -9, 4, -28, 12, -6, 8, 5, 0, 8], Color("ff9243"))
+	_plate([-7, 3, 0, -12, 6, 2, 0, 7], IVORY)
+	draw_set_transform(Vector2.ZERO)
+	_glow(at, 40 * u, GOLD)
+
+
+func _plate(coords: Array, tint: Color) -> void:
+	var points := PackedVector2Array()
+	for i in range(0, coords.size(), 2):
+		points.append(Vector2(coords[i], coords[i + 1]))
+	draw_colored_polygon(points, tint)
+
+
+func _fighter(at: Vector2, u: float, id: String, swinging := false) -> void:
+	var hero := id.is_empty()
+	var tint := JADE if hero else RED
+	var cloak := Color("1c6866") if hero else Color("912f36")
+	var steel := Color("99afa9") if hero else Color("988482")
+	var focus := hero or id == _hover
+	_glow(at, (91 if focus else 64) * u, tint)
+	draw_circle(at, 43 * u, Color(tint, 1.0 if focus else 0.45), false, 2 if focus else 1, true)
+	draw_set_transform(at + Vector2.DOWN * 20 * u, 0, Vector2(u, u * 0.34))
+	draw_circle(Vector2.ZERO, 34, Color("090d13cf"))
+	draw_set_transform(at, 0, Vector2(-u if id in ["D", "C"] else u, u))
+	# Mantle, boots, cuirass, shoulder plates.
+	_plate([-16, -9, 11, -12, 19, 23, -5, 21, -24, 28], cloak)
+	_plate([-15, -7, -4, 2, -20, 25], tint)
+	for x in [-11, 6]:
+		draw_rect(Rect2(x, 9, 8, 16), INK)
+		draw_rect(Rect2(x, 20, 8, 3), steel)
+	_plate([-15, -8, 14, -8, 10, 13, 0, 18, -10, 14], INK)
+	_plate([-12, -7, 12, -7, 9, 4, 0, 10, -9, 5], steel.darkened(0.4))
+	_plate([-11, -4, 0, 0, 10, -4, 0, 6], tint)
+	_plate([-21, 4, -19, -8, -9, -11, -11, 0], steel)
+	_plate([11, -10, 20, -6, 22, 4, 11, 0], steel)
+	draw_line(Vector2(-10, 10), Vector2(10, 9), GOLD, 2)
+	# Hood and closed helm.
+	_plate([-15, -15, -10, -27, 0, -33, 11, -27, 15, -13, 0, -3], cloak if hero else steel)
+	_plate([-12, -17, 0, -24, 12, -17, 8, -7, 0, -4, -9, -8], INK)
+	_plate([-14, -18, 0, -26, 13, -18, 0, -21], tint if hero else IVORY)
+	draw_line(Vector2(-7, -15), Vector2(7, -15), tint, 2.5)
+	if not hero:
+		_plate([-2, -23, 2, -23, 1, -6, -1, -6], steel)
+		_plate([-4, -31, 2, -38, 9, -36, 3, -31], RED)
+	# Blade, guard and shield.
+	if not swinging:
+		_plate([18, 5, 29, -27, 34, -35, 33, -24, 23, 6], IVORY)
+		_plate([21, 6, 34, -35, 33, -24, 23, 6], steel)
+		draw_line(Vector2(14, 2), Vector2(29, 8), GOLD, 3)
+		draw_circle(Vector2(19, 8), 4, INK)
+	_plate([-31, 2, -19, -3, -8, 2, -11, 15, -19, 21, -28, 15], GOLD)
+	_plate([-29, 3, -19, -1, -10, 3, -13, 14, -19, 18, -26, 14], cloak)
+	_plate([-23, 8, -19, 3, -15, 8, -19, 14], tint)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _fallen(at: Vector2, u: float) -> void:
+	draw_set_transform(at, 0, Vector2.ONE * u)
+	draw_circle(Vector2.ZERO, 32, Color("100e1590"))
+	_plate([-26, 4, -10, -10, 22, 1, 10, 12, -16, 10], Color("602934"))
+	_plate([-23, 12, 15, -11, 25, -12, 18, -7], Color("887b70"))
+	draw_line(Vector2(-21, 2), Vector2(-12, 17), Color("967348"), 3)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _label(at: Vector2, word: String, tint: Color, letter := false) -> void:
+	var font := SERIF if letter else SANS
+	var radius := clampf(16 * _unit(), 11, 21)
+	var px := roundi(radius * (1.42 if letter else 1.16))
+	draw_circle(at, radius + 1, INK if letter else tint, true, -1, true)
+	draw_circle(at, radius, Color(tint, 0.55) if letter else INK, false, 1.5, true)
+	var baseline := at + Vector2(-radius, px * 0.35)
+	draw_string(
+		font, baseline, word, HORIZONTAL_ALIGNMENT_CENTER, radius * 2, px, tint if letter else INK
+	)
+
+
+func _aim(center: Vector2, u: float) -> void:
+	for id: String in _hp:
+		var orders := []
+		for i in _marks.size():
+			if _marks[i].target == id:
+				orders.append(i)
+		if orders.is_empty():
+			continue
+		var ray := center.direction_to(target_center(id))
+		var first := center + ray * 50 * u
+		var tip := center + ray * 136 * u
+		var line := RED if _marks[orders.front()].outside else GOLD
+		draw_line(first, tip, Color(line, 0.22), 8, true)
+		draw_line(first, tip, line, 2, true)
+		for signum in [-1, 1]:
+			draw_line(tip, tip - ray.rotated(0.6 * signum) * 11 * u, line, 2, true)
+		for j in orders.size():
+			var i: int = orders[j]
+			var side := (j - (orders.size() - 1) * 0.5) * clampf(36 * u, 25, 46)
+			var axis := Vector2.RIGHT if ray.x == 0 else Vector2.DOWN
+			var at := first.lerp(tip, 0.48) + axis * side
+			_label(at, str(i + 1), RED if _marks[i].outside else GOLD)
+
+
+func _strike(center: Vector2, u: float, event: Dictionary) -> void:
+	var at := target_center(event.target)
+	var angle := center.angle_to_point(at)
+	var progress := minf(1, inverse_lerp(event.start, event.impact, _tick))
+	var after := maxf(0, inverse_lerp(event.impact, event.end, _tick))
+	var tint := JADE if _tick < event.impact or event.outcome != Practice.HIT else GOLD
+	var sweep := angle - 0.95 + pow(progress, 3) * 0.95 + after * 0.9
+	var reach := pow(progress, 2) * (1 - after)
+	var radius := (75 + reach * 108) * u
+	var hand := center + Vector2.from_angle(angle) * (reach * 12 * u)
+	_fighter(hand, u * 1.14, "", true)
+	draw_set_transform(hand, sweep, Vector2.ONE * u)
+	draw_line(Vector2(17, 0), Vector2(45, 0), INK, 7)
+	draw_line(Vector2(36, -11), Vector2(36, 11), GOLD, 4)
+	_plate([38, -5, 74, -3, 85, 0, 74, 3, 38, 5], IVORY)
+	_plate([38, 0, 85, 0, 74, 3, 38, 5], JADE)
+	draw_set_transform(Vector2.ZERO)
+	for i in 6:
+		var fade := (1 - after) * (1 - i / 6.0)
+		draw_arc(
+			center, radius - i * 3 * u, sweep - 0.75, sweep, 28, Color(tint, fade), 3 * u, true
+		)
+	draw_line(
+		center + Vector2.from_angle(sweep) * 75 * u,
+		center + Vector2.from_angle(sweep) * radius,
+		Color(IVORY, 1 - after),
+		3 * u,
+		true
+	)
+	if _tick < event.impact:
+		return
+	if event.outcome == Practice.HIT:
+		for i in 14:
+			var ray := Vector2.from_angle(i * TAU / 14.0) * u
+			var distance := after * 55 + 8
+			draw_line(
+				at + ray * distance,
+				at + ray * (distance + 25 - i),
+				Color(IVORY, 1 - after),
+				3 * u,
+				true
+			)
+		draw_circle(at, (24 + after * 60) * u, Color(GOLD, 1 - after), false, 3 * u, true)
+	else:
+		var word: String = MISS_LABELS[event.outcome]
+		var pos := at + Vector2(-75, -(42 + after * 15) * u)
+		draw_string(SANS, pos, word, HORIZONTAL_ALIGNMENT_CENTER, 150, 18, IVORY)

@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Isolate the Practice project from the all-resources production presets.
+set -euo pipefail
+
+die() { printf 'commitment: %s\n' "$*" >&2; exit 1; }
+mode="${1:-}"
+case "$mode" in
+  preview|verify|windows) ;;
+  *) die "usage: $0 preview|verify|windows" ;;
+esac
+cd "$(dirname "$0")/.."
+root="$(pwd -P)"
+revision="$(git rev-parse HEAD)"
+short="$(git rev-parse --short HEAD)"
+godot_bin="${GODOT:-godot}"
+version="$("$godot_bin" --version | tr -d '\r')"
+[[ "$version" == 4.7.2.stable.official.* ]] || die "expected Godot 4.7.2 stable official, got $version"
+
+require_clean() {
+  [[ "$(git rev-parse HEAD)" == "$revision" ]] || die "HEAD changed during build"
+  local status
+  status="$(git status --porcelain --untracked-files=all)"
+  [[ -z "$status" ]] || die "Windows packaging requires a clean commit"
+}
+if [[ "$mode" == windows ]]; then require_clean; fi
+if [[ "$mode" == verify ]]; then
+  # Both source trees come from the same commit. A dirty local mirror
+  # would otherwise report success for code the developer never tested.
+  changes="$(git status --porcelain --untracked-files=all -- game playtests/commitment)"
+  [[ -z "$changes" ]] || die "verify tests HEAD ($short). Commit game and room edits first."
+fi
+
+out="$root/builds/commitment"
+mkdir -p "$out"
+work="$(mktemp -d "$out/stage.XXXXXXXX")"
+stage="$work/game"
+cleanup() {
+  if [[ -d "$work" && "$(cd "$work" && pwd -P)" == "$out"/stage.???????? ]]; then
+    rm -rf -- "$work"
+  fi
+}
+trap cleanup EXIT
+git archive "$revision" game | tar -xf - -C "$work"
+mkdir "$stage/commitment"
+if [[ "$mode" == preview ]]; then
+  git ls-files -co --exclude-standard -z -- playtests/commitment |
+    tar --null -T - -cf - | tar -xf - --strip-components=2 -C "$stage/commitment"
+else
+  git archive "$revision:playtests/commitment" | tar -xf - -C "$stage/commitment"
+fi
+test -s "$stage/.godot/global_script_class_cache.cfg"
+test -s "$stage/contract/schema/common.json"
+test -s "$stage/commitment/room.tscn"
+sed -i \
+  -e 's/^config\/name="isekai"$/config\/name="The Descent - Practice"\nconfig\/use_custom_user_dir=true\nconfig\/custom_user_dir_name="DescentPracticeB1"/' \
+  -e 's|^run/main_scene="res://main.tscn"$|run/main_scene="res://commitment/room.tscn"|' \
+  -e '/^\[display\]$/a window/size/viewport_width=1280\nwindow/size/viewport_height=720' \
+  "$stage/project.godot"
+grep -qx 'run/main_scene="res://commitment/room.tscn"' "$stage/project.godot"
+grep -qx 'config/custom_user_dir_name="DescentPracticeB1"' "$stage/project.godot"
+# Do not include the campaign entry or the development probes in the pack.
+sed -i 's|^exclude_filter=""$|exclude_filter="main.tscn,tools/play/*,commitment/tests/*,reports/*"|' \
+  "$stage/export_presets.cfg"
+# First import builds the font cache used by the global theme. Check a warm
+# import too: the editor can return success even after script parse errors.
+run_checked() {
+  local log="$1"
+  shift
+  if ! "$@" >"$work/$log" 2>&1 || grep -E '^(SCRIPT )?ERROR:' "$work/$log"; then
+    tail -n 30 "$work/$log" >&2
+    die "$log failed"
+  fi
+}
+"$godot_bin" --headless --path "$stage" --import >"$work/bootstrap.log" 2>&1 ||
+  { tail -n 30 "$work/bootstrap.log"; die "initial import failed"; }
+run_checked import.log "$godot_bin" --headless --path "$stage" --import
+
+if [[ "$mode" == preview ]]; then
+  "$godot_bin" --path "$stage"
+  exit
+fi
+
+gdformat --check "$stage/commitment"
+gdlint "$stage/commitment"
+run_checked smoke.log "$godot_bin" --headless --path "$stage" --quit-after 4
+if git grep -n -i -E 'res://commitment/|playtests/commitment|DescentPracticeB1|PracticeResolver' \
+    "$revision" -- game; then
+  die "ordinary project references development room"
+fi
+suites=()
+for name in examples sim editor playback room; do
+  suites+=(-a "commitment/tests/test_$name.gd")
+done
+# Keep test writes away from the running preview. On Windows the local
+# Godot wrapper maps this XDG directory to APPDATA for headless runs.
+run_checked tests.log env XDG_DATA_HOME="$work/test-data" timeout 120 "$godot_bin" \
+  --headless --path "$stage" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
+  --ignoreHeadlessMode "${suites[@]}"
+grep -F 'Overall Summary:' "$work/tests.log"
+grep -Fq 'Executed test cases : (17/17)' "$work/tests.log" || die "expected 17 Practice cases"
+grep -Fq 'Executed test suites: (5/5)' "$work/tests.log" || die "expected five Practice suites"
+if [[ "$mode" == verify ]]; then exit 0; fi
+
+require_clean
+export_once() {
+  "$godot_bin" --headless --path "$stage" --export-debug "Windows Desktop" \
+    "$bundle/Commitment.exe" >"$work/export.log" 2>&1
+}
+bundle="$work/bundle"
+mkdir "$bundle"
+rc=0
+export_once || rc=$?
+# Like scripts/export-godot.sh, retry a clean-cache crash only once.
+# Windows Git Bash reports a segfault (139) after savepack on 4.7.2.
+if [[ "$rc" == 134 || "$rc" == 139 ]]; then
+  printf 'Godot export crashed (%s), retrying once in a fresh directory.\n' "$rc" >&2
+  bundle="$work/retry"
+  mkdir "$bundle"
+  run_checked reimport.log "$godot_bin" --headless --path "$stage" --import
+  rc=0
+  export_once || rc=$?
+fi
+if [[ "$rc" != 0 ]] || grep -E '^(SCRIPT )?ERROR:' "$work/export.log"; then
+  tail -n 10 "$work/export.log" >&2
+  die "export failed ($rc)"
+fi
+exe="$bundle/Commitment.exe"
+[[ -s "$exe" ]] || die "missing embedded Windows executable"
+grep -Fq 'Storing File: res://commitment/room.tscn' "$work/export.log" || die "room missing"
+if grep -Eq 'Storing File: res://(main\.tscn|commitment/tests/|tools/play/)' "$work/export.log"; then
+  die "unexpected scene or probe in practice export"
+fi
+mkdir "$bundle/licenses"
+cp "$stage/assets/fonts/"{Inter,SourceSerif4}-OFL.txt "$stage/licenses/godot.txt" "$bundle/licenses/"
+cp "$stage/addons/gdUnit4/LICENSE" "$bundle/licenses/gdUnit4-LICENSE.txt"
+fixture="$(sed -n 's/^const REVISION := "\(.*\)"/\1/p' "$stage/commitment/practice.gd")"
+seed="$(sed -n 's/^const SEED := //p' "$stage/commitment/practice.gd")"
+[[ -n "$fixture" && -n "$seed" ]] || die "fixture metadata missing"
+cat >"$bundle/README.txt" <<EOF
+The Descent | Build 1 | Practice
+Private, unsigned Windows x64 playtest. Extract the ZIP and run Commitment.exe.
+No account, server, save or installation needed.
+
+Left-click grunts in order. Move a strike earlier with the up arrow on its row.
+Use the cross to remove one, Backspace to undo or Clear to start over.
+Enter or Commit plays the chart. Right-click with an empty chart for one strike.
+R or Retry restarts. Starter and Floor five each start a fresh attempt.
+Floor five adds 20 Dexterity and 1 Strength. Enemies hold still and do not react.
+Close the window to exit.
+
+Commit $revision
+Godot $version
+Fixture $fixture
+Seed $seed
+EOF
+
+archive=commitment-b1-windows-x64.zip
+mkdir "$work/verified"
+(
+  cd "$bundle"
+  if command -v zip >/dev/null; then
+    zip -qr "$work/verified/$archive" .
+  else
+    "$(cygpath -u "$WINDIR")/System32/tar.exe" -a -cf "$work/verified/$archive" \
+      Commitment.exe README.txt licenses
+  fi
+)
+(
+  cd "$work/verified"
+  unzip -tq "$archive"
+  sha256sum "$archive" >"$archive.sha256"
+  sha256sum -c "$archive.sha256"
+)
+require_clean
+destination="$out/b1-$short"
+[[ ! -e "$destination" ]] || die "retaining existing build at $destination"
+mv "$work/verified" "$destination"
+printf 'Verified archive: %s/%s\n' "$destination" "$archive"

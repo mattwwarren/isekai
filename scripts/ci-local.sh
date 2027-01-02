@@ -107,6 +107,7 @@ run_game_job() {
       run_step game "Headless smoke script" -- env XDG_DATA_HOME="${GODOT_DATA_HOME}" "${GODOT}" --headless --path game -s smoke_test.gd &&
       run_step game "Godot user data dir tests" -- env GODOT="${GODOT}" bash "${REPO_ROOT}/scripts/test-godot-user-dir.sh" &&
       run_step game "gdUnit4" -- env GODOT="${GODOT}" "${REPO_ROOT}/scripts/game-tests.sh" &&
+      run_step game "Commitment practice room" -- env GODOT="${GODOT}" "${REPO_ROOT}/scripts/build-commitment.sh" verify &&
       run_step game "Full-run gameplay integration" -- "${REPO_ROOT}/scripts/gameplay-test.sh" &&
       run_step game "Contract fixture matrix" -- env XDG_DATA_HOME="${GODOT_DATA_HOME}" "${GODOT}" --headless --path game -s contract_matrix_dump.gd &&
       run_step game "ruff check contract/scripts" -- uv tool run ruff check contract/scripts &&
