@@ -8,6 +8,11 @@ const ACTIVE_WAVE := "active-wave-2"
 const APPROACH := "approach-2"
 const LATE := "late-2"
 const BROKEN := "route-2"
+const CHARGE := "charge-3"
+const WAITING := "wait-3"
+const SPACED := "spaced-3"
+const DUEL := "duel-3"
+const DEFENSE := {CHARGE: "Charge", SPACED: "Spaced", WAITING: "Waiting", DUEL: "Duel"}
 const INTERCEPT_SEED := 3
 const ROUTE_SEED := 23
 const RANK := "ABCDEFGHI"
@@ -93,6 +98,15 @@ static func active(fixture := APPROACH, specialist := false, revision := 1) -> D
 		state.carry = {}
 		state.positions.A = Vector2(-32, 0)
 		state.positions.D = Vector2(96, 40)
+	state.mastery = false
+	state.ordinal = 0
+	if fixture in DEFENSE:
+		# Keep both participants standing for the return comparison.
+		state.positions = {"A": Vector2(-96, 0), "C": Vector2(96, 0)}
+		state.hp = {"A": 80.0, "C": 80.0}
+		if fixture in [WAITING, DUEL]:
+			state.positions = {"A": Vector2(-64 if fixture == DUEL else -128, 0)}
+			state.hp = {"A": 80.0}
 	state.sight = MovementParams.new().perception_range
 	state.aggro = EnemyParams.new().aggro_range
 	state.speed = 1.0

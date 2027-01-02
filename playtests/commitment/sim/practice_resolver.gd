@@ -19,6 +19,7 @@ var _damage := 0.0
 var _active := false
 var _pools := {}
 var _spent := {}
+var _defense: PreparedDefense
 var _drift := {}
 var _visible := {}
 var _fallen := {}
@@ -39,6 +40,7 @@ func _init(initial := {}, phases := {}) -> void:
 		_ordinals[id] = _pending[id].ordinal
 	_active = _state.incoming
 	if _active:
+		_defense = PreparedDefense.new(_state)
 		_obstacles = _state.obstacles
 		_visible = PracticeAim.perceived(_state)
 		for id: String in _state.hp.keys() + [_state.actor]:
@@ -69,12 +71,34 @@ func snapshot() -> Dictionary:
 	if not _visible.is_empty():
 		fastest = mini(fastest, WavePolicy.interval(_state))
 	view.pace = float(fastest) / _duration(ActorAttributes.NEUTRAL + DEX_PER_DOUBLING)
-	view.carry.erase("recognized")
-	view.carry.erase("cost")
+	view.openings = _defense.held()
+	view.ready = _defense.ready(view.actor, view.carry)
+	view.carry = _defense.carry(view.carry)
 	view.locked = []
+	if view.ready > view.carry.get("end", view.tick):
+		var delay := {
+			"kind": "stagger",
+			"start": view.carry.get("end", view.tick),
+			"end": view.ready,
+			"from": view.player,
+			"to": view.player,
+			"locked": true
+		}
+		if view.carry.is_empty():
+			view.carry = delay
+		else:
+			view.locked.append(delay)
 	var origin: Vector2 = view.carry.get("to", view.player)
+	var drift: int = _drift.get(view.actor, 0)
 	for action: Dictionary in _charts[view.actor]:
+		if action.kind == "reserve" and action.end <= view.ready:
+			continue
 		var mark := _schedule(action, origin, view.ready, view.dex, true)
+		if mark.kind == "strike":
+			mark.reach = ImpactBatch.reach(drift > 0)
+			PracticeAim.begin(mark)
+		if action.kind != "reserve":
+			drift -= 1
 		mark.locked = true
 		view.locked.append(mark)
 		view.ready = mark.end
@@ -90,10 +114,13 @@ func _open() -> void:
 			if _state.hp[id] <= 0:
 				continue
 			var pending: Dictionary = _pending.get(id, {})
-			var ready: int = pending.get("end", _state.tick)
+			var ready := _defense.ready(id, pending)
 			var origin: Vector2 = pending.get("to", _state.positions[id])
 			for locked: Dictionary in _charts[id]:
-				ready += locked.get("ticks", WavePolicy.interval(_state))
+				if locked.kind == "reserve":
+					ready = maxi(ready, locked.end)
+				else:
+					ready += locked.get("ticks", WavePolicy.interval(_state))
 				origin = _destination(origin, locked)
 			_charts[id].append_array(WavePolicy.active(_state, id, ready, origin))
 		return
@@ -140,7 +167,10 @@ func preview(state: Dictionary, chart: Dictionary) -> Dictionary:
 	var origin: Vector2 = carry.get("to", state.get("player", Vector2.ZERO))
 	var ready := start
 	var exposure := 0 if carry.is_empty() else _exposure(state, carry)
+	var drift: int = _drift.get(state.actor, 0)
 	for locked: Dictionary in state.get("locked", []):
+		if locked.kind not in ["reserve", "stagger"]:
+			drift -= 1
 		origin = locked.to
 		exposure += _exposure(state, locked)
 	if reason.is_empty():
@@ -148,17 +178,21 @@ func preview(state: Dictionary, chart: Dictionary) -> Dictionary:
 		if chart.has("targets"):
 			actions = chart.targets.map(func(id): return {"kind": "strike", "target": id})
 		for action: Dictionary in actions:
+			if action.kind == "reserve" and action.span > state.tick + Practice.WINDOW - start:
+				reason = "Reservation exceeds remaining window."
+				marks.clear()
+				break
 			var mark := _schedule(action, origin, start, state.dex, _active)
 			if _active:
 				mark.window = state.window
-				if marks.is_empty():
+				if marks.is_empty() or mark.kind == "reserve":
 					mark.section = "always"
 				if mark.kind == "strike":
 					mark.last = mark.get("point", state.positions.get(mark.get("target", "")))
-					mark.reach = ImpactBatch.reach(
-						_drift.get(state.actor, 0) > marks.size() + state.locked.size()
-					)
+					mark.reach = ImpactBatch.reach(drift > 0)
 					PracticeAim.begin(mark)
+				if mark.kind != "reserve":
+					drift -= 1
 				if mark.get("section") == "reached":
 					mark.required = origin
 			mark.outside = start >= state.tick + Practice.WINDOW
@@ -203,6 +237,9 @@ static func _schedule(
 				mark.end = (
 					start + roundi(lerpf(Practice.STEP_TICKS, Practice.FAST_STEP_TICKS, progress))
 				)
+		"reserve":
+			mark.start = action.get("start", start)
+			mark.end = mark.start + action.span
 		"wait":
 			mark.end = start + Practice.WAIT_TICKS
 	assert(mark.end > start)
@@ -266,7 +303,7 @@ static func _validate(state: Dictionary, chart: Dictionary) -> String:
 				or action.section not in ["always", "reached"]
 			):
 				return "Unknown section."
-			if action.section == "reached" and not after_step:
+			if action.section == "reached" and (not after_step or action.kind == "reserve"):
 				return "If reached needs a step first."
 			action = action.duplicate()
 			action.erase("section")
@@ -293,6 +330,8 @@ static func _legal(action: Dictionary, state: Dictionary) -> bool:
 				and action.get("direction") is Vector2i
 				and Practice.DIRECTIONS.has(action.direction)
 			)
+		"reserve":
+			return state.incoming and PreparedDefense.legal(action)
 		"wait":
 			return action.size() == 1
 	return false
@@ -332,9 +371,9 @@ func _run(marks: Array, trace: Array) -> void:
 		_charts[_state.actor] = marks.duplicate(true)
 	_start_due(trace)
 	while _state.tick < close:
-		var tick := close
+		var tick := _defense.next_tick(close) if _active else close
 		for action: Dictionary in _pending.values():
-			for field in ["end", "release", "impact"]:
+			for field in ["end", "release", "impact", "effective"]:
 				if action.get(field, -1) > _state.tick:
 					tick = mini(tick, action[field])
 		assert(tick > _state.tick)
@@ -350,6 +389,8 @@ func _run(marks: Array, trace: Array) -> void:
 		_settle(trace)
 		if _active:
 			_observe(trace)
+			_defense.advance()
+			_evidence(trace)
 			_exchange(trace)
 			if _state.player_hp <= 0:
 				_state.terminal = "defeat"
@@ -365,6 +406,8 @@ func _run(marks: Array, trace: Array) -> void:
 			_active
 			and _state.hp.values().max() <= 0
 			and not _pending.has(_state.actor)
+			and not _defense.bookings.has(_state.actor)
+			and not _defense.stagger.has(_state.actor)
 			and _charts[_state.actor].is_empty()
 		):
 			_state.terminal = "clear"
@@ -386,7 +429,12 @@ func _start_due(trace: Array) -> void:
 		var own: bool = id == _state.actor
 		var origin: Vector2 = _state.get("player", Vector2.ZERO) if own else _state.positions[id]
 		if _active:
-			_begin(id, origin, trace)
+			if _defense.stagger.has(id):
+				continue
+			while not _charts[id].is_empty() and not _pending.has(id):
+				if _defense.bookings.has(id) and not _charts[id].front().has("returning"):
+					break
+				_begin(id, origin, trace)
 			continue
 		var action: Dictionary = _charts[id].pop_front()
 		if own:
@@ -402,6 +450,29 @@ func _start_due(trace: Array) -> void:
 		_pending[id] = action
 		if own:
 			_pay(action, trace)
+
+	if _active:
+		var chosen := _defense.claims(_pending)
+		_evidence(trace)
+		for id: String in chosen:
+			_launch(id, chosen[id], trace)
+			_defense.triggered(id, chosen[id])
+		_evidence(trace)
+
+
+func _evidence(trace: Array) -> void:
+	for event: Dictionary in _defense.events:
+		var id: String = event.id
+		var row := _witness(id, event.action, event.phase, PracticeAim.position(_state, id))
+		row.merge(event.data, true)
+		if id != _state.actor and row.ordinal == 0:
+			row.start = _state.tick
+			row.end = _state.tick
+		for key in ["opponent", "striker"]:
+			if row.has(key) and row[key] != _state.actor and not _visible.has(row[key]):
+				row[key] = "unseen"
+		_publish(trace, row, event.action)
+	_defense.events.clear()
 
 
 func _pay(action: Dictionary, trace: Array) -> void:
@@ -454,6 +525,10 @@ func _settle(trace: Array) -> void:
 		var action: Dictionary = _pending[id]
 		if action.kind == "step":
 			paths[id] = action
+		if action.kind == "dodge" and action.cost > 0 and action.effective >= _state.tick:
+			paths[id] = action.merged({"end": action.effective}, true)
+			if action.effective == _state.tick:
+				arrivals.append(id)
 		if action.end == _state.tick:
 			if action.kind == "strike" and not _active:
 				_pending.erase(id)
@@ -468,6 +543,10 @@ func _settle(trace: Array) -> void:
 		var action: Dictionary = _pending[id]
 		var reason: String = _blocked.get(id, "")
 		var position: Vector2 = action.to if reason.is_empty() else action.from
+		if action.kind == "dodge":
+			if action.end == _state.tick:
+				position = PracticeAim.position(_state, id)
+			action.to = position
 		if id == _state.actor:
 			_state.player = position
 		else:
@@ -479,11 +558,19 @@ func _settle(trace: Array) -> void:
 		var position: Vector2 = PracticeAim.position(_state, id)
 		var phase := "arrival"
 		var outcome := "moved" if reason.is_empty() else "blocked"
+		var landing: bool = action.kind == "dodge" and action.effective == _state.tick
+		var response: bool = action.has("response") or action.has("integrated")
 		if _active:
-			_spent.erase(id)
+			if not response:
+				_spent.erase(id)
 			if action.has("stumbled"):
 				_state.status.erase(id)
-		if action.kind == "wait":
+			if not landing:
+				_defense.recovered(id, action)
+		if response and not landing:
+			phase = "recovery"
+			outcome = "recovered"
+		elif action.kind == "wait":
 			phase = "wait"
 			outcome = "wait"
 		elif action.kind == "strike":
@@ -499,7 +586,8 @@ func _settle(trace: Array) -> void:
 				_publish(trace, row, action)
 		else:
 			trace.append(row)
-		_pending.erase(id)
+		if not landing:
+			_pending.erase(id)
 		_blocked.erase(id)
 
 
@@ -599,6 +687,12 @@ func _begin(id: String, origin: Vector2, trace: Array) -> void:
 		if queue.is_empty():
 			return
 		intent = queue.pop_front()
+	if intent.kind == "reserve":
+		_defense.book(id, intent)
+		if own:
+			_state.ready = _defense.ready(id, {})
+		_evidence(trace)
+		return
 	var action := _schedule(intent, origin, _state.tick, _state.dex, true)
 	if not own:
 		var duration: int = intent.get("ticks", WavePolicy.interval(_state))
@@ -607,32 +701,50 @@ func _begin(id: String, origin: Vector2, trace: Array) -> void:
 		if action.kind == "strike":
 			action.impact = action.start + roundi(duration * WINDUP)
 			action.release = action.impact - 1
-	action.ordinal = int(_ordinals.get(id, 0)) + 1
-	_ordinals[id] = action.ordinal
+	_launch(id, action, trace)
+
+
+func _launch(id: String, action: Dictionary, trace: Array) -> void:
+	var own: bool = id == _state.actor
+	var integrated: bool = action.has("integrated")
+	if not integrated:
+		action.ordinal = int(_ordinals.get(id, 0)) + 1
+		_ordinals[id] = action.ordinal
+		action.cost = 0.0
+		if action.kind in ["strike", "parry", "dodge"]:
+			var pool: PoolArithmetic = _pools[id]
+			var price := Practice.PARAMS.get_spec(action.kind).cost
+			if pool.can_spend(price):
+				pool.spend(price)
+				action.cost = price
+	if action.kind == "dodge" and action.cost == 0:
+		action.to = action.from
 	_pending[id] = action
 	if own:
 		_state.ordinal = action.ordinal
-		_state.ready = action.end
-	var pool: PoolArithmetic = _pools[id]
-	action.cost = 0.0
+		_state.ready = _defense.ready(id, action)
 	if action.kind == "strike":
-		var spec := Practice.PARAMS.strike
 		action.reach = ImpactBatch.reach(_drift.get(id, 0) > 0)
 		action.recognized = {}
-		if pool.can_spend(spec.cost):
-			pool.spend(spec.cost)
-			action.cost = spec.cost
-		if own:
+		if own and not integrated:
 			_state.strikes += 1
 		PracticeAim.begin(action)
 		PracticeAim.recognize(_state, id, action)
-	if _drift.get(id, 0) > 0:
+	if not integrated and _drift.get(id, 0) > 0:
 		_drift[id] -= 1
 	if own or (_visible.has(id) and action.kind != "wait"):
-		var row := _witness(id, action, "start", origin)
-		row.cost = action.cost
-		row.outcome = action.kind
-		_publish(trace, row, action)
+		if action.has("returning"):
+			var follow := _witness(id, action, "return", action.from)
+			follow.outcome = "mastery return" if integrated else "return strike"
+			follow.intended = action.target
+			follow.aim = action.aim
+			follow.reach = action.reach
+			_publish(trace, follow, action)
+		if not integrated:
+			var row := _witness(id, action, "start", action.from)
+			row.cost = action.cost
+			row.outcome = action.kind
+			_publish(trace, row, action)
 
 
 func _observe(trace: Array) -> void:
@@ -678,9 +790,12 @@ func _exchange(trace: Array) -> void:
 			_publish(trace, row, action)
 		if action.impact == _state.tick:
 			swings[id] = action
-	if swings.is_empty():
+	var responses := _defense.effective(_pending)
+	if swings.is_empty() and responses.is_empty():
 		return
-	var batch := ImpactBatch.decide(_state, swings, _pools, _spent)
+	var batch := ImpactBatch.decide(
+		_state, swings, _pools, _spent, responses, _defense.openings, _defense.stagger
+	)
 	var defeated := []
 	for id: String in batch.damage:
 		if id == _state.actor:
@@ -706,12 +821,16 @@ func _exchange(trace: Array) -> void:
 		_counter(id, swings[id], batch.rungs[id], trace)
 	for id: String in swings:
 		var action: Dictionary = swings[id]
-		if id == _state.actor:
+		if id == _state.actor and not action.has("integrated"):
 			_state.impacts += 1
 		var hit: Dictionary = batch.hits[id]
 		if id != _state.actor and not _visible.has(id) and hit.target != _state.actor:
 			continue
 		_contact_row(trace, id, action, hit)
+	_defense.settle(batch, responses, swings)
+	if _defense.stagger.has(_state.actor):
+		_state.ready = maxi(_state.ready, _defense.stagger[_state.actor])
+	_evidence(trace)
 	defeated.sort()
 	for id: String in defeated:
 		if id == _state.actor or _visible.has(id):
@@ -722,10 +841,23 @@ func _exchange(trace: Array) -> void:
 			var row := _witness(id, action, "defeat", PracticeAim.position(_state, id))
 			row.outcome = "down"
 			_publish(trace, row, action)
+		_defense.cancel(id)
+		_evidence(trace)
 		_visible.erase(id)
 		_pending.erase(id)
 		_charts[id] = []
 		_blocked.erase(id)
+
+	if _state.player_hp <= 0:
+		return
+	for id: String in batch.grants:
+		if not PracticeAim.alive(_state, id) or responses[id].kind != "parry":
+			continue
+		var follow := _defense.follow(id, responses[id])
+		if follow.has("integrated"):
+			_launch(id, follow, trace)
+		else:
+			_charts[id].push_front(follow)
 
 
 func _contact_row(trace: Array, id: String, action: Dictionary, hit: Dictionary) -> void:
