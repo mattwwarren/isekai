@@ -3,6 +3,7 @@ extends Control
 
 ## Presentation clock only. D-TURN keeps all combat decisions in the resolver.
 signal picked(id: String, quick: bool)
+signal placed(point: Vector2, quick: bool)
 signal landed(event: Dictionary)
 signal finished
 
@@ -18,6 +19,11 @@ const SANS := preload("res://assets/fonts/Inter-Regular.ttf")
 const STRIP_PITCH := 50.0
 const LOG_HEIGHT := 50.0
 
+var place_mode := false
+var _active := false
+var _flashes := []
+var _review := {}
+var _extent := 0.0
 var _wave := false
 var _positions := {}
 var _player := Vector2.ZERO
@@ -42,7 +48,12 @@ func _ready() -> void:
 
 func reset(state: Dictionary) -> void:
 	_tick = state.tick
-	_wave = state.fixture == Practice.WAVE_REVISION
+	_wave = state.fixture != Practice.REVISION
+	_active = state.incoming
+	place_mode = false
+	_extent = state.player_extent
+	_review = {}
+	_flashes.clear()
 	_player = state.get("player", Vector2.ZERO)
 	_positions = state.positions.duplicate()
 	_flash = {}
@@ -54,13 +65,22 @@ func reset(state: Dictionary) -> void:
 	_fit()
 
 
-func show_marks(marks: Array) -> void:
+func review(hit: Dictionary) -> void:
+	_review = hit
+	_fit()
+
+
+func show_marks(marks: Array, keep_evidence := false) -> void:
+	_review = {}
+	if not keep_evidence:
+		_flashes.clear()
 	_marks = marks.duplicate(true)
 	_fit()
 	queue_redraw()
 
 
 func play(trace: Array, start_tick: int, end_tick: int, rate: float = 1.0) -> void:
+	_flashes.clear()
 	_trace = trace.duplicate(true)
 	_marks = []
 	_next = 0
@@ -85,7 +105,9 @@ func _process(delta: float) -> void:
 	while _next < _trace.size() and _tick >= _trace[_next]["tick" if _wave else "impact"]:
 		var event: Dictionary = _trace[_next]
 		_next += 1
-		if event.has("hp"):
+		if _active:
+			_observe(event)
+		elif event.has("hp"):
 			_hp[event.target] = event.hp
 			_flash = event
 		elif event.outcome == "moved":
@@ -99,6 +121,30 @@ func _process(delta: float) -> void:
 	if _tick >= _until:
 		_playing = false
 		finished.emit()
+
+
+func _observe(event: Dictionary) -> void:
+	match event.phase:
+		"sight":
+			if event.outcome == "lost":
+				_hp.erase(event.actor)
+				_positions.erase(event.actor)
+			else:
+				_positions[event.actor] = event.position
+				_hp[event.actor] = event.hp
+		"arrival":
+			if event.actor == "you":
+				_player = event.position
+			else:
+				_positions[event.actor] = event.position
+		"impact":
+			if event.has("hp") and event.target != "you":
+				_hp[event.target] = event.hp
+		"defeat":
+			if event.actor != "you":
+				_hp[event.actor] = 0.0
+	if event.phase in ["release", "impact", "reaction", "rung", "arrival", "defeat"]:
+		_flashes.append(event)
 
 
 func _unit() -> float:
@@ -140,6 +186,10 @@ func _fit() -> void:
 			world = world.expand(_positions[id])
 	for mark: Dictionary in _marks:
 		world = world.expand(mark.to)
+	if not _review.is_empty():
+		world = world.expand(_review.origin).expand(_review.position)
+		if _review.has("observed"):
+			world = world.expand(_review.observed)
 	var field := Rect2(26, 98, size.x - 52, size.y - 124 - LOG_HEIGHT)
 	var zoom := minf(
 		STRIP_PITCH / Practice.SPACING,
@@ -177,6 +227,18 @@ func _pick_at(point: Vector2) -> String:
 func _gui_input(event: InputEvent) -> void:
 	if _playing:
 		return
+	if place_mode and _active:
+		if event is InputEventScreenTouch and event.pressed:
+			placed.emit(_camera.affine_inverse() * event.position, false)
+		elif (
+			event is InputEventMouseButton
+			and event.pressed
+			and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]
+		):
+			placed.emit(
+				_camera.affine_inverse() * event.position, event.button_index == MOUSE_BUTTON_RIGHT
+			)
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			var id := _pick_at(event.position)
@@ -191,7 +253,7 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	if _hp.is_empty() or _unit() <= 0:
+	if (_hp.is_empty() and not _active) or _unit() <= 0:
 		return
 	var center := size * 0.5
 	var u := _unit()
@@ -222,7 +284,7 @@ func _draw_wave() -> void:
 	var numbers := {}
 	var order := 0
 	for mark: Dictionary in _marks:
-		var locked: bool = mark.start < _tick
+		var locked: bool = mark.get("locked", false) or mark.start < _tick
 		if not locked:
 			order += 1
 		var start: Vector2 = _camera * mark.from
@@ -234,8 +296,15 @@ func _draw_wave() -> void:
 		elif mark.kind == "strike":
 			if mark.impact < _tick:
 				continue
-			draw_line(start, target_center(mark.target), Color(tint, 0.6), 2, true)
-			numbers[mark.target] = numbers.get(mark.target, "") + ("•" if locked else str(order))
+			if _active:
+				_arc(start, mark, tint, not locked or mark.release > _tick)
+				draw_circle(_camera * mark.last, 6, tint, false, 2, true)
+			else:
+				draw_line(start, target_center(mark.target), Color(tint, 0.6), 2, true)
+			if mark.has("target"):
+				numbers[mark.target] = (
+					numbers.get(mark.target, "") + ("•" if locked else str(order))
+				)
 	for id: String in _hp:
 		if _hp[id] <= 0:
 			continue
@@ -265,11 +334,60 @@ func _draw_wave() -> void:
 			SANS, point + Vector2(-r, px * 0.36), id, HORIZONTAL_ALIGNMENT_CENTER, 2 * r, px, IVORY
 		)
 	_fighter(hero, radius / 43, "")
+	if _active:
+		_draw_evidence()
 	if _playing and not _flash.is_empty() and _tick - _flash.tick < 170:
 		var point: Vector2 = _camera * _flash.position
 		var color := GOLD if _flash.outcome == Practice.HIT else RED
 		draw_line(hero, point, color, 3, true)
 		draw_circle(point, 20, color, false, 2, true)
+
+
+func _arc(start: Vector2, event: Dictionary, tint: Color, estimate: bool) -> void:
+	var radius: float = (event.reach + _extent) * _camera.get_scale().x
+	var tip: Vector2 = start + event.aim * radius
+	var angle: float = event.aim.angle()
+	if estimate:
+		draw_dashed_line(start, tip, tint, 2, 4)
+	else:
+		draw_line(start, tip, tint, 3, true)
+	draw_arc(start, radius, angle - PracticeAim.TURN, angle + PracticeAim.TURN, 24, tint, 2, true)
+
+
+func _draw_evidence() -> void:
+	if not _review.is_empty():
+		_arc(_camera * _review.origin, _review, GOLD, false)
+		if _review.has("observed"):
+			var center: Vector2 = _camera * _review.observed
+			draw_rect(
+				Rect2(center, Vector2.ZERO).grow(_extent * _camera.get_scale().x), IVORY, false, 2
+			)
+			_word(center, "%s at %d" % [_review.intended, _review.tick])
+		if _review.target:
+			draw_circle(_camera * _review.position, 17, JADE, false, 2, true)
+		return
+	for event: Dictionary in _flashes:
+		if _tick - event.tick > 270:
+			continue
+		var at: Vector2 = _camera * event.position
+		if event.phase == "release":
+			_arc(at, event, GOLD if event.actor == "you" else RED, false)
+		elif event.phase == "impact":
+			var hit: bool = event.outcome == Practice.HIT
+			if event.target == "":
+				at += event.aim * (event.reach + _extent) * _camera.get_scale().x
+			draw_circle(at, 15, JADE if hit else RED, false, 2, true)
+			if event.outcome in [Practice.EMPTY, Practice.SHORTFALL]:
+				_word(at, "Miss" if event.outcome == Practice.EMPTY else "Tired")
+		elif event.phase in ["reaction", "rung", "defeat"] or event.outcome == "blocked":
+			_word(at, event.outcome.capitalize())
+
+
+func _word(at: Vector2, caption: String) -> void:
+	var width := SANS.get_string_size(caption, 0, -1, 13).x + 10
+	var box := Rect2(at - Vector2(width / 2, 36), Vector2(width, 19))
+	draw_rect(box, INK)
+	draw_string(SANS, box.position + Vector2(5, 14), caption, 0, -1, 13, IVORY)
 
 
 func _chamber(center: Vector2, u: float) -> void:

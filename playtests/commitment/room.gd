@@ -18,6 +18,12 @@ var playback_rate := 1.0
 var _sim: PracticeResolver
 var _specialist := false
 var _wave := true
+var _fixture := Practice.WAVE_REVISION
+var _health := 0.0
+var _strikes := 0
+var _cycles := 0
+var _swings := []
+var _review_index := 0
 var _view := {}
 var _log := RichTextLabel.new()
 var _groups := {}
@@ -50,10 +56,13 @@ func _ready() -> void:
 	_log.scroll_following = true
 	_log.focus_mode = FOCUS_NONE
 	arena.picked.connect(editor.select_target)
+	arena.placed.connect(editor.select_point)
+	editor.aim_changed.connect(func(place: bool): arena.place_mode = place)
 	arena.landed.connect(_landed)
 	arena.finished.connect(_finish)
 	editor.changed.connect(_preview)
 	editor.committed.connect(_commit)
+	editor.review_requested.connect(_review_next)
 	editor.retried.connect(_retry)
 	editor.profile_changed.connect(_start)
 	editor.arrangement_changed.connect(_arrange)
@@ -78,7 +87,9 @@ func _layout() -> void:
 	var pad := 8.0 if _compact else 20.0
 	var top := 39.0 if _compact else 74.0
 	var bottom := 6.0 if _compact else 46.0
-	var width := 310.0 if _compact else clampf(size.x * 0.29, 350.0, 420.0)
+	var width := 326.0 if _compact else clampf(size.x * 0.29, 350.0, 420.0)
+	if _compact and state.get("incoming", false):
+		width = 346.0
 	editor.position = Vector2(size.x - width - pad, top)
 	editor.size = Vector2(width, size.y - top - bottom)
 	arena.position = Vector2(pad, top)
@@ -88,10 +99,11 @@ func _layout() -> void:
 	queue_redraw()
 
 
-func _arrange(wave: bool) -> void:
+func _arrange(fixture: String) -> void:
 	if not playing:
-		_wave = wave
-		_retry()
+		_fixture = fixture
+		_wave = fixture != Practice.REVISION
+		_start(true if fixture == Practice.BROKEN else _specialist)
 
 
 func _retry() -> void:
@@ -103,11 +115,21 @@ func _start(specialist: bool) -> void:
 		return
 	_specialist = specialist
 	var revision := int(state.get("revision", 0)) + 1
-	var initial := (
-		Practice.wave(specialist, revision) if _wave else Practice.snapshot(specialist, revision)
-	)
+	var initial: Dictionary
+	match _fixture:
+		Practice.REVISION:
+			initial = Practice.snapshot(specialist, revision)
+		Practice.WAVE_REVISION:
+			initial = Practice.wave(specialist, revision)
+		_:
+			initial = Practice.active(_fixture, specialist, revision)
 	_sim = PracticeResolver.new(initial)
 	state = _sim.snapshot()
+	_health = state.get("player_hp", 0.0)
+	_swings.clear()
+	_strikes = 0
+	_cycles = 0
+	_layout()
 	_living = state.hp.size()
 	_log.visible = false
 	_log.text = ""
@@ -118,8 +140,11 @@ func _start(specialist: bool) -> void:
 	_seen = []
 	_status = "Choose grunts in order"
 	arena.reset(state)
-	editor.reset(specialist, _wave)
-	_preview([])
+	editor.reset(specialist, _fixture)
+	if _fixture == Practice.BROKEN and specialist:
+		editor.route()
+	else:
+		_preview([])
 	queue_redraw()
 
 
@@ -127,19 +152,22 @@ func _preview(targets: Array) -> void:
 	if playing or _cleared:
 		return
 	_view = _sim.preview(state, Practice.chart(state, targets))
+	_view.people = state.hp
 	_marks = _view.marks
 	_seen = []
 	_status = "Choose grunts in order" if targets.is_empty() else "Planned strikes"
 	if _wave:
 		_status = "Plan actions" if targets.is_empty() else "Planned actions"
-		_log.visible = false
+		if not state.incoming:
+			_log.visible = false
 	editor.show_preview(_view)
 	arena.show_marks(_bars())
 	queue_redraw()
 
 
 func _bars() -> Array:
-	return _marks if _view.carry.is_empty() else [_view.carry] + _marks
+	var prefix: Array = [] if _view.carry.is_empty() else [_view.carry]
+	return prefix + state.get("locked", []) + _marks
 
 
 func _commit(targets: Array) -> void:
@@ -153,12 +181,14 @@ func _commit(targets: Array) -> void:
 	editor.set_locked(true)
 	_next = result.state
 	_seen = []
+	_swings.clear()
+	_review_index = 0
 	_groups.clear()
 	_log.text = ""
 	if not _wave:
 		_marks = result.trace
 	_status = "Committed"
-	arena.play(result.trace, state.tick, _next.tick, playback_rate)
+	arena.play(result.trace, state.tick, _next.tick, playback_rate * state.get("pace", 1.0))
 	queue_redraw()
 
 
@@ -172,6 +202,9 @@ func _landed(event: Dictionary) -> void:
 
 
 func _record(event: Dictionary) -> void:
+	if state.incoming:
+		_active_row(event)
+		return
 	if event.phase == "start":
 		return
 	var label: String = event.outcome
@@ -194,18 +227,83 @@ func _record(event: Dictionary) -> void:
 	_log.text = "Observed    " + "     •     ".join(lines)
 
 
+func _active_row(event: Dictionary) -> void:
+	_health = event.player_hp
+	var label: String = event.outcome
+	var own: bool = event.actor == state.actor
+	match event.phase:
+		"start":
+			if own and event.kind == "strike":
+				_strikes += 1
+			label += " starts"
+		"complete":
+			if own:
+				_cycles += 1
+			else:
+				return
+		"defeat":
+			if not own:
+				_living -= 1
+		"sight":
+			_living += 1 if event.outcome == "seen" else -1
+		"release":
+			label = "released at %s (%d°)" % [event.intended, roundi(rad_to_deg(event.aim.angle()))]
+		"impact":
+			if own:
+				_swings.append(event)
+			label = (
+				"%s → %s"
+				% [
+					OUTCOMES.get(event.outcome, event.outcome),
+					event.target if event.target else "air"
+				]
+			)
+			if own and event.has("observed"):
+				label += " · %s at %s" % [event.intended, event.observed]
+		"arrival":
+			label += " at %s" % event.position
+		"rung":
+			if event.delay:
+				label += " +%d ticks" % event.delay
+			if event.outcome == Clash.BACKLASH:
+				label += " · shorter reach for 3 actions"
+	if event.get("damage", 0) > 0:
+		label += " −%.1f HP" % event.damage
+	if event.reason:
+		label += " (%s)" % event.reason
+	if event.get("cost", 0) > 0:
+		label += " −%d Body" % event.cost
+	_log.visible = true
+	_log.text += "%d  %s  %s\n" % [event.tick, event.actor, label]
+
+
 func _finish() -> void:
 	state = _next
 	_body = state.body
-	_cleared = state.hp.values().max() <= 0.0
+	var defeated: bool = state.get("terminal", "") == "defeat"
+	_cleared = not state.terminal.is_empty() if state.incoming else state.hp.values().max() <= 0.0
 	if _wave:
 		_view = _sim.preview(state, Practice.chart(state, []))
 		_marks = []
-		arena.show_marks(_bars())
-	editor.finish(_cleared)
+		arena.show_marks(_bars(), true)
+	editor.finish(_cleared, defeated, not _swings.is_empty())
 	playing = false
 	_status = "Room clear" if _cleared else "Next window"
+	if defeated:
+		_status = "Defeated"
 	queue_redraw()
+
+
+func _review_next() -> void:
+	if playing or _swings.is_empty():
+		return
+	var hit: Dictionary = _swings[_review_index]
+	_review_index = (_review_index + 1) % _swings.size()
+	arena.review(hit)
+	var contact: String = hit.reason if hit.reason else "%s %s" % [hit.outcome, hit.target]
+	editor.review_caption(
+		"%s · Release %d → %d · %s" % [hit.intended, hit.release, hit.tick, contact]
+	)
 
 
 func _process(_delta: float) -> void:
@@ -221,8 +319,23 @@ func _draw() -> void:
 	var y := 26.0 if _compact else 46.0
 	var x := left + (134 if _compact else 206)
 	draw_string(SERIF, Vector2(left, y), "The Descent", 0, -1, 21 if _compact else 33, LIGHT)
-	draw_string(SANS, Vector2(x, y - 1), "◆   PRACTICE", 0, -1, 12 if _compact else 14, GOLD)
-	if _wave:
+	draw_string(
+		SANS,
+		Vector2(x, y - 1),
+		"◆   ACTIVE" if state.incoming else "◆   PRACTICE",
+		0,
+		-1,
+		12 if _compact else 14,
+		GOLD
+	)
+	if state.incoming:
+		var name_text := "Long wave" if _fixture == Practice.ACTIVE_WAVE else "Approach"
+		var counts := (
+			"%s · %d visible · Strikes %d started / %d done"
+			% [name_text, _living, _strikes, _cycles]
+		)
+		draw_string(SANS, Vector2(x + 108, y - 1), counts, 0, -1, 12 if _compact else 15, LIGHT)
+	elif _wave:
 		var reminder := "Long wave  ·  %d/9 alive  ·  Grunts can’t attack or react" % _living
 		draw_string(SANS, Vector2(x + 112, y - 1), reminder, 0, -1, 12 if _compact else 15, LIGHT)
 	else:
@@ -239,6 +352,8 @@ func _draw() -> void:
 		"Window %02d      •      Body %d / %d"
 		% [state.window if _cleared else state.window + 1, floori(_body), Practice.BODY.max_body]
 	)
+	if state.incoming:
+		stats = "HP %d  ·  Body %.1f  ·  Tick %d" % [ceili(_health), _body, arena.elapsed_tick()]
 	draw_string(
 		SANS,
 		Vector2(size.x - left - SANS.get_string_size(stats, 0, -1, 15).x, y),
@@ -306,9 +421,11 @@ func _draw_timeline() -> void:
 func _wave_timeline(x: float, w: float, y: float, px: int) -> void:
 	var summary := "Est. exposure %d ticks   ·   Ready %d" % [_view.exposure, _view.ready]
 	if not _view.carry.is_empty():
-		summary = "Locked to %d   ·   " % _view.carry.end + summary
+		summary = "Locked %d ticks · " % (state.ready - state.tick) + summary
 	if _view.ready > state.tick + Practice.WINDOW:
 		summary += "  (carry)"
+	if state.incoming and _cleared:
+		summary = "Review or retry" if not _swings.is_empty() else "Retry"
 	var available := w - SANS.get_string_size(_status, 0, -1, px).x - 10
 	var font_size := px
 	while font_size > 10 and SANS.get_string_size(summary, 0, -1, font_size).x > available:
@@ -322,7 +439,7 @@ func _wave_timeline(x: float, w: float, y: float, px: int) -> void:
 		var mark: Dictionary = bars[i]
 		if mark.get("outside", false):
 			continue
-		var locked: bool = mark.start < state.tick
+		var locked: bool = mark.get("locked", false) or mark.start < state.tick
 		var first := x + maxi(0, mark.start - state.tick) * scale_x
 		var last := x + mini(Practice.WINDOW, mark.end - state.tick) * scale_x
 		var color := MUTED if locked else (GOLD if mark.kind == "strike" else TEAL)
@@ -333,8 +450,8 @@ func _wave_timeline(x: float, w: float, y: float, px: int) -> void:
 			if mark.impact < state.tick or mark.impact > state.tick + Practice.WINDOW:
 				continue
 			at = x + (mark.impact - state.tick) * scale_x
-			var number := i + 1 if _view.carry.is_empty() else i
-			text = ("•" if locked else str(number)) + mark.target
+			var number := i + 1 - (bars.size() - _marks.size())
+			text = ("•" if locked else str(number)) + mark.get("target", "◎")
 			draw_circle(Vector2(at, y), 5, color)
 		var width := SANS.get_string_size(text, 0, -1, px).x + 6
 		at = clampf(at, x + width / 2, x + w - width / 2)
