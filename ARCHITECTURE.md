@@ -611,6 +611,49 @@ Local action ordinals and ticks leave production fields, including
 turn rules. Production adoption requires separate review.
 See [RFC 0022, development room exception](https://github.com/mattwwarren/isekai/blob/a43cd350cd4268b4f92117e002df05033ce5a32a/docs/rfcs/0022-the-commitment-window.md#resolved-decisions).
 
+**Solo commitment ruleset.** A new solo run may explicitly opt into
+[One Continuous Clock](docs/rfcs/0023-one-continuous-clock.md). Pin its
+rules at creation. Existing runs, default launches and network games keep
+the rules above, including D-ORDER protection. A run cannot switch rules or
+admit a second player under the solo rules. The offline room stays separate.
+The following overrides apply only to these opt-in runs.
+
+The authority collects one private chart per eligible body for the same
+fixed span. Planning freezes the world without a timeout. Exploration,
+pursuit and combat use one integer timeline. Quick input submits a chart.
+Unused time passes. A new observation may stop the next automatic chart,
+never undo the current one. A person can be tracked only within perception,
+reach and remaining adjustment. A place stays fixed. Resolve arrivals,
+then compatible impacts from one snapshot, then consequences. Carry every
+outstanding phase and recovery across boundaries. Neither player priority
+nor presentation orders simultaneous impacts. Spawn speed applies once.
+Capability and effort may change motion duration. Grouping and playback
+expose only witnessed activity (D-CLOCK, D-ORDER, D-SPEED, D-GROUP, D-PACE).
+
+Reach tests contact. An engagement persists through pursuit and unresolved
+hostile work. Losing reach, turning a corner or crossing a room boundary
+cannot rearm a strong blow, grant travel recovery or cancel commitment.
+Account for eligible elapsed ticks once per body, retaining fractions.
+Settling a fight preserves recovery debt. Existing costs, downing choices,
+social outcomes, floor clear and rewards still apply (D-MANA, D-BODYFILL,
+D-BIGBLOW, D-DOWNED, D-SOCIAL, D-POINTPAY).
+
+Prepared responses reserve time and pay on execution. Readiness,
+stumbles and openings use elapsed ticks. A drawn reaction remains
+separate and limited to one between completed ordinary actions
+(D-WINDOW, D-COOLDOWN, D-LADDER, D-OPENING, D-REACT). Count a body's
+ordinary actions separately from windows and instants. Preserve the
+meaning of stored turn counts, effects, chains and motif history
+(D-TICKS, D-WALL). Give simultaneous Events a complete group and stable
+authority order before applying any of them downstream. Replay and recovery
+must preserve costs, effects and credit exactly once.
+
+D-AUTH, D-INPUT, D-VERBS and D-SPLIT still apply. Ship compatible readers
+before enabling writers. Require matching rules, recovery and replay
+support for live records. This decision enables staged solo integration.
+Changing the default or extending commitment to multiplayer requires
+separate review.
+
 ### D-CLOCK — One seeded clock, owned by the authority, for the whole run
 Its unit is a fixed integer tick. Every body has a `speed` and a `next_at`; a
 body that acts is rescheduled at `next_at + BASE_INTERVAL_TICKS / speed`; the
