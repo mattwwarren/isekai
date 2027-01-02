@@ -137,7 +137,10 @@ all outstanding recovery even after the last kill.
   resolution. A window is an input opportunity. An ordinary action is a
   started step, wait, chosen response or verb. Give each a per-body
   ordinal at start. Advance its own-action count once on completion,
-  including a paid miss. Stamp a verb Event with the body's count of
+  including a paid miss. Completion is the end of the motion's own
+  recovery, before any separate stumble or exertion debt. With no recovery,
+  complete after resolving that instant's effects. Advance own-turn expiry
+  at completion before admitting another start. Stamp a verb Event with the body's count of
   completed prior actions. A skipped conditional, rejected input, passive
   recovery or drawn reaction adds no decision. Record spent failed attempts
   separately from skips. Preserve any legacy absence of `actor_turn`.
@@ -196,7 +199,11 @@ Use fixture ticks for repeatability. They set no production tuning.
   at 1,440 and finishes recovery at 1,650. At 1,400 show the remaining
   commitment. After a legal retreat out of the arc at 1,440 resolve a
   paid miss. With no retreat resolve contact. No second cost or start.
-  Reverse submission order and replay at 30 and 60 FPS.
+  Start with zero completed actions and a 350-tick comfortable interval.
+  Both outcomes stamp `actor_turn = 0`. A drawn reaction at 1,500 sees
+  zero. At 1,650 the count becomes one. A one-turn cooldown permits a
+  repeat at 1,650, a two-turn cooldown at 2,000. Reverse submission order
+  and replay at 30 and 60 FPS.
 - **Doorway.** A prepared strong blow misses for range alone. Its stumble
   remains owed through a corner. Two pursuers share the fight. Lose one,
   then both. Verify the second keeps fight accounting active until it
