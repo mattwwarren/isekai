@@ -1,9 +1,15 @@
 class_name Practice
 extends RefCounted
 
-## Local fixture hypotheses. Both arrangements use the same two profiles.
+## Local fixture hypotheses. All arrangements use the same two profiles.
 const REVISION := "practice-1"
 const WAVE_REVISION := "long-wave-1"
+const ACTIVE_WAVE := "active-wave-2"
+const APPROACH := "approach-2"
+const LATE := "late-2"
+const BROKEN := "route-2"
+const INTERCEPT_SEED := 3
+const ROUTE_SEED := 23
 const RANK := "ABCDEFGHI"
 const SPACING := 34.0
 const FRONT_Y := -52.0
@@ -30,6 +36,10 @@ const POSITIONS := {
 
 
 static func snapshot(specialist := false, revision := 1) -> Dictionary:
+	return _fixture(specialist, revision, false)
+
+
+static func _fixture(specialist: bool, revision: int, combat: bool) -> Dictionary:
 	var player: Actor = PLAYER.instantiate()
 	var grunt: Actor = GRUNT.instantiate()
 	var state := {
@@ -49,13 +59,20 @@ static func snapshot(specialist := false, revision := 1) -> Dictionary:
 		"positions": POSITIONS.duplicate(),
 		"hp": {"A": 10.0, "B": 10.0, "C": 10.0, "D": 10.0},
 	}
+	if combat:
+		state.player_hp = player.hp
+		state.notice = player.perception_multiplier()
+		state.grunt_notice = grunt.perception_multiplier()
 	player.free()
 	grunt.free()
 	return state
 
 
 static func wave(specialist := false, revision := 1) -> Dictionary:
-	var state := snapshot(specialist, revision)
+	return _rank(snapshot(specialist, revision))
+
+
+static func _rank(state: Dictionary) -> Dictionary:
 	state.fixture = WAVE_REVISION
 	state.player = Vector2.ZERO
 	state.ready = 0
@@ -66,7 +83,33 @@ static func wave(specialist := false, revision := 1) -> Dictionary:
 	return state
 
 
+static func active(fixture := APPROACH, specialist := false, revision := 1) -> Dictionary:
+	var state := _fixture(specialist, revision, true)
+	if fixture == ACTIVE_WAVE:
+		_rank(state)
+	else:
+		state.player = Vector2.ZERO
+		state.ready = 0
+		state.carry = {}
+		state.positions.A = Vector2(-32, 0)
+		state.positions.D = Vector2(96, 40)
+	state.sight = MovementParams.new().perception_range
+	state.aggro = EnemyParams.new().aggro_range
+	state.speed = 1.0
+	state.obstacles = {}
+	state.status = {}
+	state.fixture = fixture
+	state.incoming = true
+	state.reactions = true
+	state.seed = ROUTE_SEED if fixture == BROKEN else INTERCEPT_SEED
+	state.strikes = 0
+	state.cycles = 0
+	state.impacts = 0
+	state.terminal = ""
+	return state
+
+
 static func chart(state: Dictionary, targets: Array) -> Dictionary:
 	var request := {"actor": state.actor, "window": state.window, "revision": state.revision}
-	request["actions" if state.fixture == WAVE_REVISION else "targets"] = targets.duplicate(true)
+	request["actions" if state.fixture != REVISION else "targets"] = targets.duplicate(true)
 	return request

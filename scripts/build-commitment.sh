@@ -34,6 +34,8 @@ out="$root/builds/commitment"
 mkdir -p "$out"
 work="$(mktemp -d "$out/stage.XXXXXXXX")"
 stage="$work/game"
+# Imports should not write editor preferences into a shared desktop profile.
+editor=(env XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache" "$godot_bin")
 cleanup() {
   if [[ -d "$work" && "$(cd "$work" && pwd -P)" == "$out"/stage.???????? ]]; then
     rm -rf -- "$work"
@@ -71,9 +73,9 @@ run_checked() {
     die "$log failed"
   fi
 }
-"$godot_bin" --headless --path "$stage" --import >"$work/bootstrap.log" 2>&1 ||
+"${editor[@]}" --headless --path "$stage" --import >"$work/bootstrap.log" 2>&1 ||
   { tail -n 30 "$work/bootstrap.log"; die "initial import failed"; }
-run_checked import.log "$godot_bin" --headless --path "$stage" --import
+run_checked import.log "${editor[@]}" --headless --path "$stage" --import
 
 if [[ "$mode" == preview ]]; then
   "$godot_bin" --path "$stage"
@@ -88,7 +90,7 @@ if git grep -n -i -E 'res://commitment/|playtests/commitment|DescentPracticeB1|P
   die "ordinary project references development room"
 fi
 suites=()
-for name in examples sim editor playback room wave steps; do
+for name in examples sim editor playback room wave steps intercept exchange carry; do
   suites+=(-a "commitment/tests/test_$name.gd")
 done
 # Keep test writes away from the running preview. On Windows the local
@@ -97,13 +99,13 @@ run_checked tests.log env XDG_DATA_HOME="$work/test-data" timeout 120 "$godot_bi
   --headless --path "$stage" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode "${suites[@]}"
 grep -F 'Overall Summary:' "$work/tests.log"
-grep -Fq 'Executed test cases : (34/34)' "$work/tests.log" || die "expected 34 Practice cases"
-grep -Fq 'Executed test suites: (7/7)' "$work/tests.log" || die "expected seven Practice suites"
+grep -Fq 'Executed test cases : (62/62)' "$work/tests.log" || die "expected 62 commitment cases"
+grep -Fq 'Executed test suites: (10/10)' "$work/tests.log" || die "expected ten commitment suites"
 if [[ "$mode" == verify ]]; then exit 0; fi
 
 require_clean
 export_once() {
-  "$godot_bin" --headless --path "$stage" --export-debug "Windows Desktop" \
+  "${editor[@]}" --headless --path "$stage" --export-debug "Windows Desktop" \
     "$bundle/Commitment.exe" >"$work/export.log" 2>&1
 }
 bundle="$work/bundle"
@@ -116,7 +118,7 @@ if [[ "$rc" == 134 || "$rc" == 139 ]]; then
   printf 'Godot export crashed (%s), retrying once in a fresh directory.\n' "$rc" >&2
   bundle="$work/retry"
   mkdir "$bundle"
-  run_checked reimport.log "$godot_bin" --headless --path "$stage" --import
+  run_checked reimport.log "${editor[@]}" --headless --path "$stage" --import
   rc=0
   export_once || rc=$?
 fi
@@ -133,12 +135,23 @@ fi
 mkdir "$bundle/licenses"
 cp "$stage/assets/fonts/"{Inter,SourceSerif4}-OFL.txt "$stage/licenses/godot.txt" "$bundle/licenses/"
 cp "$stage/addons/gdUnit4/LICENSE" "$bundle/licenses/gdUnit4-LICENSE.txt"
-fixture="$(sed -n 's/^const REVISION := "\(.*\)"/\1/p' "$stage/commitment/practice.gd")"
-wave="$(sed -n 's/^const WAVE_REVISION := "\(.*\)"/\1/p' "$stage/commitment/practice.gd")"
-seed="$(sed -n 's/^const SEED := //p' "$stage/commitment/practice.gd")"
-[[ -n "$fixture" && -n "$wave" && -n "$seed" ]] || die "fixture metadata missing"
+fixture_value() {
+  local value
+  value="$(sed -n "s/^const $1 := //p" "$stage/commitment/practice.gd")"
+  [[ -n "$value" ]] || die "missing fixture setting $1"
+  printf '%s' "${value//\"/}"
+}
+fixture="$(fixture_value REVISION)"
+wave="$(fixture_value WAVE_REVISION)"
+seed="$(fixture_value SEED)"
+active="$(fixture_value ACTIVE_WAVE)"
+approach="$(fixture_value APPROACH)"
+late="$(fixture_value LATE)"
+broken="$(fixture_value BROKEN)"
+intercept_seed="$(fixture_value INTERCEPT_SEED)"
+route_seed="$(fixture_value ROUTE_SEED)"
 cat >"$bundle/README.txt" <<EOF
-The Descent | Build 2 A1 | Practice
+The Descent | Build 2 A2 | Commitment Window
 Private, unsigned Windows x64 playtest. Extract the ZIP and run Commitment.exe.
 No account, server, save or installation needed.
 
@@ -155,16 +168,37 @@ Enter or Commit plays the chart. Right-click with an empty chart for one strike.
 R or Retry restarts. Starter and Floor five each start a fresh attempt.
 Floor five adds 20 Dexterity and 1 Strength. In both Practice arrangements
 grunts cannot attack or react. No rewards, progression or campaign saves.
+Active wave and Approach enable incoming strikes and paid reactions.
+Choose Floor five, Approach and Person. Chart A, B, D, C. Compare On time
+and One tick late. Tap Review to cycle through swings. Compare release at 839,
+D's position at 840 and contact. Try Place on the field instead, or change
+the order to A, B, C, D. A dashed line is an estimate. A solid arc shows
+release. Reuse copies your last active chart. Remove missing targets.
+
+In Approach choose Broken route. Compare the preset with Always on strike B
+against the same route after tapping Always to select If reached. Continue
+keeps a section going. Always starts another section. Try editing the route.
+Retry restores the setup. Watch the Body charges and time until you're free.
+
+Stop here. Please explain a miss in your own words and show what you'd
+change next. Note any launch issues. Build 3 needs your explicit go-ahead.
 Close the window to exit.
 
 Commit $revision
 Godot $version
 Long wave $wave
 Stationary four $fixture
-Seed $seed
+Practice seed $seed
+Active wave $active and Approach ($approach, $late) seed $intercept_seed
+Broken route $broken seed $route_seed
+1400 ticks per window. Comfortable only. No equipment. Grunt speed 1.
+Strike ticks = round(700 * 2^((50 - Dexterity) / 20)). Wind-up rounds
+to 40% of duration. Turn up to 30 degrees. Release one tick before impact.
+Active step ticks interpolate 420 to 280 over Dexterity 50 to 70, clamped
+and rounded. Wait 280. Grunt step or strike 700. D arrives at 840 or 841.
 EOF
 
-archive=commitment-b2-a1-windows-x64.zip
+archive=commitment-b2-a2-windows-x64.zip
 mkdir "$work/verified"
 (
   cd "$bundle"
@@ -182,7 +216,7 @@ mkdir "$work/verified"
   sha256sum -c "$archive.sha256"
 )
 require_clean
-destination="$out/b2-a1-$short"
+destination="$out/b2-a2-$short"
 [[ ! -e "$destination" ]] || die "retaining existing build at $destination"
 mv "$work/verified" "$destination"
 printf 'Verified archive: %s/%s\n' "$destination" "$archive"

@@ -3,7 +3,9 @@ extends Control
 
 signal changed(targets: Array)
 signal committed(targets: Array)
-signal arrangement_changed(wave: bool)
+signal arrangement_changed(fixture: String)
+signal aim_changed(place: bool)
+signal review_requested
 signal retried
 signal profile_changed(specialist: bool)
 
@@ -22,11 +24,22 @@ var _valid := false
 var _outside := false
 var _specialist := false
 var _finished := false
+var _has_swings := false
 var _cleared := false
 var _column := VBoxContainer.new()
 var _wave := false
-var _long_wave: Button
-var _stationary: Button
+var _fixture := Practice.REVISION
+var _active := false
+var _choices := {}
+var _variants: HBoxContainer
+var _aim: HBoxContainer
+var _person: Button
+var _place: Button
+var _reuse: Button
+var _review: Button
+var _previous := []
+var _people := {}
+var _at_place := false
 var _movement: HBoxContainer
 var _starter: Button
 var _floor: Button
@@ -48,14 +61,24 @@ func _ready() -> void:
 	add_child(_column)
 	_column.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	var arrangements := _bar()
-	_long_wave = _button(arrangements, "Long wave", func(): arrangement_changed.emit(true))
-	_long_wave.name = "LongWave"
-	_stationary = _button(arrangements, "Stationary four", func(): arrangement_changed.emit(false))
-	_stationary.name = "StationaryFour"
+	arrangements.add_theme_constant_override("separation", 2)
+	_choice(arrangements, "Long wave", "LongWave", Practice.WAVE_REVISION)
+	_choice(arrangements, "Stationary", "StationaryFour", Practice.REVISION)
+	_choice(arrangements, "Active wave", "ActiveWave", Practice.ACTIVE_WAVE)
+	_choice(arrangements, "Approach", "Approach", Practice.APPROACH)
+	_variants = _bar()
+	_choice(_variants, "On time", "OnTime", Practice.APPROACH)
+	_choice(_variants, "One tick late", "Late", Practice.LATE)
+	_choice(_variants, "Broken route", "BrokenRoute", Practice.BROKEN)
 	var profiles := _bar()
 	_starter = _button(profiles, "Starter", func(): profile_changed.emit(false))
 	_floor = _button(profiles, "Floor five  +20 Dex +1 Str", func(): profile_changed.emit(true))
 	_floor.name = "FloorFive"
+	_aim = _bar()
+	_person = _button(_aim, "Person", _mode.bind(false))
+	_place = _button(_aim, "Place", _mode.bind(true))
+	_reuse = _button(_aim, "Reuse", _restore)
+	_review = _button(_aim, "Review", func(): review_requested.emit())
 	_movement = _bar()
 	_movement.add_theme_constant_override("separation", 3)
 	for direction: Vector2i in Practice.DIRECTIONS:
@@ -107,7 +130,10 @@ func _layout() -> void:
 	_column.add_theme_constant_override("separation", 3 if compact else 12)
 	_heading.add_theme_font_size_override("font_size", 19 if compact else 23)
 	_rows.add_theme_constant_override("separation", 2 if compact else 10)
-	_commit_button.custom_minimum_size.y = 36 if compact else 50
+	for button: Button in _column.find_children("*", "Button", true, false):
+		if button.get_parent().get_parent() != _rows:
+			button.custom_minimum_size.y = 27 if compact and _active else 32
+	_commit_button.custom_minimum_size.y = 32 if compact else 50
 
 
 func _highlight(selected: Button, other: Button) -> void:
@@ -119,26 +145,73 @@ func _highlight(selected: Button, other: Button) -> void:
 	)
 
 
-func reset(specialist: bool, wave := false) -> void:
+func _choice(bar: HBoxContainer, caption: String, key: String, fixture: String) -> void:
+	var button := _button(bar, caption, func(): arrangement_changed.emit(fixture))
+	button.name = key
+	button.add_theme_font_size_override("font_size", 12)
+	_choices[button] = fixture
+
+
+func _mode(place: bool) -> void:
+	if _locked or _cleared:
+		return
+	_at_place = place
+	aim_changed.emit(place)
+	set_locked(false)
+
+
+func _restore() -> void:
+	if _reuse.disabled:
+		return
+	_targets = _previous.duplicate(true)
+	_finished = false
+	changed.emit(_targets.duplicate(true))
+
+
+func select_point(point: Vector2, quick: bool) -> void:
+	if _active and _at_place and (not quick or _targets.is_empty()):
+		_append({"kind": "strike", "point": point}, quick)
+
+
+func reset(specialist: bool, fixture := Practice.REVISION) -> void:
 	_specialist = specialist
-	_wave = wave
+	_wave = fixture != Practice.REVISION
+	_active = fixture not in [Practice.REVISION, Practice.WAVE_REVISION]
+	_fixture = fixture
+	_at_place = false
+	_variants.visible = fixture in [Practice.APPROACH, Practice.LATE, Practice.BROKEN]
+	_aim.visible = _active
 	_highlight(_floor if specialist else _starter, _starter if specialist else _floor)
-	_highlight(_long_wave if wave else _stationary, _stationary if wave else _long_wave)
 	_empty.text = (
 		"Tap or click A–I to add a strike.\nAdd a step or Wait, then commit."
-		if wave
+		if _wave
 		else "Click a target to add a strike.\nChoose more in order, then commit."
 	)
-	_movement.visible = wave
+	_movement.visible = _wave
+	if _active:
+		_empty.text = "Person follows a badge or fighter.\nPlace fixes a line through a field tap."
 	_targets.clear()
 	_finished = false
 	_cleared = false
 	_locked = false
 	show_preview({"marks": [], "valid": false, "reason": ""})
+	_layout()
+
+
+func route() -> void:
+	if _locked or _fixture != Practice.BROKEN:
+		return
+	_targets = [
+		{"kind": "strike", "target": "A"},
+		{"kind": "step", "direction": Vector2i.LEFT},
+		{"kind": "strike", "target": "B", "section": "always"},
+		{"kind": "wait", "section": "always"}
+	]
+	changed.emit(_targets.duplicate(true))
 
 
 func select_target(id: String, quick: bool) -> void:
-	if quick and not _targets.is_empty():
+	if _at_place or (quick and not _targets.is_empty()):
 		return
 	_append({"kind": "strike", "target": id} if _wave else id, quick)
 
@@ -156,19 +229,31 @@ func _append(entry: Variant, quick := false) -> void:
 func show_preview(view: Dictionary) -> void:
 	_valid = view.valid
 	_outside = false
-	_heading.text = "Action order" if _wave else "Strike order"
+	_heading.text = "Plan" if _active else ("Action order" if _wave else "Strike order")
+	_people = view.get("people", {})
 	for row in _rows.get_children():
 		_rows.remove_child(row)
 		row.queue_free()
+	if _active and view.marks.is_empty():
+		for i in _targets.size():
+			_add_row(
+				i,
+				_targets[i].merged(
+					{"start": 0, "end": 0, "impact": 0, "outside": false, "invalid": true}
+				)
+			)
 	for i in view.marks.size():
 		_outside = _outside or view.marks[i].outside
 		_add_row(i, view.marks[i])
 	_empty.visible = _targets.is_empty()
 	_rows.get_parent().visible = not _empty.visible
 	if _empty.visible:
-		_message("Right-click a target to strike once.", SOFT)
+		_message(
+			"Right-click for a quick strike." if not _at_place else "Tap field to aim at a place.",
+			SOFT
+		)
 	elif _valid:
-		_message("Ready to commit.", TEAL)
+		_message("Tap section to change its condition." if _active else "Ready to commit.", TEAL)
 	else:
 		_message(view.reason, WARN)
 	set_locked(_locked)
@@ -176,8 +261,13 @@ func show_preview(view: Dictionary) -> void:
 
 func set_locked(value: bool) -> void:
 	_locked = value
-	_long_wave.disabled = value or _wave
-	_stationary.disabled = value or not _wave
+	for choice: Button in _choices:
+		choice.disabled = value or _choices[choice] == _fixture
+	_person.disabled = value or _cleared or not _at_place
+	_place.disabled = value or _cleared or _at_place
+	_reuse.disabled = value or _cleared or _previous.is_empty()
+	_review.disabled = value or not _finished or not _has_swings
+	_highlight(_place if _at_place else _person, _person if _at_place else _place)
 	for button: Button in _movement.get_children():
 		button.disabled = value or _outside or _cleared
 	_starter.disabled = value or not _specialist
@@ -192,12 +282,16 @@ func set_locked(value: bool) -> void:
 		_message("Playing actions…" if _wave else "Playing strikes…", BRASS)
 
 
-func finish(cleared: bool) -> void:
+func finish(cleared: bool, defeated := false, has_swings := false) -> void:
 	_targets.clear()
 	_finished = true
+	_has_swings = has_swings
 	_cleared = cleared
 	set_locked(false)
-	_heading.text = "Last actions" if _wave else "Last strikes"
+	_heading.text = "Last plan" if _active else ("Last actions" if _wave else "Last strikes")
+	if defeated:
+		_message("Defeated. Review or retry.", WARN)
+		return
 	_message(
 		(
 			"Room clear. Retry to play again."
@@ -206,6 +300,10 @@ func finish(cleared: bool) -> void:
 		),
 		TEAL
 	)
+
+
+func review_caption(text: String) -> void:
+	_message(text, BRASS)
 
 
 func _input(event: InputEvent) -> void:
@@ -228,6 +326,8 @@ func _input(event: InputEvent) -> void:
 
 func _commit() -> void:
 	if not _commit_button.disabled:
+		if _active:
+			_previous = _targets.duplicate(true)
 		committed.emit(_targets.duplicate(true))
 
 
@@ -237,18 +337,42 @@ func _undo() -> void:
 
 
 func _remove(index: int) -> void:
+	if _locked or _finished:
+		return
 	_targets.remove_at(index)
 	changed.emit(_targets.duplicate(true))
 
 
 func _clear() -> void:
+	if _locked or _finished:
+		return
 	_targets.clear()
 	changed.emit([])
 
 
 func _earlier(index: int) -> void:
+	if _locked or _finished:
+		return
 	var target: Variant = _targets.pop_at(index)
 	_targets.insert(index - 1, target)
+	changed.emit(_targets.duplicate(true))
+
+
+func _section(index: int) -> void:
+	if _locked or _finished:
+		return
+	var entry: Dictionary = _targets[index]
+	var reached: bool = index > 0 and _targets[index - 1].kind == "step"
+	match entry.get("section", ""):
+		"always":
+			if reached:
+				entry.section = "reached"
+			else:
+				entry.erase("section")
+		"reached":
+			entry.erase("section")
+		_:
+			entry.section = "always"
 	changed.emit(_targets.duplicate(true))
 
 
@@ -263,15 +387,27 @@ func _add_row(index: int, mark: Dictionary) -> void:
 	var caption := "Wait"
 	var detail := "Start %d   ·   End %d" % [mark.start, mark.end]
 	if mark.kind == "strike":
-		caption = "Strike %s" % mark.target
+		caption = "Strike %s" % mark.get("target", "Place")
+		if _active and mark.has("target") and _people.get(mark.target, 0.0) <= 0:
+			caption = "%s missing" % mark.target
+			color = WARN
 		detail = "Start %d   ·   Impact %d   ·   End %d" % [mark.start, mark.impact, mark.end]
 	elif mark.kind == "step":
 		caption = Practice.DIRECTIONS[mark.direction]
-	var target := _label(row, caption, 15, IVORY)
+	var target := _label(row, caption, 13 if _active else 15, color if _active else IVORY)
+	if _active and index > 0:
+		var label: String = {"reached": "If reached", "always": "Always", "": "Continue"}[mark.get(
+			"section", ""
+		)]
+		var section := _button(row, label, _section.bind(index))
+		section.name = "Section%d" % (index + 1)
+		section.add_theme_font_size_override("font_size", 12)
+		section.tooltip_text = "Cycle section. If reached requires the preceding step."
+		section.size_flags_horizontal = SIZE_SHRINK_END
 	target.tooltip_text = detail
-	if _wave and not mark.outside:
+	if _wave and not mark.outside and not mark.has("invalid"):
 		var time := "Impact %d" % mark.impact if mark.has("impact") else "Start %d" % mark.start
-		_label(row, time, 12, SOFT)
+		_label(row, str(mark.get("impact", mark.start)) if _active else time, 12, SOFT)
 	target.mouse_filter = MOUSE_FILTER_STOP
 	if mark.outside:
 		_label(row, "Outside", 13, color)
@@ -342,6 +478,6 @@ func _style(fill: Color, line: Color) -> StyleBoxFlat:
 	style.border_color = line
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(4)
-	style.content_margin_left = 8
-	style.content_margin_right = 8
+	style.content_margin_left = 5
+	style.content_margin_right = 5
 	return style

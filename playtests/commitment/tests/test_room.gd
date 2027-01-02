@@ -1,5 +1,6 @@
 extends GdUnitTestSuite
 
+const S := preload("res://commitment/tests/commitment_support.gd")
 const ROOM := preload("res://commitment/room.tscn")
 
 var _room: Control
@@ -262,3 +263,156 @@ func test_wave_retry_profiles_and_stationary_control() -> void:
 	assert_bool(multiplayer.multiplayer_peer is OfflineMultiplayerPeer).is_true()
 	assert_bool(OracleLink.is_active()).is_false()
 	assert_array(EventSink.events()).is_empty()
+
+
+func _compare_active(rate: float) -> Dictionary:
+	var sim := PracticeResolver.new(
+		Practice.active(_room.state.fixture, true, _room.state.revision)
+	)
+	var expected := S.play(sim, _room.editor._targets)
+	_observed.clear()
+	_room.playback_rate = rate
+	_press("Commit")
+	assert_bool(_room.playing).is_true()
+	_room.arena._process(0.1 / rate)
+	assert_bool(_room._log.text.contains("released")).is_false()
+	var frozen: Array = _room.editor._targets.duplicate(true)
+	_pick("A")
+	_press("Clear")
+	assert_array(_room.editor._targets).is_equal(frozen)
+	_room.arena._process(2.0 / rate)
+	assert_array(_observed).is_equal(expected.trace)
+	assert_dict(_room.state).is_equal(expected.state)
+	return expected
+
+
+func test_active_approach_controls_and_trade() -> void:
+	_press("FloorFive")
+	_press("Approach")
+	for setup in ["OnTime", "Late", "OnTime"]:
+		_press(setup)
+		_press("Person")
+		var ids := ["A", "B", "D", "C"]
+		var trade: bool = setup == "OnTime" and not _observed.is_empty()
+		if trade:
+			ids = ["A", "B", "C", "D"]
+		for id: String in ids:
+			_tap(_room.arena.badge_rect(id).get_center())
+		var result := _compare_active(0.5 if setup == "Late" else 2.0)
+		assert_int(S.own(result, "release")[2].tick).is_equal(839)
+		assert_int(S.rows(result, "arrival")[0].tick).is_equal(841 if setup == "Late" else 840)
+		assert_bool(_room._log.text.contains("839  you  released")).is_true()
+		if trade:
+			var simultaneous := S.rows(result, "impact").filter(func(row): return row.tick == 1190)
+			assert_array(S.column(simultaneous, "actor")).is_equal(["D", "you"])
+		elif setup == "Late":
+			for i in 3:
+				_press("Review")
+			assert_int(_room.arena._review.release).is_equal(839)
+			assert_vector(_room.arena._review.observed).is_equal(Vector2(96, 40))
+			assert_str(_room.arena._review.reason).is_equal("Out of reach")
+			await get_tree().process_frame
+			assert_bool(_room._log.text.contains("miss")).is_true()
+			_press("Reuse")
+			assert_bool(_room.editor._commit_button.disabled).is_true()
+			assert_str(_room.editor._targets[0].target).is_equal("A")
+			_press("Clear")
+		else:
+			assert_int(_room._living).is_zero()
+			assert_bool(_room.editor._commit_button.disabled).is_true()
+		_press("Retry")
+		assert_int(_room.state.tick).is_zero()
+
+
+func test_active_route_at_both_sizes() -> void:
+	_press("Approach")
+	_press("BrokenRoute")
+	for dimensions in [Vector2(844, 390), Vector2(1280, 720)]:
+		_room.size = dimensions
+		for conditional in [false, true]:
+			_press("Retry")
+			if conditional:
+				_press("Section3")
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var panel: Rect2 = _room.editor.get_global_rect()
+			for button: Button in _room.editor.find_children("*", "Button", true, false):
+				if button.is_visible_in_tree():
+					(
+						assert_bool(panel.encloses(button.get_global_rect()))
+						. override_failure_message(button.name)
+						. is_true()
+					)
+					assert_bool(button.size.x >= button.get_minimum_size().x).is_true()
+			var result := _compare_active(2.0)
+			assert_int(S.own(result, "arrival")[0].tick).is_equal(980)
+			assert_vector(result.state.player).is_equal(Vector2.ZERO)
+			assert_int(S.own(result, "skip").size()).is_equal(1 if conditional else 0)
+			assert_int(S.own(result, "start").back().tick).is_equal(980 if conditional else 1330)
+			assert_bool(_room._log.text.contains("Occupied")).is_true()
+			assert_int(_room._log.text.count("counter")).is_equal(1)
+			assert_int(_room._log.text.count("stumble")).is_equal(1)
+			assert_int(_room._log.text.count("−10 Body")).is_equal(1)
+			assert_bool(_room._log.text.contains("pressure")).is_false()
+
+
+func test_place_reuse_edit_and_active_wave() -> void:
+	_press("FloorFive")
+	_press("Approach")
+	_pick("A")
+	_pick("B")
+	_press("Place")
+	_tap(_room.arena._camera * Vector2(64, 40))
+	assert_float(_room._marks[2].point.distance_to(Vector2(64, 40))).is_less(0.01)
+	var result := _compare_active(0.5)
+	assert_str(S.own(result, "impact")[2].target).is_equal("D")
+	_press("Retry")
+	_press("Reuse")
+	_press("Undo")
+	_press("Earlier")
+	assert_str(_room._marks[0].target).is_equal("B")
+	_press("Clear")
+	_press("ActiveWave")
+	_room.arena._process(31.0)
+	assert_int(_room.state.tick).is_zero()
+	_pick("E", true)
+	_room.arena._process(4.0)
+	assert_bool(_room.state.player_hp < 100.0).is_true()
+	assert_bool(multiplayer.multiplayer_peer is OfflineMultiplayerPeer).is_true()
+	assert_bool(OracleLink.is_active()).is_false()
+	assert_array(EventSink.events()).is_empty()
+	_press("LongWave")
+	assert_bool(_room.state.incoming).is_false()
+	_press("StationaryFour")
+	assert_bool(_room.state.reactions).is_false()
+
+
+func test_carry_and_defeat_play_each_instant_once() -> void:
+	_press("FloorFive")
+	_press("Approach")
+	for i in 4:
+		_press("Wait")
+	_pick("A")
+	_press("Commit")
+	_room.arena._process(1.45)
+	assert_int(_room.state.ready).is_equal(1470)
+	assert_int(_room._cycles).is_zero()
+	_press("Wait")
+	_press("Commit")
+	_room.arena._process(0.071)
+	assert_int(_room._cycles).is_equal(1)
+	_room.arena._process(1.5)
+	_press("ActiveWave")
+	for i in 2:
+		if _room._cleared:
+			break
+		_observed.clear()
+		_press("Wait")
+		_press("Commit")
+		_room.arena._process(2.0)
+	assert_str(_room.state.terminal).is_equal("defeat")
+	assert_int(_observed.back().tick).is_equal(_room.state.tick)
+	assert_bool(_room.editor._commit_button.disabled).is_true()
+	assert_bool(_room._log.text.contains("you  down")).is_true()
+	_press("Retry")
+	assert_float(_room.state.player_hp).is_equal(100.0)
