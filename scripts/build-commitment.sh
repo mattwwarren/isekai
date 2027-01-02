@@ -88,7 +88,7 @@ if git grep -n -i -E 'res://commitment/|playtests/commitment|DescentPracticeB1|P
   die "ordinary project references development room"
 fi
 suites=()
-for name in examples sim editor playback room; do
+for name in examples sim editor playback room wave steps; do
   suites+=(-a "commitment/tests/test_$name.gd")
 done
 # Keep test writes away from the running preview. On Windows the local
@@ -97,8 +97,8 @@ run_checked tests.log env XDG_DATA_HOME="$work/test-data" timeout 120 "$godot_bi
   --headless --path "$stage" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd \
   --ignoreHeadlessMode "${suites[@]}"
 grep -F 'Overall Summary:' "$work/tests.log"
-grep -Fq 'Executed test cases : (17/17)' "$work/tests.log" || die "expected 17 Practice cases"
-grep -Fq 'Executed test suites: (5/5)' "$work/tests.log" || die "expected five Practice suites"
+grep -Fq 'Executed test cases : (34/34)' "$work/tests.log" || die "expected 34 Practice cases"
+grep -Fq 'Executed test suites: (7/7)' "$work/tests.log" || die "expected seven Practice suites"
 if [[ "$mode" == verify ]]; then exit 0; fi
 
 require_clean
@@ -134,27 +134,37 @@ mkdir "$bundle/licenses"
 cp "$stage/assets/fonts/"{Inter,SourceSerif4}-OFL.txt "$stage/licenses/godot.txt" "$bundle/licenses/"
 cp "$stage/addons/gdUnit4/LICENSE" "$bundle/licenses/gdUnit4-LICENSE.txt"
 fixture="$(sed -n 's/^const REVISION := "\(.*\)"/\1/p' "$stage/commitment/practice.gd")"
+wave="$(sed -n 's/^const WAVE_REVISION := "\(.*\)"/\1/p' "$stage/commitment/practice.gd")"
 seed="$(sed -n 's/^const SEED := //p' "$stage/commitment/practice.gd")"
-[[ -n "$fixture" && -n "$seed" ]] || die "fixture metadata missing"
+[[ -n "$fixture" && -n "$wave" && -n "$seed" ]] || die "fixture metadata missing"
 cat >"$bundle/README.txt" <<EOF
-The Descent | Build 1 | Practice
+The Descent | Build 2 A1 | Practice
 Private, unsigned Windows x64 playtest. Extract the ZIP and run Commitment.exe.
 No account, server, save or installation needed.
 
-Left-click grunts in order. Move a strike earlier with the up arrow on its row.
+Long wave (A-I) starts with nine moving grunts. On Floor five try D, E, F,
+then Back. Commit and watch the survivors approach. Try Wait or C instead
+of Back. Stationary four (A-D) keeps the original fixed targets and strikes.
+Tap or left-click a figure or letter to strike. In Long wave, add a step
+with a direction button or spend time with Wait. Dots show planned travel.
+Exposure estimates time in reach at current enemy positions. A step can
+be blocked. Locked actions carry into the next window.
+Move an action earlier with the up arrow on its row.
 Use the cross to remove one, Backspace to undo or Clear to start over.
 Enter or Commit plays the chart. Right-click with an empty chart for one strike.
 R or Retry restarts. Starter and Floor five each start a fresh attempt.
-Floor five adds 20 Dexterity and 1 Strength. Enemies hold still and do not react.
+Floor five adds 20 Dexterity and 1 Strength. In both Practice arrangements
+grunts cannot attack or react. No rewards, progression or campaign saves.
 Close the window to exit.
 
 Commit $revision
 Godot $version
-Fixture $fixture
+Long wave $wave
+Stationary four $fixture
 Seed $seed
 EOF
 
-archive=commitment-b1-windows-x64.zip
+archive=commitment-b2-a1-windows-x64.zip
 mkdir "$work/verified"
 (
   cd "$bundle"
@@ -172,7 +182,7 @@ mkdir "$work/verified"
   sha256sum -c "$archive.sha256"
 )
 require_clean
-destination="$out/b1-$short"
+destination="$out/b2-a1-$short"
 [[ ! -e "$destination" ]] || die "retaining existing build at $destination"
 mv "$work/verified" "$destination"
 printf 'Verified archive: %s/%s\n' "$destination" "$archive"

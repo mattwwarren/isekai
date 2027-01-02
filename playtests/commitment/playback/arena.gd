@@ -15,6 +15,14 @@ const MISS_LABELS := {Practice.EMPTY: "Empty", Practice.SHORTFALL: "Shortfall"}
 const SERIF := preload("res://assets/fonts/SourceSerif4-Regular.ttf")
 const SANS := preload("res://assets/fonts/Inter-Regular.ttf")
 
+const STRIP_PITCH := 50.0
+const LOG_HEIGHT := 50.0
+
+var _wave := false
+var _positions := {}
+var _player := Vector2.ZERO
+var _camera := Transform2D.IDENTITY
+var _flash := {}
 var _hp: Dictionary
 var _marks: Array
 var _trace: Array
@@ -28,20 +36,27 @@ var _hover := ""
 
 func _ready() -> void:
 	clip_contents = true
+	resized.connect(_fit)
 	mouse_exited.connect(_highlight.bind(""))
 
 
 func reset(state: Dictionary) -> void:
 	_tick = state.tick
+	_wave = state.fixture == Practice.WAVE_REVISION
+	_player = state.get("player", Vector2.ZERO)
+	_positions = state.positions.duplicate()
+	_flash = {}
 	_hp = state.hp.duplicate()
 	_trace = []
 	_marks = []
 	_playing = false
 	_highlight("")
+	_fit()
 
 
 func show_marks(marks: Array) -> void:
 	_marks = marks.duplicate(true)
+	_fit()
 	queue_redraw()
 
 
@@ -54,20 +69,31 @@ func play(trace: Array, start_tick: int, end_tick: int, rate: float = 1.0) -> vo
 	_rate = rate
 	_playing = true
 	_highlight("")
+	_fit()
 
 
 func elapsed_tick() -> float:
 	return _tick
 
 
+# D-WALL: delta advances presentation only. Consume every crossed phase in
+# witness order, even when a single frame spans several simultaneous rows.
 func _process(delta: float) -> void:
 	if not _playing:
 		return
 	_tick = minf(_until, _tick + delta * _rate * 1000.0)
-	while _next < _trace.size() and _tick >= _trace[_next].impact:
+	while _next < _trace.size() and _tick >= _trace[_next]["tick" if _wave else "impact"]:
 		var event: Dictionary = _trace[_next]
 		_next += 1
-		_hp[event.target] = event.hp
+		if event.has("hp"):
+			_hp[event.target] = event.hp
+			_flash = event
+		elif event.outcome == "moved":
+			if event.actor == "you":
+				_player = event.position
+			else:
+				_positions[event.actor] = event.position
+		_fit()
 		landed.emit(event)
 	queue_redraw()
 	if _tick >= _until:
@@ -80,11 +106,19 @@ func _unit() -> float:
 
 
 func target_center(id: String) -> Vector2:
+	if _wave:
+		return _camera * _positions[id]
 	var offset: Vector2 = Practice.POSITIONS[id]
 	return size * 0.5 + offset.normalized() * 183.0 * _unit()
 
 
+func badge_rect(id: String) -> Rect2:
+	return Rect2(_badge(id) - Vector2(22, 22), Vector2(44, 44))
+
+
 func _badge(id: String) -> Vector2:
+	if _wave:
+		return Vector2(size.x * 0.5 + (Practice.RANK.find(id) - 4) * STRIP_PITCH, 26)
 	return target_center(id) + Vector2.RIGHT * (55 if id != "A" else -55) * _unit()
 
 
@@ -94,24 +128,66 @@ func _highlight(id: String) -> void:
 	queue_redraw()
 
 
-func _gui_input(event: InputEvent) -> void:
-	if _playing or not event is InputEventMouse:
+func _fit() -> void:
+	if not _wave:
 		return
-	var point: Vector2 = event.position
-	var target := ""
+	# Keep the opening formation in frame as the rank closes. Extend that
+	# frame only with witnessed positions and the player's own projection.
+	var corner := Vector2(-4 * Practice.SPACING, Practice.FRONT_Y)
+	var world := Rect2(corner, Vector2(-corner.x * 2, -corner.y)).expand(_player)
+	for id: String in _positions:
+		if _hp[id] > 0:
+			world = world.expand(_positions[id])
+	for mark: Dictionary in _marks:
+		world = world.expand(mark.to)
+	var field := Rect2(26, 98, size.x - 52, size.y - 124 - LOG_HEIGHT)
+	var zoom := minf(
+		STRIP_PITCH / Practice.SPACING,
+		minf(field.size.x / world.size.x, field.size.y / world.size.y)
+	)
+	_camera = Transform2D(0, Vector2.ONE * zoom, 0, field.get_center() - world.get_center() * zoom)
+	queue_redraw()
+
+
+func _radius(id: String) -> float:
+	var center := target_center(id)
+	var nearest := minf(48, center.distance_to(_camera * _player))
+	for other: String in _hp:
+		if other != id and _hp[other] > 0:
+			nearest = minf(nearest, center.distance_to(target_center(other)))
+	return nearest * 0.47
+
+
+func _pick_at(point: Vector2) -> String:
+	var found := ""
 	for id: String in _hp:
 		if _hp[id] <= 0:
 			continue
-		if (
-			point.distance_to(target_center(id)) < 46 * _unit()
-			or point.distance_to(_badge(id)) < 20
-		):
-			target = id
-			break
-	_highlight(target)
-	if target and event is InputEventMouseButton and event.pressed:
-		if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
-			picked.emit(target, event.button_index == MOUSE_BUTTON_RIGHT)
+		var radius := _radius(id) if _wave else 46 * _unit()
+		var badge := (
+			badge_rect(id).has_point(point) if _wave else point.distance_to(_badge(id)) < 20
+		)
+		if point.distance_to(target_center(id)) < radius or badge:
+			if found:
+				return ""
+			found = id
+	return found
+
+
+func _gui_input(event: InputEvent) -> void:
+	if _playing:
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			var id := _pick_at(event.position)
+			if id:
+				picked.emit(id, false)
+	elif event is InputEventMouse:
+		var target := _pick_at(event.position)
+		_highlight(target)
+		if target and event is InputEventMouseButton and event.pressed:
+			if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+				picked.emit(target, event.button_index == MOUSE_BUTTON_RIGHT)
 
 
 func _draw() -> void:
@@ -120,6 +196,9 @@ func _draw() -> void:
 	var center := size * 0.5
 	var u := _unit()
 	_chamber(center, u)
+	if _wave:
+		_draw_wave()
+		return
 	for id: String in _hp:
 		var point := target_center(id)
 		if _hp[id] > 0:
@@ -135,6 +214,62 @@ func _draw() -> void:
 	_fighter(center, u * 1.14, "")
 	if not _playing:
 		_aim(center, u)
+
+
+func _draw_wave() -> void:
+	var hero := _camera * _player
+	var radius := 23.0
+	var numbers := {}
+	var order := 0
+	for mark: Dictionary in _marks:
+		var locked: bool = mark.start < _tick
+		if not locked:
+			order += 1
+		var start: Vector2 = _camera * mark.from
+		var tint := RED if mark.get("outside", false) else GOLD
+		if mark.kind == "step":
+			var end: Vector2 = _camera * mark.to
+			draw_dashed_line(start, end, tint, 2.5, 4)
+			draw_circle(end, 5, tint, false, 2, true)
+		elif mark.kind == "strike":
+			if mark.impact < _tick:
+				continue
+			draw_line(start, target_center(mark.target), Color(tint, 0.6), 2, true)
+			numbers[mark.target] = numbers.get(mark.target, "") + ("•" if locked else str(order))
+	for id: String in _hp:
+		if _hp[id] <= 0:
+			continue
+		var point := target_center(id)
+		var r := _radius(id)
+		radius = minf(radius, hero.distance_to(point) * 0.47)
+		_fighter(point, r / 43, id)
+		var badge := badge_rect(id)
+		draw_rect(badge, Color("20343b") if _hover == id else INK)
+		draw_rect(badge, GOLD if numbers.has(id) else Color("50616a"), false, 1)
+		draw_string(
+			SERIF, badge.position + Vector2(0, 30), id, HORIZONTAL_ALIGNMENT_CENTER, 44, 23, IVORY
+		)
+		if numbers.has(id):
+			draw_string(
+				SANS,
+				badge.position + Vector2(0, 60),
+				numbers[id],
+				HORIZONTAL_ALIGNMENT_CENTER,
+				44,
+				13,
+				GOLD
+			)
+		var px := clampi(floori(r * 1.3), 1, 14)
+		draw_circle(point, minf(10, r), INK)
+		draw_string(
+			SANS, point + Vector2(-r, px * 0.36), id, HORIZONTAL_ALIGNMENT_CENTER, 2 * r, px, IVORY
+		)
+	_fighter(hero, radius / 43, "")
+	if _playing and not _flash.is_empty() and _tick - _flash.tick < 170:
+		var point: Vector2 = _camera * _flash.position
+		var color := GOLD if _flash.outcome == Practice.HIT else RED
+		draw_line(hero, point, color, 3, true)
+		draw_circle(point, 20, color, false, 2, true)
 
 
 func _chamber(center: Vector2, u: float) -> void:
